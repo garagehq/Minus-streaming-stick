@@ -106,7 +106,10 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `src/screenshots.py` | ScreenshotManager with dHash dedup + blank rejection |
 | `src/contribute.py` | **Opt-in, default-off** anonymous ad-snapshot contribution (same ingest server + dataset as the Chrome extension). Frames from blocked ads only, 10-min local cool-down, a user pause retracts that ad's frames, opt-out deletes the queue. See docs/PRIVACY.md |
 | `src/updates.py` | Release checks (Settings → Minus Updates): code vs GitHub release / upstream branch, ustreamer, VLM model vs Hugging Face (`models/vlm_model.json`) |
-| `tools/minus_update.py` | The updater behind "Update now" and `install.sh` step 13 (`--install-model`): two phases (new code handles the model), restart, rollback |
+| `tools/minus_update.py` | The updater behind "Update now" and `install.sh` step 5 (`--install-model`): two phases (new code handles the model), restart, rollback |
+| `src/boot_screen.py` | Boot splash hand-off (`release_plymouth`) and the animated INITIALIZING / bouncing NO SIGNAL screens (NV12 frames built with numpy, pushed to an appsrc) |
+| `tools/render_screens.py` | Renders the screen art (`assets/screens/minus/`, layout.json) from the bundled fonts (`assets/fonts/`) |
+| `tools/install_boot_screen.sh` | Installs the Plymouth boot splash (`plymouth/minus/`), rebuilds the initramfs; run by install.sh |
 | `src/skip_detection.py` | Skip button detection (regex patterns) |
 | `test_fire_tv.py` | Fire TV controller test and interactive remote |
 | `ir_transmit.py` | Standalone CLI for the IR transmitter (`sudo python3 ir_transmit.py <button>`) |
@@ -125,7 +128,7 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `src/static/style.css` | Web UI dark theme styles |
 | `models/paddleocr/` | PaddleOCR RKNN det/rec models + dictionaries for PP-OCRv6 (default) and PP-OCRv3 (rollback), shipped in-repo (see its README) |
 | `docs/HARDWARE.md` | Bill of materials, OS/kernel requirements |
-| `install.sh` | Install as systemd service |
+| `install.sh` | Fresh-image installer: overlays, apt + pip packages, ustreamer build, models, boot (fsck.repair, boot splash, tty2 shell, no sleep), service, journald caps |
 | `uninstall.sh` | Remove systemd service |
 | `stop.sh` | Graceful shutdown script |
 | `minus.service` | systemd service file |
@@ -818,6 +821,57 @@ The overlay system includes a priority mechanism to handle multiple overlays gra
 - Monitor thread spawned by `_set_persistent()` polls ustreamer overlay API
 - Compares current overlay text to expected text, restores if different
 
+## Boot Splash, INITIALIZING and NO SIGNAL Screens
+
+What the TV shows before there is a picture, in the web UI's look (black,
+faint matrix-green grid, scanlines, vignette; VT323 + IBM Plex Mono, both SIL
+OFL and bundled in `assets/fonts/`; the white-to-red MINUS logo with a
+blinking green block cursor). Art: `tools/render_screens.py` ->
+`assets/screens/minus/` (PNGs + `layout.json`); re-run it after a design
+change and commit the output. `MINUS_SCREEN_THEME` (default `minus`) picks
+another theme directory (`plymouth/<theme>/` + `assets/screens/<theme>/`).
+
+- **Boot splash** (Plymouth script theme `plymouth/minus/minus.script`,
+  installed by `tools/install_boot_screen.sh` from install.sh; rebuilds the
+  initramfs, keeps `/boot/initrd.img-*.bak-bootscreen`):
+  - MINUS logo with the blinking cursor and a ~120 ms glitch every 4-6 s
+    (three pre-rendered glitch frames).
+  - A 40-segment green bar `[▮▮▮░░░] 62%` filled by Plymouth's boot progress,
+    which it learns from the previous boot (`/var/lib/plymouth/boot-duration`),
+    capped at 99% until Minus takes over.
+  - A dim `> starting <unit>` line from systemd's status updates, in IBM Plex
+    Mono. Debian's plymouth hook only copies DejaVu into the initramfs, so
+    the installer adds `/etc/initramfs-tools/hooks/minus-plymouth-fonts`.
+  - The script's numbers repeat `layout.json` (Plymouth script can't read
+    JSON); `tests/test_boot_screen.py` checks they match. State written in
+    a script function must be `global.x` (a plain assignment is local).
+- **Hand-off.** plymouth-quit and plymouth-quit-wait are no-ops (both run
+  before multi-user.target, which Minus starts after), so the splash stays
+  until Minus is about to draw (~26 s) instead of the TV going black from
+  ~9 s. `boot_screen.release_plymouth()` (first thing in start(),
+  start_no_signal_mode() and start_loading_mode(): Plymouth holds DRM master)
+  sends status `minus-finish` (bar runs to 100% in ~0.5 s, `> ready`), then
+  `plymouth quit --retain-splash`. A 3-minute timer quits it if Minus never
+  does. `plymouth.ignore-serial-consoles` is added to the kernel cmdline: with
+  ttyFIQ0 the last console (silent boot) Plymouth prints text on the serial
+  port and draws nothing on HDMI (found on kingblocker9000).
+- **INITIALIZING** (`start_loading_mode`, while Minus starts with an input):
+  logo, INITIALIZING with the blinking cursor, and live status lines
+  `[ OK ] HDMI input  3840x2160 @ 30  NV12`, ustreamer, audio, OCR, VLM, ASR
+  from `Minus._boot_status_lines()` (states ok / wait `..` / off / fail).
+  5 fps; lines are redrawn only when they change.
+- **NO SIGNAL**: the NO SIGNAL block (red glow, `> waiting for HDMI input` +
+  cursor, a hint line) bounces DVD-style (120/80 px/s), which also keeps it
+  from burning into an OLED; a faint CRT roll bar sweeps down every 8 s; a
+  corner hit shows a 1 s glitch (logged "NO SIGNAL hit a corner"). 20 fps.
+- **Rendering**: frames are built straight in NV12 (BT.601 limited, what the
+  kmssink plane expects) with numpy 8-bit fixed-point blending, only the moved
+  regions are redrawn, and pushed to an `appsrc name=screen_src`. On minus:
+  NO SIGNAL 4.2 ms/frame (~8% of one core at 20 fps), INITIALIZING 0.7 ms.
+  They go straight to kmssink, never through ustreamer, so OCR can't read them.
+- **Fallback**: missing art or libraries (or `MINUS_BOOT_SCREEN=0`) -> the old
+  `[ NO SIGNAL ]` / `[ INITIALIZING ]` textoverlay screens.
+
 ## Health Monitoring
 
 The health monitor (`src/health.py`) runs in a background thread and checks:
@@ -825,7 +879,7 @@ The health monitor (`src/health.py`) runs in a background thread and checks:
 | Subsystem | Check | Recovery |
 |-----------|-------|----------|
 | HDMI signal | v4l2-ctl --query-dv-timings | Show "NO SIGNAL" overlay, mute audio |
-| No HDMI at startup | check_hdmi_signal() | Show bouncing "NO SIGNAL" screensaver |
+| No HDMI at startup | check_hdmi_signal() | Show the bouncing NO SIGNAL screen (see *Boot Splash, INITIALIZING and NO SIGNAL Screens*) |
 | ustreamer | HTTP HEAD to :9090/snapshot | Restart ustreamer + video pipeline |
 | Video pipeline | Buffer flow + FPS monitoring | Restart pipeline with exponential backoff |
 | Output FPS | GStreamer pad probe | Log warning if < 25fps |
@@ -1800,6 +1854,53 @@ Over 391 blocks (10-28..10-30) Minus blocked 0.5 s p50 / 1.9 s p90 after the fir
 ### No Blocking Without Sound (Oct 2026)
 
 Browsing web pages in the streaming stick's browser, OCR reads the pages' ads ("Sponsored", "Ad") and the whole screen was blocked while trying to navigate. `block_requires_audio` (Settings → Blocking Optimizations, *Only Block When There's Sound (picture-only detections)*) had been narrowed to VLM-alone detections on 10-19 (`a44a11a`: silent ad cards OCR reads are real ads), so it didn't help. New setting `block_only_with_sound` (*No Blocking Without Sound (all ads)*, default **on**): no block starts, from any source, after `AUDIO_GATE_START_QUIET_S` (3 s) of input silence, and a block of any source ends after `AUDIO_GATE_STOP_QUIET_S` (10 s) of silence past the minimum block time, unless the ad's own countdown (`_ad_clock_says_playing`) says it is still running. Fails open when the audio level is unknown. Trade-off: silent ad cards (frozen end cards, still image ads) are not blocked while it is on; turn it off to get `a44a11a`'s behaviour back. `Minus._sound_gate_quiet_seconds()`; tests: `TestNoBlockingWithoutSound` in `tests/test_asr.py`.
+### Fixes ported from the kingblocker9000 unit (Nov 2026)
+
+Generic fixes found on the client unit (`feature/kingblocker-9000`); the
+client-only parts (branding, name muter, no hotspot, 4K30 EDID, updater,
+Tailscale enrollment) stay on that branch.
+
+- **Power cut -> black screen forever.** An unclean power-off left the root
+  ext4 with an orphan-file block and unattached inodes that the initramfs
+  fsck (`-a`) won't fix, so every boot stopped in its recovery shell (serial
+  port only). `fsck.repair=yes` on the kernel cmdline (install.sh) makes it
+  run `fsck -y` and boot.
+- **Worker load waits vs the boot clock step.** Boxes with no RTC battery boot
+  with a stale clock that NTP steps forward while the workers load;
+  `multiprocessing` `ready_event.wait(timeout)` has a wall-clock deadline, so
+  the step expired it at once and the worker was killed ~1 s before ready.
+  ASR and OCR now poll on the monotonic clock, and the ASR loop restarts a
+  dead/failed worker (at once, then 5 s, 10 s ... 5 min, forever;
+  `MINUS_ASR_RETRY_BASE_S` / `_MAX_S`). `/api/status` -> `asr` adds
+  `worker_ready`, `worker_restarts`, `worker_start_failures`.
+  `tests/test_asr_worker_recovery.py`.
+- **Wi-Fi.** The radio is matched by its exact nmcli type (`wifi-p2p` was
+  picked first with the radio off); every saved profile retries forever
+  (`autoconnect-retries=0`; NetworkManager otherwise gives up for ~5 min after
+  4 failures) and gets backup DNS 1.1.1.1 / 9.9.9.9 when it has none
+  (`WiFiManager.ensure_profile_defaults`, at monitor start and after each
+  connect). `tests/test_wifi_profile_defaults.py`.
+- **ustreamer output** goes to `/tmp/ustreamer.log` (was /dev/null), trimmed
+  live past 2 MB by the health monitor; a failed start logs its exit code and
+  last lines (`ustreamer_proc.spawn / trim_log / exit_report`).
+  `tests/test_ustreamer_log.py`. The journal is capped at 200 MB / 32 MB RAM
+  (`journald/90-minus.conf`, install.sh).
+- **VLM off without the AX-M1 card**: `axera_card_present()` checks for a
+  PCI address bound to `ax_pcie_dev_host` before creating the VLM (the driver
+  loads with or without the card, and each start spent ~25 s retrying); the
+  web UI shows "VLM: Off". `tests/test_axera_absent.py`.
+- **ustreamer fork** (`garagehq/ustreamer`, asr-first -> master): bind without
+  `AI_ADDRCONFIG` (no picture on a box booted with IPv6 but no IPv4 address),
+  `--desired-fps` paced on a fixed schedule (30 asked = 30.4 fps, was 20.4),
+  RGA resize, BGR24/NV24 scaled CPU conversion, DMABUF cache key, thread
+  name. With the pacing fixed, `Minus._desired_fps_arg` passes the target as
+  is; the old compensation (40 for 30) would now give ~40 fps.
+- **install.sh** is a full fresh-image installer (apt + pinned pip packages
+  from `requirements.txt`, ustreamer built with `librga-dev`, adb from
+  bookworm-backports, models, groups, tty2 auto-login shell, never sleep,
+  desktop off, boot splash). `MINUS_SILENT_BOOT=1` moves kernel/systemd text
+  to the serial port; off by default on main.
+
 ### Clean-stop drop-in on updated boxes (Oct 2026)
 
 `tools/minus_update.py` phase 2 writes `/etc/systemd/system/minus.service.d/clean-stop.conf` (`KillMode=mixed`, `TimeoutStopSec=30`) before restarting, if missing or stale, and reloads systemd; a failure is logged and never blocks the update (`MINUS_SYSTEMD_DIR` overrides the directory; tests point it at a temp dir).

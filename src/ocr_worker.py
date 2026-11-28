@@ -273,13 +273,19 @@ class OCRProcess:
         self.process.start()
         self._served = 0  # in step with the new worker's own request count
 
-        # Wait for models to load (up to 30s)
-        if self.ready_event.wait(timeout=30.0):
-            self.is_ready = True
-            return True
-        else:
-            self.kill()
-            return False
+        # Wait for models to load (up to 30s), polling on the monotonic
+        # clock: a single ready_event.wait(timeout=30) has a wall-clock
+        # deadline, which the boot NTP clock step on units without an RTC
+        # battery expires at once (see ASRProcess.start).
+        start = time.monotonic()
+        while time.monotonic() - start < 30.0:
+            if self.ready_event.wait(timeout=0.5):
+                self.is_ready = True
+                return True
+            if not self.process.is_alive():
+                break
+        self.kill()
+        return False
 
     def kill(self):
         """Kill the OCR worker process."""

@@ -99,7 +99,9 @@ class WiFiManager:
                 capture_output=True, text=True, timeout=5
             )
             for line in result.stdout.strip().split('\n'):
-                if ':wifi' in line:
+                # Exact type: "wifi-p2p" (p2p-dev-wlP2p33s0) is not the
+                # radio, and with the radio off nmcli lists it first.
+                if line.rsplit(':', 1)[-1] == 'wifi':
                     interface = line.split(':')[0]
                     logger.info(f"[WiFi] Detected interface: {interface}")
                     return interface
@@ -370,6 +372,61 @@ class WiFiManager:
 
         return networks
 
+    # Public resolvers added to every saved Wi-Fi profile next to the
+    # network's own DNS, so name lookups (updates, NTP) keep working if the
+    # local DNS is bad.
+    BACKUP_DNS = '1.1.1.1,9.9.9.9'
+
+    def ensure_profile_defaults(self) -> int:
+        """Apply the unit's defaults to every saved Wi-Fi profile, whichever
+        way it was made (setup page, provisioning, by hand):
+
+        - connection.autoconnect-retries=0 (retry forever). NetworkManager's
+          default is 4 attempts, then ~5 min without auto-connecting: a unit
+          that booted while its network was down ignored it for minutes after
+          it came back (kingblocker9000, 2026-11-18). NM 1.42 rejects this as
+          a conf.d default, so it is set per profile.
+        - ipv4.dns = BACKUP_DNS, only on profiles with no DNS of their own,
+          kept alongside the DHCP-provided servers.
+
+        The setup hotspot's own profile is skipped. The active connection is
+        re-applied when its DNS changed (no disconnect). Returns how many
+        profiles changed."""
+        ok, out = self._run_nmcli(['-t', '-f', 'UUID,TYPE,NAME,DEVICE', 'connection', 'show'])
+        if not ok:
+            return 0
+        changed = 0
+        reapply = set()
+        for line in out.splitlines():
+            parts = line.split(':', 3)
+            if len(parts) < 3 or parts[1] != '802-11-wireless':
+                continue
+            if parts[2] == self._ap_connection_name:
+                continue
+            uuid, device = parts[0], (parts[3] if len(parts) > 3 else '')
+            ok, vals = self._run_nmcli(['-g', 'connection.autoconnect-retries,ipv4.dns',
+                                        'connection', 'show', uuid])
+            lines = vals.splitlines() if ok else []
+            retries = lines[0].strip() if lines else ''
+            dns = lines[1].strip() if len(lines) > 1 else ''
+            args = []
+            if retries != '0':
+                args += ['connection.autoconnect-retries', '0']
+            if not dns:
+                args += ['ipv4.dns', self.BACKUP_DNS, 'ipv4.ignore-auto-dns', 'no']
+            if not args:
+                continue
+            if self._run_nmcli(['connection', 'modify', uuid] + args)[0]:
+                changed += 1
+                if device and 'ipv4.dns' in args:
+                    reapply.add(device)
+        for device in reapply:
+            self._run_nmcli(['device', 'reapply', device])
+        if changed:
+            logger.info(f"[WiFi] {changed} saved network(s) set to retry forever "
+                        f"with backup DNS {self.BACKUP_DNS}")
+        return changed
+
     def connect_to_network(self, ssid: str, password: str = '') -> Dict[str, Any]:
         """Connect to a WiFi network."""
         self._connecting = True
@@ -416,6 +473,7 @@ class WiFiManager:
                 if self.is_wifi_connected():
                     self._last_wifi_connected_time = time.time()
                     logger.info(f"[WiFi] Connected to {ssid}")
+                    self.ensure_profile_defaults()   # a new profile may have been made
                     return {'success': True, 'ssid': ssid}
                 else:
                     self._last_connection_error = 'Connection established but verification failed'
@@ -674,6 +732,10 @@ class WiFiManager:
     def _monitor_loop(self):
         """Background thread that monitors WiFi and auto-starts AP if needed."""
         disconnect_time = None
+        try:
+            self.ensure_profile_defaults()
+        except Exception as e:
+            logger.warning(f"[WiFi] Could not apply saved-network defaults: {e}")
 
         while self._monitor_running:
             try:

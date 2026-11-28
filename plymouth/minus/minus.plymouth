@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Minus
+Description=Minus boot screen: MINUS logo, green segmented loading bar, terminal look
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/minus
+ScriptFile=/usr/share/plymouth/themes/minus/minus.script

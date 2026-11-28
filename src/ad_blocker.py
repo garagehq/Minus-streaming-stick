@@ -37,6 +37,7 @@ import gi
 gi.require_version('Gst', '1.0')
 from gi.repository import Gst
 from gst_bus import drop_unconsumed_messages
+import boot_screen
 
 # Import vocabulary from extracted module
 from vocabulary import SPANISH_VOCABULARY, VOCABULARY_COMBINED
@@ -719,6 +720,7 @@ class DRMAdBlocker:
             return self._start_locked()
 
     def _start_locked(self):
+        boot_screen.release_plymouth()   # the boot splash holds DRM master until now
         # Stop any animations before starting normal pipeline
         self._stop_loading_animation()
         self._stop_no_signal_animation()
@@ -1207,6 +1209,7 @@ class DRMAdBlocker:
         """
         try:
             logger.debug("[DRMAdBlocker] Starting no-signal mode...")
+            boot_screen.release_plymouth()   # the boot splash holds DRM master until now
             self._set_led_state('no_signal')
 
             # Stop the watchdog - we don't want it restarting the normal pipeline
@@ -1255,22 +1258,23 @@ class DRMAdBlocker:
                     logger.warning("[DRMAdBlocker] No connected HDMI output found for no-signal display — skipping pipeline creation")
                     return False
 
-            # Create a standalone pipeline for no-signal display with positioned text
-            # Uses valignment=position and halignment=position to enable xpos/ypos control
-            no_signal_pipeline = (
-                f"videotestsrc pattern=black ! "
-                f"video/x-raw,width=1920,height=1080,framerate=30/1 ! "
-                f"textoverlay name=no_signal_text text=\"[ NO SIGNAL ]\" "
-                f"valignment=position halignment=position xpos=0.5 ypos=0.5 "
-                f"font-desc=\"Sans Bold 24\" ! "
-                f"videoconvert ! video/x-raw,format=NV12 ! "
-                f"kmssink plane-id={self.plane_id} connector-id={self.connector_id} sync=false skip-vsync=true"
-                # skip-vsync=true: the rockchip BSP's legacy drmModeSetPlane ioctl BLOCKS
-                # until the flip latches at vblank (measured 16.67ms/call), so kmssink's
-                # own internal vsync wait was a SECOND full vblank -> every frame took
-                # 2 vblanks -> display pinned at exactly 30fps on a 60Hz mode. Frame
-                # pacing/tearing is still handled by the blocking SetPlane itself.
-            )
+            # Standalone pipeline (no ustreamer): the animated Minus NO SIGNAL
+            # screen (src/boot_screen.py, frames pushed by the animation
+            # thread), or the old bouncing text if its art isn't available.
+            screen = self._make_screen(boot_screen.NoSignalScreen)
+            if screen is not None:
+                no_signal_pipeline = boot_screen.pipeline_head(screen.fps) + self._screen_kmssink()
+            else:
+                # Uses valignment=position and halignment=position to enable xpos/ypos control
+                no_signal_pipeline = (
+                    f"videotestsrc pattern=black ! "
+                    f"video/x-raw,width=1920,height=1080,framerate=30/1 ! "
+                    f"textoverlay name=no_signal_text text=\"[ NO SIGNAL ]\" "
+                    f"valignment=position halignment=position xpos=0.5 ypos=0.5 "
+                    f"font-desc=\"Sans Bold 24\" ! "
+                    f"videoconvert ! video/x-raw,format=NV12 ! "
+                    + self._screen_kmssink()
+                )
 
             logger.debug(f"[DRMAdBlocker] Creating no-signal pipeline (plane={self.plane_id}, connector={self.connector_id})...")
             self.pipeline = Gst.parse_launch(no_signal_pipeline)
@@ -1278,6 +1282,7 @@ class DRMAdBlocker:
             if not self.pipeline:
                 logger.error("[DRMAdBlocker] Failed to parse no-signal pipeline")
                 return False
+            screen_src = self._prime_screen(screen)
 
             self.bus = self.pipeline.get_bus()
             self.bus.add_signal_watch()
@@ -1313,8 +1318,11 @@ class DRMAdBlocker:
             self.is_visible = True
             self.current_source = 'no_hdmi_device'
 
-            # Start the bouncing animation
-            self._start_no_signal_animation()
+            # Start the bouncing animation (the Minus screen or the old text)
+            if screen_src is not None:
+                self._start_screen_animation(screen, screen_src, 'no_signal')
+            else:
+                self._start_no_signal_animation()
 
             logger.info("[DRMAdBlocker] No-signal display started successfully")
             return True
@@ -1345,7 +1353,8 @@ class DRMAdBlocker:
         self._no_signal_anim_thread.start()
 
     def _stop_no_signal_animation(self):
-        """Stop the bouncing animation thread."""
+        """Stop the bouncing animation (Minus screen or text)."""
+        self._stop_screen_animation('no_signal')
         if hasattr(self, '_stop_no_signal_anim'):
             self._stop_no_signal_anim.set()
         if hasattr(self, '_no_signal_anim_thread') and self._no_signal_anim_thread:
@@ -1426,6 +1435,8 @@ class DRMAdBlocker:
         animated dots (0-4 dots, increasing then decreasing).
         """
         try:
+            boot_screen.release_plymouth()   # the boot splash holds DRM master until now
+
             # Stop the watchdog - we don't want it restarting the normal pipeline
             self._stop_watchdog_thread()
 
@@ -1459,24 +1470,25 @@ class DRMAdBlocker:
                 logger.warning("[DRMAdBlocker] No connected HDMI output found for loading display — skipping pipeline creation")
                 return False
 
-            # Create a standalone pipeline for loading display
-            # Uses videotestsrc with named textoverlay for animation
-            loading_pipeline = (
-                f"videotestsrc pattern=black ! "
-                f"video/x-raw,width=1920,height=1080,framerate=30/1 ! "
-                f"textoverlay name=loading_text text=\"[ INITIALIZING ]\" "
-                f"valignment=center halignment=center font-desc=\"Sans Bold 24\" ! "
-                f"videoconvert ! video/x-raw,format=NV12 ! "
-                f"kmssink plane-id={self.plane_id} connector-id={self.connector_id} sync=false skip-vsync=true"
-                # skip-vsync=true: the rockchip BSP's legacy drmModeSetPlane ioctl BLOCKS
-                # until the flip latches at vblank (measured 16.67ms/call), so kmssink's
-                # own internal vsync wait was a SECOND full vblank -> every frame took
-                # 2 vblanks -> display pinned at exactly 30fps on a 60Hz mode. Frame
-                # pacing/tearing is still handled by the blocking SetPlane itself.
-            )
+            # Standalone pipeline (no ustreamer): the Minus INITIALIZING screen
+            # with live status lines (src/boot_screen.py, frames pushed by the
+            # animation thread), or the old "[ INITIALIZING ]" text.
+            screen = self._make_screen(boot_screen.InitializingScreen)
+            if screen is not None:
+                loading_pipeline = boot_screen.pipeline_head(screen.fps) + self._screen_kmssink()
+            else:
+                loading_pipeline = (
+                    f"videotestsrc pattern=black ! "
+                    f"video/x-raw,width=1920,height=1080,framerate=30/1 ! "
+                    f"textoverlay name=loading_text text=\"[ INITIALIZING ]\" "
+                    f"valignment=center halignment=center font-desc=\"Sans Bold 24\" ! "
+                    f"videoconvert ! video/x-raw,format=NV12 ! "
+                    + self._screen_kmssink()
+                )
 
             logger.debug("[DRMAdBlocker] Creating loading pipeline...")
             self.pipeline = Gst.parse_launch(loading_pipeline)
+            screen_src = self._prime_screen(screen)
 
             self.bus = self.pipeline.get_bus()
             self.bus.add_signal_watch()
@@ -1503,8 +1515,11 @@ class DRMAdBlocker:
             self.is_visible = True
             self.current_source = 'loading'
 
-            # Start the loading animation thread
-            self._start_loading_animation()
+            # Start the loading animation (the Minus screen or the old dots)
+            if screen_src is not None:
+                self._start_screen_animation(screen, screen_src, 'loading')
+            else:
+                self._start_loading_animation()
 
             logger.info("[DRMAdBlocker] Loading display started")
             return True
@@ -1533,13 +1548,96 @@ class DRMAdBlocker:
         self._loading_anim_thread.start()
 
     def _stop_loading_animation(self):
-        """Stop the loading dots animation thread."""
+        """Stop the loading animation (Minus screen or text dots)."""
+        self._stop_screen_animation('loading')
         if hasattr(self, '_stop_loading_anim'):
             self._stop_loading_anim.set()
         if hasattr(self, '_loading_anim_thread') and self._loading_anim_thread:
             self._loading_anim_thread.join(timeout=1.0)
             self._loading_anim_thread = None
         self._loading_textoverlay = None
+
+    # ----- animated Minus screens (src/boot_screen.py) -----
+
+    def _screen_kmssink(self):
+        """kmssink for the standalone loading / NO SIGNAL screens."""
+        return (
+            f"kmssink plane-id={self.plane_id} connector-id={self.connector_id} sync=false skip-vsync=true"
+            # skip-vsync=true: the rockchip BSP's legacy drmModeSetPlane ioctl BLOCKS
+            # until the flip latches at vblank (measured 16.67ms/call), so kmssink's
+            # own internal vsync wait was a SECOND full vblank -> every frame took
+            # 2 vblanks -> display pinned at exactly 30fps on a 60Hz mode. Frame
+            # pacing/tearing is still handled by the blocking SetPlane itself.
+        )
+
+    def _make_screen(self, cls):
+        """A boot_screen animator, or None to use the old text screens."""
+        if not boot_screen.available():
+            return None
+        try:
+            return cls()
+        except Exception as e:
+            logger.warning(f"[DRMAdBlocker] {cls.__name__} unavailable, using text: {e}")
+            return None
+
+    def _screen_frame(self, screen):
+        if isinstance(screen, boot_screen.InitializingScreen):
+            lines = []
+            provider = getattr(self, 'status_lines_provider', None)
+            if provider:
+                try:
+                    lines = provider()
+                except Exception as e:
+                    logger.debug(f"[DRMAdBlocker] status lines failed: {e}")
+            return screen.frame(lines)
+        return screen.frame()
+
+    def _prime_screen(self, screen):
+        """The pipeline's appsrc with a first frame queued (so the screen
+        never starts black), or None for the text screens."""
+        if screen is None or self.pipeline is None:
+            return None
+        src = self.pipeline.get_by_name('screen_src')
+        if src is not None:
+            src.emit('push-buffer', Gst.Buffer.new_wrapped(self._screen_frame(screen)))
+        return src
+
+    def _start_screen_animation(self, screen, src, kind):
+        self._stop_screen_animation()
+        stop = threading.Event()
+        thread = threading.Thread(target=self._screen_animation_loop,
+                                  args=(screen, src, stop), daemon=True,
+                                  name=f"Screen-{kind}")
+        self._screen_anim = (kind, stop, thread)
+        thread.start()
+
+    def _stop_screen_animation(self, kind=None):
+        anim = getattr(self, '_screen_anim', None)
+        if not anim or (kind and anim[0] != kind):
+            return
+        _, stop, thread = anim
+        stop.set()
+        thread.join(timeout=1.0)
+        self._screen_anim = None
+
+    def _screen_animation_loop(self, screen, src, stop):
+        """Push the screen's frames at its frame rate until stopped."""
+        period = 1.0 / screen.fps
+        next_t = time.monotonic()
+        while not stop.is_set():
+            try:
+                ret = src.emit('push-buffer', Gst.Buffer.new_wrapped(self._screen_frame(screen)))
+                if ret != Gst.FlowReturn.OK:
+                    logger.debug(f"[DRMAdBlocker] screen push stopped: {ret}")
+                    break
+            except Exception as e:
+                logger.debug(f"[DRMAdBlocker] screen animation stopped: {e}")
+                break
+            next_t += period
+            now = time.monotonic()
+            if next_t < now:            # fell behind: don't try to catch up
+                next_t = now
+            stop.wait(next_t - now)
 
     def _loading_animation_loop(self):
         """Animate the loading text with ellipses (0-4 dots, increasing then decreasing)."""

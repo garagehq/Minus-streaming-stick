@@ -206,6 +206,7 @@ os.environ['OPENCV_LOG_LEVEL'] = 'ERROR'
 from drm import probe_drm_output
 from v4l2 import probe_v4l2_device
 from ustreamer_proc import kill_ustreamer
+import ustreamer_proc
 from config import MinusConfig, USTREAMER_PATH, OCR_MODEL_DIR, VLM_MODEL_NAME
 from capture import UstreamerCapture
 from screenshots import ScreenshotManager
@@ -236,6 +237,23 @@ try:
 except ImportError as e:
     logger.warning(f"VLM module not available: {e}")
     HAS_VLM = False
+
+AXERA_PCI_DRIVER = '/sys/bus/pci/drivers/ax_pcie_dev_host'
+
+
+def axera_card_present(driver_dir: str = AXERA_PCI_DRIVER) -> bool:
+    """True when an AX-M1 card is bound to its PCIe driver.
+
+    The driver loads at boot whether or not the card is plugged in, so the
+    driver directory alone proves nothing; a bound card shows up in it as a
+    PCI address (e.g. 0001:11:00.0). Without one the axcl runtime fails
+    every load, and Minus spent ~25 s after each start retrying it with the
+    webui showing the VLM as loading (minus-2, 2026-10-31).
+    """
+    try:
+        return any(':' in name for name in os.listdir(driver_dir))
+    except OSError:
+        return False
 
 # Import Audio module
 try:
@@ -1090,6 +1108,8 @@ class Minus:
                 # Apply persisted debug-overlay setting from disk
                 if hasattr(self.ad_blocker, 'set_debug_overlay_enabled'):
                     self.ad_blocker.set_debug_overlay_enabled(self.debug_overlay_enabled)
+                # Live status lines on the INITIALIZING screen.
+                self.ad_blocker.status_lines_provider = self._boot_status_lines
                 logger.info("AdBlocker initialized (instant input-selector switching)")
             except Exception as e:
                 logger.exception(f"AdBlocker init failed: {e}")
@@ -1097,6 +1117,8 @@ class Minus:
         # Initialize VLM
         if config.no_vlm:
             logger.info("VLM disabled via --no-vlm flag")
+        elif HAS_VLM and not axera_card_present():
+            logger.info("VLM off: no AX-M1 card on PCIe")
         elif HAS_VLM:
             try:
                 self.vlm = VLMProcess()
@@ -1310,20 +1332,19 @@ class Minus:
     def _desired_fps_arg(target: int, source_fps: int = 60) -> int:
         """The --desired-fps value that makes ustreamer actually send `target` fps.
 
-        ustreamer passes a frame once at least 1/desired_fps has elapsed since the
-        last one. Asking for exactly 30 on a 60 fps source puts that cutoff ON the
-        second frame (33.3 ms), and capture jitter pushes it to the third half the
-        time: measured 20.4 fps on minus (2026-10-16). To pass every k-th source
-        frame (k = source/target), put the cutoff half a frame early, at
-        (k - 0.5) source frames: 25 ms -> exactly 30 fps on a 60 fps source,
-        whatever the jitter. A source already at/below the target isn't limited.
+        Old ustreamer passed a frame once 1/desired_fps had elapsed since the
+        last one, so exactly 30 on a 60 fps source put the cutoff ON the second
+        frame and capture jitter pushed it to the third: 20.4 fps on minus
+        (2026-10-16). Minus asked for a cutoff half a frame early (40 for 30)
+        to compensate. The garagehq fork now paces --desired-fps on a fixed
+        schedule with a quarter-interval of slack ("stream: pace --desired-fps
+        on a fixed schedule", 30.4 fps at 30 on 1080p60), so the target is
+        passed as is; the old compensation would now give ~40 fps. The updater
+        builds ustreamer and updates this code together.
         """
         if target <= 0:
             return 0
-        k = max(1, round(source_fps / target))
-        if k == 1:
-            return int(target)
-        return int(round(source_fps / (k - 0.5)))
+        return int(target)
 
     def _ustreamer_fps_args(self) -> list:
         """--desired-fps for a ustreamer being (re)started now; records what it got."""
@@ -1659,11 +1680,7 @@ class Minus:
 
             logger.info(f"[Recovery] Starting ustreamer: {' '.join(ustreamer_cmd)}")
 
-            self.ustreamer_process = subprocess.Popen(
-                ustreamer_cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            self.ustreamer_process = ustreamer_proc.spawn(ustreamer_cmd)
 
             time.sleep(2)
 
@@ -1681,7 +1698,8 @@ class Minus:
                     logger.info("[Recovery] Also restarting video pipeline...")
                     self.ad_blocker.restart()
             else:
-                logger.error("[Recovery] ustreamer failed to restart")
+                logger.error("[Recovery] ustreamer failed to restart: "
+                             + ustreamer_proc.exit_report(self.ustreamer_process))
 
         except Exception as e:
             logger.error(f"[Recovery] Error restarting ustreamer: {e}")
@@ -2669,8 +2687,7 @@ class Minus:
             else:
                 # Nobody is streaming: report the rate the stream would run at.
                 # The cap is the thermal one (_capture_fps_cap, 0 = source
-                # rate); ustreamer's own desired_fps is the half-frame-early
-                # cutoff (25 for 30 fps, see _desired_fps_arg), not a rate.
+                # rate).
                 cap = getattr(self, '_capture_fps_cap', 0) or 0
                 fps_stream = min(fps_capture, cap) if cap else fps_capture
         except Exception:
@@ -2732,6 +2749,9 @@ class Minus:
             'hdmi_signal': health_status.hdmi_signal if health_status else True,
             'vlm_ready': not self.vlm_disabled and (self.vlm is not None and self.vlm.is_ready if self.vlm else False),
             'vlm_disabled': self.vlm_disabled,
+            # False when no VLM was created (no AX-M1 card, --no-vlm): the
+            # webui shows "VLM: Off" instead of "Loading" forever.
+            'vlm_available': self.vlm is not None,
             'ocr_ready': self.ocr is not None and self.ocr.is_ready,
             'ocr_disabled': getattr(self, 'ocr_disabled', False),
             # Live OCR block for the webui OCR-Live panel (mirrors 'asr').
@@ -3614,11 +3634,70 @@ class Minus:
                         fps = float(match.group(1))
 
             if width and height:
+                self._last_signal_info = (width, height, fps)
                 return (width, height, fps)
         except Exception as e:
             logger.error(f"Signal check error: {e}")
 
         return None
+
+    def _boot_status_lines(self):
+        """(state, name, detail) lines for the INITIALIZING screen
+        (src/boot_screen.py InitializingScreen): what is up while Minus
+        brings up the picture. state: ok / wait / off / fail / pending."""
+        lines = []
+        sig = getattr(self, '_last_signal_info', None)
+        if sig:
+            w, h, fps = sig
+            fmt = getattr(self, '_detected_format', '') or ''
+            lines.append(('ok', 'HDMI input', f"{w}x{h} @ {round(fps)}  {fmt}".strip()))
+        else:
+            lines.append(('wait', 'HDMI input', 'waiting for a picture'))
+
+        us = getattr(self, 'ustreamer_process', None)
+        if us is not None and us.poll() is None:
+            lines.append(('ok', 'ustreamer', 'MJPEG / MPP encoder'))
+        else:
+            lines.append(('wait', 'ustreamer', 'starting'))
+
+        audio = getattr(self, 'audio', None)
+        if audio is None:
+            lines.append(('off', 'audio', 'not available'))
+        elif getattr(audio, 'is_running', False):
+            lines.append(('ok', 'audio', f"{getattr(audio, 'capture_device', '?')} -> "
+                                         f"{getattr(audio, 'playback_device', '?')}"))
+        else:
+            lines.append(('pending', 'audio', 'waiting'))
+
+        ocr = getattr(self, 'ocr', None)
+        ocr_ver = os.environ.get('MINUS_OCR_MODEL_VERSION', 'v6').lower()
+        if ocr is None:
+            lines.append(('off', 'OCR', 'not available'))
+        elif getattr(ocr, 'is_ready', False):
+            lines.append(('ok', 'OCR', f"PP-OCR{ocr_ver}  NPU"))
+        else:
+            lines.append(('wait', 'OCR', 'loading'))
+
+        vlm = getattr(self, 'vlm', None)
+        if vlm is None:
+            lines.append(('off', 'VLM', 'no AX-M1 card' if not axera_card_present() else 'off'))
+        elif getattr(self, 'vlm_disabled', False):
+            lines.append(('off', 'VLM', 'disabled'))
+        elif getattr(vlm, 'is_ready', False):
+            lines.append(('ok', 'VLM', 'vision model  AX-M1 NPU'))
+        else:
+            lines.append(('wait', 'VLM', 'loading the vision model'))
+
+        asr = getattr(self, 'asr', None)
+        if asr is None:
+            lines.append(('off', 'ASR', 'not available'))
+        elif not getattr(asr, 'is_running', False):
+            lines.append(('pending', 'ASR', 'waiting for audio'))
+        elif asr._worker_alive():
+            lines.append(('ok', 'ASR', str(getattr(asr, 'model_label', 'ready'))[:34]))
+        else:
+            lines.append(('wait', 'ASR', 'loading'))
+        return lines
 
     def _init_v4l2_device(self):
         """Initialize V4L2 device with proper DV timings before starting ustreamer.
@@ -3756,16 +3835,13 @@ class Minus:
                     subprocess.run(['sudo', 'rm', '-f', str(f)], capture_output=True)
         time.sleep(0.5)
 
-        self.ustreamer_process = subprocess.Popen(
-            ustreamer_cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        self.ustreamer_process = ustreamer_proc.spawn(ustreamer_cmd)
 
         time.sleep(2)
 
         if self.ustreamer_process.poll() is not None:
-            logger.error("ustreamer failed to start")
+            logger.error("ustreamer failed to start: "
+                         + ustreamer_proc.exit_report(self.ustreamer_process))
             return False
 
         logger.info(f"ustreamer started on port {port}")

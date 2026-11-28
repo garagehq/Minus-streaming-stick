@@ -164,6 +164,8 @@ class ASRManager:
         self.timeout_count = 0
         self.failure_count = 0
         self.killed_count = 0
+        self.worker_restarts = 0         # dead/failed worker brought back
+        self.worker_start_failures = 0   # restart attempts that failed
         self.last_transcript = ''
         self.last_marker_hits = 0
         self.last_inference_time = 0.0
@@ -186,9 +188,13 @@ class ASRManager:
             logger.warning("[ASR] no ASR engine installed (SenseVoice/moonshine/faster-whisper) — ASR disabled")
             return
 
+        # A worker that fails to load now is retried by the loop with
+        # backoff (_ensure_worker), so a failed boot load never leaves ASR
+        # off for the rest of the boot.
         if not self._process.start():
-            logger.warning("[ASR] worker process failed to start — ASR disabled")
-            return
+            logger.warning(f"[ASR] worker process failed to start — retrying in "
+                           f"{self._retry_delay(1):.0f}s (backoff to "
+                           f"{self.WORKER_RETRY_MAX_S:.0f}s)")
 
         self._stop_event.clear()
         self.is_running = True
@@ -223,10 +229,19 @@ class ASRManager:
         if not self._stop_event.wait(self.WINDOW_SECONDS + 0.5):
             pass
 
+        # Worker restart state (see _ensure_worker).
+        retry = {'fails': 0 if self._worker_alive() else 1}
+        retry['next'] = (time.monotonic() + self._retry_delay(1)
+                         if retry['fails'] else 0.0)
+
         while not self._stop_event.is_set():
             try:
                 if not self.enabled:
                     self._stop_event.wait(self.INFERENCE_INTERVAL_S)
+                    continue
+
+                if not self._ensure_worker(retry):
+                    self._stop_event.wait(1.0)
                     continue
 
                 if not self._tap.snapshot_to_wav(self.WINDOW_SECONDS):
@@ -242,6 +257,60 @@ class ASRManager:
                 self.failure_count += 1
 
             self._stop_event.wait(self.INFERENCE_INTERVAL_S)
+
+    # ----- worker recovery -----
+
+    # Backoff between attempts to bring a dead/failed worker back: 5, 10,
+    # 20, ... seconds, capped at WORKER_RETRY_MAX_S. Retries never stop
+    # while ASR is running; the cap keeps a permanently broken model
+    # (missing files, NPU fault) from spawning a worker every few seconds.
+    WORKER_RETRY_BASE_S = float(os.environ.get('MINUS_ASR_RETRY_BASE_S', '5'))
+    WORKER_RETRY_MAX_S = float(os.environ.get('MINUS_ASR_RETRY_MAX_S', '300'))
+
+    @classmethod
+    def _retry_delay(cls, fails: int) -> float:
+        return min(cls.WORKER_RETRY_BASE_S * (2 ** max(fails - 1, 0)),
+                   cls.WORKER_RETRY_MAX_S)
+
+    def _worker_alive(self) -> bool:
+        p = getattr(self._process, 'process', None)
+        return bool(self._process.is_ready and p is not None and p.is_alive())
+
+    def _ensure_worker(self, retry: dict) -> bool:
+        """True if the worker is ready for a transcribe. Otherwise, once its
+        backoff has elapsed, try to start it again (blocks up to the worker
+        load timeout). `retry` holds {'fails', 'next'} for the loop.
+
+        Covers a load that failed at startup and a worker that died later
+        (crash, or a hard-timeout restart whose reload failed): before this,
+        either left ASR off until the service restarted."""
+        if self._worker_alive():
+            return True
+        now = time.monotonic()
+        if retry['fails'] == 0:
+            # Was healthy and just died: retry right away.
+            logger.warning("[ASR] worker not running — restarting it")
+            retry['next'] = now
+        if now < retry['next']:
+            return False
+        attempt = retry['fails'] + 1
+        ok = self._process.start()
+        if self._stop_event.is_set():
+            # stop() ran while we were loading; don't leave a worker behind.
+            if ok:
+                self._process.stop()
+            return False
+        if ok:
+            self.worker_restarts += 1
+            logger.info(f"[ASR] worker back up (attempt {attempt})")
+            retry['fails'] = 0
+            return True
+        retry['fails'] = attempt
+        retry['next'] = time.monotonic() + self._retry_delay(attempt)
+        self.worker_start_failures += 1
+        logger.warning(f"[ASR] worker start attempt {attempt} failed — next try in "
+                       f"{self._retry_delay(attempt):.0f}s")
+        return False
 
     def _record_result(self, status: str, transcript: str, latency: float):
         hits = count_marker_hits(transcript) if status == 'ok' else 0
@@ -369,6 +438,9 @@ class ASRManager:
             'timeout_count': self.timeout_count,
             'killed_count': self.killed_count,
             'failure_count': self.failure_count,
+            'worker_ready': self._worker_alive(),
+            'worker_restarts': self.worker_restarts,
+            'worker_start_failures': self.worker_start_failures,
             'verdict': self.verdict(),
             'history_window_s': self.HISTORY_WINDOW_S,
             'history_entries': history_len,

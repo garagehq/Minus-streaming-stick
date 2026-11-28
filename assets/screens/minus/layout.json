@@ -1,0 +1,89 @@
+{
+  "size": [
+    1920,
+    1080
+  ],
+  "splash": {
+    "logo": {
+      "size": 300,
+      "cy": 400,
+      "x": 600,
+      "y": 256
+    },
+    "bar": {
+      "x": 580,
+      "cy": 780,
+      "width": 760,
+      "segments": 40,
+      "segment_w": 19.0,
+      "segment_pad": 20
+    },
+    "percent": {
+      "advance": 26,
+      "x": 1390,
+      "y": 744
+    },
+    "status": {
+      "x": 546,
+      "y": 836,
+      "size": 26,
+      "color": [
+        0,
+        150,
+        40
+      ]
+    },
+    "cursor": {
+      "x": 1246,
+      "y": 270
+    }
+  },
+  "no_signal": {
+    "title_size": 250,
+    "block_w": 1020,
+    "block_h": 360,
+    "wordmark": {
+      "x": 70,
+      "y": 40
+    }
+  },
+  "initializing": {
+    "logo_size": 150,
+    "logo_cy": 210,
+    "title_size": 170,
+    "title_cy": 470,
+    "lines": {
+      "x": 560,
+      "y": 660,
+      "step": 48,
+      "size": 30,
+      "max": 7
+    },
+    "cursor": {
+      "x": 1356,
+      "y": 390
+    }
+  },
+  "colors": {
+    "green": [
+      0,
+      255,
+      65
+    ],
+    "red": [
+      255,
+      0,
+      64
+    ],
+    "gray": [
+      112,
+      112,
+      112
+    ],
+    "dim": [
+      80,
+      80,
+      80
+    ]
+  }
+}
