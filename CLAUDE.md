@@ -3581,7 +3581,11 @@ tuning flip-flop the overlay.
      switches at once, back to passthrough only after
      `CAPTURE_FPS_RESTORE_AFTER_S` (30 min) of normal, at most one switch per
      `CAPTURE_FPS_SWITCH_MIN_S` (10 min), never without a picture; the
-     restart re-applies an active block. `MINUS_ENCODE_SCALE` fixes the
+     restart re-applies an active block, after re-reading the encoded frame size
+     (`DRMAdBlocker._update_frame_resolution`): the overlay text and preview
+     are sized from it, and it used to stay at 4K on the 2K frame (too big).
+     `_ustreamer_restarting` holds the main loop's "ustreamer process died"
+     check off meanwhile (it started a second ustreamer). `MINUS_ENCODE_SCALE` fixes the
      scale whatever the temperature. `/api/status` → `encode_scale`.
      minus, 2026-11-28 (fan at max, all cores throttled to 408 MHz, 85 C):
      display 13 fps at 4K -> 23-29 fps at 2K. The temperature stays at the

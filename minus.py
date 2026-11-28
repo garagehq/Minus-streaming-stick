@@ -1663,6 +1663,10 @@ class Minus:
             return
 
         logger.warning("[Recovery] Restarting ustreamer...")
+        # The main loop watches self.ustreamer_process: between killing the old
+        # process and assigning the new one it saw "ustreamer process died" and
+        # started a second ustreamer over this one (minus, 2026-11-28).
+        self._ustreamer_restarting = True
         try:
             # Kill existing ustreamer
             if self.ustreamer_process:
@@ -1723,6 +1727,15 @@ class Minus:
                 if getattr(self, 'audio', None):
                     self.audio.request_calibration()   # its latency may have changed
                 if getattr(self, 'ad_blocker', None):
+                    # The new ustreamer may encode at another size (--encode-scale
+                    # 2k while hot, back to the source size when cool): the block
+                    # overlay's text and preview are sized from it, so read it
+                    # again before the block is re-applied. Without this the
+                    # overlay stayed sized for 4K on a 2K frame (too big).
+                    try:
+                        self.ad_blocker._update_frame_resolution(attempts=6)
+                    except Exception as e:
+                        logger.debug(f"[Recovery] frame size re-read failed: {e}")
                     # A new ustreamer starts with blocking off; an ad that was being
                     # blocked would play on screen until the next ad.
                     self._schedule_block_reapply()
@@ -1737,6 +1750,8 @@ class Minus:
 
         except Exception as e:
             logger.error(f"[Recovery] Error restarting ustreamer: {e}")
+        finally:
+            self._ustreamer_restarting = False
 
     def _handle_vlm_failure(self):
         """Handle VLM consecutive failures - degrade to OCR-only mode."""
@@ -6032,6 +6047,11 @@ class Minus:
 
                 # Skip restart if display is already disconnected (retry loop handles it)
                 if not self.display_connected:
+                    time.sleep(1)
+                    continue
+
+                # _restart_ustreamer() is replacing it (thermal switch, recovery)
+                if getattr(self, '_ustreamer_restarting', False):
                     time.sleep(1)
                     continue
 

@@ -164,7 +164,7 @@ class DRMAdBlocker:
         # — JPEG comes from the local ustreamer /snapshot poll, not any remote
         # source. Can be turned off if glitches resurface.
         self._pixelated_background_enabled = True
-        self._frame_width, self._frame_height = self._detect_frame_resolution()
+        self._frame_width, self._frame_height = self._detect_frame_resolution() or (1920, 1080)
         self._preview_w = int(self._frame_width * 0.20)
         self._preview_h = int(self._frame_height * 0.20)
         self._preview_padding = int(self._frame_height * 0.02)
@@ -243,32 +243,35 @@ class DRMAdBlocker:
         self._init_pipeline()
         self._start_snapshot_buffer()
 
-    def _detect_frame_resolution(self):
+    def _detect_frame_resolution(self, attempts=1, wait_s=0.5):
         """Detect actual encoder output resolution from ustreamer snapshot.
 
         Note: This gets the actual JPEG output dimensions, not the source resolution.
-        With --encode-scale=native, 4K NV12 input is downscaled to 1080p output.
-        We need the output resolution for correct font scaling in blocking mode.
+        ustreamer may scale the source (--encode-scale=2k while the box runs
+        hot), and the blocking overlay's text and preview are sized from the
+        encoded frame. Returns (width, height), or None if no snapshot could
+        be read in `attempts` tries (a just-started ustreamer has no frame yet).
         """
-        try:
-            # Get actual JPEG dimensions by downloading snapshot
-            # This is more reliable than /state which only shows source resolution
-            url = f"http://localhost:{self.ustreamer_port}/snapshot"
-            with urllib.request.urlopen(url, timeout=3.0) as response:
-                jpeg_data = response.read()
-                # Decode JPEG to get actual dimensions
-                img_array = np.frombuffer(jpeg_data, dtype=np.uint8)
-                img = cv2.imdecode(img_array, cv2.IMREAD_GRAYSCALE)  # Grayscale is faster
+        url = f"http://localhost:{self.ustreamer_port}/snapshot"
+        last_err = None
+        for i in range(max(1, attempts)):
+            if i:
+                time.sleep(wait_s)
+            try:
+                # Get actual JPEG dimensions by downloading snapshot
+                # This is more reliable than /state which only shows source resolution
+                with urllib.request.urlopen(url, timeout=3.0) as response:
+                    jpeg_data = response.read()
+                img = cv2.imdecode(np.frombuffer(jpeg_data, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
                 if img is not None:
                     height, width = img.shape[:2]
                     logger.info(f"[DRMAdBlocker] Detected encoder output resolution: {width}x{height}")
                     return width, height
-                else:
-                    logger.warning("[DRMAdBlocker] Failed to decode snapshot, using 1920x1080")
-                    return 1920, 1080
-        except Exception as e:
-            logger.warning(f"[DRMAdBlocker] Could not detect frame resolution: {e}, using 1920x1080")
-            return 1920, 1080
+                last_err = 'could not decode the snapshot'
+            except Exception as e:
+                last_err = e
+        logger.warning(f"[DRMAdBlocker] Could not detect frame resolution: {last_err}")
+        return None
 
     def _load_color_settings(self):
         """Load saved color settings from disk."""
@@ -822,9 +825,14 @@ class DRMAdBlocker:
             logger.info("[DRMAdBlocker] Display pipeline parked (TV off)")
             return True
 
-    def _update_frame_resolution(self):
-        """Update frame resolution and recalculate preview dimensions."""
-        new_w, new_h = self._detect_frame_resolution()
+    def _update_frame_resolution(self, attempts=1):
+        """Update frame resolution and recalculate preview dimensions.
+        Keeps the current size if the snapshot can't be read. Returns True
+        if the size changed."""
+        detected = self._detect_frame_resolution(attempts=attempts)
+        if detected is None:
+            return False
+        new_w, new_h = detected
         if new_w != self._frame_width or new_h != self._frame_height:
             self._frame_width = new_w
             self._frame_height = new_h
@@ -832,6 +840,8 @@ class DRMAdBlocker:
             self._preview_h = int(self._frame_height * 0.20)
             self._preview_padding = int(self._frame_height * 0.02)
             logger.info(f"[DRMAdBlocker] Updated preview size to {self._preview_w}x{self._preview_h}")
+            return True
+        return False
 
     def _start_watchdog(self):
         self._stop_watchdog.clear()
