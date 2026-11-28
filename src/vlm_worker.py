@@ -180,7 +180,7 @@ class VLMProcess:
     SOFT_TIMEOUT = 1.5   # Return "timeout" after this, but don't kill
     HARD_TIMEOUT = 2.0   # Only kill if inference takes longer than this
     # d1-omni (MINUS_DECIDER=d1) on the RK3588 NPU takes ~0.55 s per call at
-    # 256x256 and ~1.5 s at 384x384 (vision + one decision graph, measured on
+    # 256x256, ~0.8 s at 320x320 (the default) and ~1.5 s at 384x384 (vision + one decision graph, measured on
     # minus with OCR and ASR busy on the other NPU cores), so the same 2x
     # headroom over the slowest path means 3 s / 4 s.
     try:
