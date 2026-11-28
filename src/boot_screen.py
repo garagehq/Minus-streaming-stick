@@ -7,7 +7,7 @@
   INITIALIZING  while Minus starts with an input (DRMAdBlocker.
                 start_loading_mode): the logo, INITIALIZING with a blinking
                 cursor, and live status lines (HDMI input, ustreamer, audio,
-                OCR, VLM, ASR) from Minus.
+                OCR, d1, ASR) from Minus.
   NO SIGNAL     no input (start_no_signal_mode): the NO SIGNAL block bounces
                 around the screen like the old DVD-style screen (which also
                 keeps it from burning into an OLED), with a blinking cursor, a

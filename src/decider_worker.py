@@ -1,7 +1,8 @@
 """
-VLM Worker Process - runs VLM in separate process for hard timeout capability.
+Decider worker process - runs the d1 decision model (src/d1_decider.py, RK3588 NPU
+core 2) in a separate process for hard timeout capability.
 
-This allows us to actually KILL stuck VLM inference instead of just timing out.
+This allows us to actually KILL a stuck NPU inference instead of just timing out.
 """
 
 import os
@@ -12,7 +13,7 @@ from multiprocessing import Process, Queue, Event
 
 # Use 'spawn' start method to avoid inherited file descriptors and process state issues
 # This is especially important when the parent process uses multiprocessing internally
-# (like axengine's NPU runtime), as 'fork' can cause "can only join a child process" errors
+# (like the RKNN runtime), as 'fork' can cause "can only join a child process" errors
 try:
     mp.set_start_method('spawn', force=True)
 except RuntimeError:
@@ -24,44 +25,40 @@ os.environ['TORCH_LOGS'] = '-all'
 os.environ['TRANSFORMERS_VERBOSITY'] = 'error'
 
 
-def _vlm_worker_main(request_queue, response_queue, ready_event, shutdown_event):
+def _decider_worker_main(request_queue, response_queue, ready_event, shutdown_event):
     """
-    Main function for VLM worker process.
+    Main function for the decider worker process.
 
     Loads model once, then processes requests until shutdown.
     """
     import logging
     logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
-    logger = logging.getLogger('VLMWorker')
+    logger = logging.getLogger('DeciderWorker')
 
     try:
         load_start = time.time()
 
-        # Import the decision engine: the Axera VLM, or d1-omni on the RK3588 NPU
-        # (MINUS_DECIDER=d1). Both expose load_model / detect_ad / query_image / release.
+        # The decision engine: d1-omni on the RK3588 NPU (load_model / detect_ad /
+        # query_image / release).
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from config import DECIDER
-        if DECIDER == 'd1':
-            from d1_decider import D1Manager as Engine
-        else:
-            from vlm import VLMManager as Engine
+        from d1_decider import D1Manager
 
         # Load model
-        logger.info(f"[VLMWorker] Loading model (decider={DECIDER})...")
-        vlm = Engine()
-        if not vlm.load_model():
-            logger.error("[VLMWorker] Failed to load model")
+        logger.info("[DeciderWorker] Loading the d1 model...")
+        engine = D1Manager()
+        if not engine.load_model():
+            logger.error("[DeciderWorker] Failed to load model")
             return
 
         model_load_time = time.time() - load_start
-        logger.info(f"[VLMWorker] Model loaded in {model_load_time:.1f}s, running warmup...")
+        logger.info(f"[DeciderWorker] Model loaded in {model_load_time:.1f}s, running warmup...")
 
         # Extended warmup to ensure NPU is fully ready for real frames
         # 4 inferences with varying content to warm all code paths
         try:
             import numpy as np
             from PIL import Image
-            warmup_path = '/tmp/vlm_warmup.jpg'
+            warmup_path = '/tmp/d1_warmup.jpg'
 
             for i in range(4):
                 # Create varied warmup images (noise, gradients, edges)
@@ -85,21 +82,21 @@ def _vlm_worker_main(request_queue, response_queue, ready_event, shutdown_event)
 
                 warmup_img.save(warmup_path, quality=80)
                 start_w = time.time()
-                _ = vlm.detect_ad(warmup_path)
-                logger.debug(f"[VLMWorker] Warmup {i+1}/4: {time.time() - start_w:.2f}s")
+                _ = engine.detect_ad(warmup_path)
+                logger.debug(f"[DeciderWorker] Warmup {i+1}/4: {time.time() - start_w:.2f}s")
 
             total_time = time.time() - load_start
-            logger.info(f"[VLMWorker] Warmup complete (4 inferences), total startup: {total_time:.1f}s")
+            logger.info(f"[DeciderWorker] Warmup complete (4 inferences), total startup: {total_time:.1f}s")
         except Exception as e:
-            logger.warning(f"[VLMWorker] Warmup failed (non-fatal): {e}")
+            logger.warning(f"[DeciderWorker] Warmup failed (non-fatal): {e}")
 
-        logger.info("[VLMWorker] Model loaded, ready for requests")
+        logger.info("[DeciderWorker] Model loaded, ready for requests")
         ready_event.set()
 
         # Process requests with keepalive to prevent NPU cold-start
         last_inference_time = time.time()
         KEEPALIVE_INTERVAL = 20.0  # Run keepalive if idle for 20s
-        warmup_path = '/tmp/vlm_warmup.jpg'
+        warmup_path = '/tmp/d1_warmup.jpg'
 
         while not shutdown_event.is_set():
             try:
@@ -110,9 +107,9 @@ def _vlm_worker_main(request_queue, response_queue, ready_event, shutdown_event)
                     # No request - check if we need keepalive
                     if time.time() - last_inference_time > KEEPALIVE_INTERVAL:
                         try:
-                            _ = vlm.detect_ad(warmup_path)
+                            _ = engine.detect_ad(warmup_path)
                             last_inference_time = time.time()
-                            logger.debug("[VLMWorker] Keepalive inference completed")
+                            logger.debug("[DeciderWorker] Keepalive inference completed")
                         except:
                             pass
                     continue
@@ -126,81 +123,50 @@ def _vlm_worker_main(request_queue, response_queue, ready_event, shutdown_event)
 
                 if request_type == 'detect_ad':
                     image_path = request[0]
-                    result = vlm.detect_ad(image_path)
+                    result = engine.detect_ad(image_path)
                     response_queue.put(('ok', result))
                     last_inference_time = time.time()
                 elif request_type == 'query':
                     image_path, prompt, mnt, _ = request
-                    result = vlm.query_image(image_path, prompt, max_new_tokens=mnt)
+                    result = engine.query_image(image_path, prompt, max_new_tokens=mnt)
                     response_queue.put(('ok', result))
                     last_inference_time = time.time()
                 else:
                     response_queue.put(('error', 'Unknown request type'))
 
             except Exception as e:
-                logger.error(f"[VLMWorker] Error processing request: {e}")
+                logger.error(f"[DeciderWorker] Error processing request: {e}")
                 response_queue.put(('error', str(e)))
 
-        logger.info("[VLMWorker] Shutting down")
-        vlm.release()
+        logger.info("[DeciderWorker] Shutting down")
+        engine.release()
 
     except Exception as e:
         import traceback
-        print(f"[VLMWorker] Fatal error: {e}")
+        print(f"[DeciderWorker] Fatal error: {e}")
         traceback.print_exc()
 
 
-class VLMProcess:
+class DeciderProcess:
     """
-    Manages VLM in a separate process with hard timeout capability.
+    Manages the d1 decider in a separate process with hard timeout capability.
 
     If inference takes longer than timeout, the process is KILLED and restarted.
     """
 
-    # Timeouts sized for the LFM2.5-VL fused-prefill path. Both detect_ad
-    # AND query_image are PREFILL-ONLY (no autoregressive decode loop):
-    # detect_ad uses argmax over YES/NO last-token logits, query_image
-    # picks the highest-logit class over PLAYING/PAUSED/DIALOG/MENU/
-    # SCREENSAVER first-tokens. Compute is deterministic ~0.37s for both.
-    #
-    # Historical context: the previous FastVLM-1.5B path was decode-based
-    # and could spend 0.7s..15s on a single inference (the descriptive-
-    # paragraph pathology in docs/VLM_NPU_DEGRADATION.md), which forced
-    # SOFT=1.5 / HARD=5.0 / P95=3.0. That pathology CANNOT occur without
-    # a decode loop, so anything past the current bounds means a
-    # genuinely stuck NPU which we want to reap faster.
-    #
-    # Measured on LFM2.5-VL:
-    #   detect_ad   : p50 0.31s / p95 0.33s / max 0.33s, 0 events >1s/day
-    #   query_image : p50 0.39s / p95 0.41s — same prefill loop, just
-    #                 different last-token logit lookups
-    # SOFT_TIMEOUT=1.5 leaves >3x headroom over both paths; HARD_TIMEOUT=
-    # 2.0 still ~5x p95 so zero false-kill risk, but a genuinely stuck
-    # NPU is reaped 3s sooner than the old 5.0.
-    SOFT_TIMEOUT = 1.5   # Return "timeout" after this, but don't kill
-    HARD_TIMEOUT = 2.0   # Only kill if inference takes longer than this
-    # d1-omni (MINUS_DECIDER=d1) on the RK3588 NPU takes ~0.55 s per call at
-    # 256x256, ~0.8 s at 320x320 (the default) and ~1.5 s at 384x384 (vision + one decision graph, measured on
-    # minus with OCR and ASR busy on the other NPU cores), so the same 2x
-    # headroom over the slowest path means 3 s / 4 s.
-    try:
-        from config import DECIDER as _DECIDER
-    except Exception:
-        _DECIDER = 'vlm'
-    if _DECIDER == 'd1':
-        SOFT_TIMEOUT, HARD_TIMEOUT = 3.0, 4.0
+    # d1-omni on the RK3588 NPU takes ~0.8 s per call at 320x320 (vision + one
+    # decision graph, measured on minus with OCR and ASR busy on the other NPU
+    # cores; ~0.55 s at 256x256, ~1.5 s at 384x384). There is no decode loop, so the
+    # time is near-constant; anything past these bounds is a stuck NPU.
+    SOFT_TIMEOUT = 3.0   # Return "timeout" after this, but don't kill
+    HARD_TIMEOUT = 4.0   # Only kill if inference takes longer than this
     RESTART_THRESHOLD = 3  # Restart after this many consecutive soft timeouts
 
-    # Latency-based auto-recovery (defense-in-depth). With LFM2.5-VL's
-    # prefill-only paths the NPU-drift-to-15s pathology can no longer
-    # arise, so this should never fire in normal operation; it only
-    # guards a genuinely hung NPU. Trigger 2.0s is unreachable without a
-    # real hang at healthy P95 ~0.4s, so faster recovery carries no
-    # false-restart risk.
+    # Latency-based auto-recovery (defense-in-depth). d1's latency is
+    # near-constant, so this only guards a genuinely hung NPU: a P95 of 3 s is
+    # ~4x the healthy 0.8 s.
     LATENCY_WINDOW = 10          # Rolling sample size for trend detection
-    LATENCY_P95_TRIGGER = 2.0    # P95 latency (s) that triggers auto-recovery
-    if _DECIDER == 'd1':
-        LATENCY_P95_TRIGGER = 3.0    # d1 at 384x384 runs ~1.5 s per call (2x headroom)
+    LATENCY_P95_TRIGGER = 3.0    # P95 latency (s) that triggers auto-recovery
     RECOVERY_COOLDOWN = 60.0     # Min seconds between auto-recoveries
     DEEP_RESTART_BACKOFF = 8.0   # Longer NPU-release delay when simple restart didn't help
 
@@ -228,7 +194,7 @@ class VLMProcess:
         self._call_lock = threading.Lock()
 
     def start(self):
-        """Start the VLM worker process."""
+        """Start the d1 worker process."""
         if self.process is not None and self.process.is_alive():
             # Process running - check if ready
             if self.ready_event is not None and self.ready_event.is_set():
@@ -243,42 +209,42 @@ class VLMProcess:
 
         # Start worker process
         self.process = Process(
-            target=_vlm_worker_main,
+            target=_decider_worker_main,
             args=(self.request_queue, self.response_queue, self.ready_event, self.shutdown_event),
             daemon=True
         )
         self.process.start()
 
         import logging
-        logger = logging.getLogger('Minus.VLM')
+        logger = logging.getLogger('Minus.Decider')
         # Monotonic, not wall time: at boot NTP can step the clock by days,
         # which made this report waits like "554611.9s".
         start_time = time.monotonic()
-        logger.info(f"[VLMProcess] Waiting for model to load (PID {self.process.pid})...")
+        logger.info(f"[Decider] Waiting for model to load (PID {self.process.pid})...")
 
         # Wait for model to load (up to 60s - model + warmup can take 40s under load).
-        # Poll so a worker that exits early (e.g. no Axera card plugged in) fails
+        # Poll so a worker that exits early (e.g. the d1 model files are missing) fails
         # in seconds instead of holding startup for the full 60s on every retry.
         while time.monotonic() - start_time < 60.0:
             if self.ready_event.wait(timeout=0.5):
                 elapsed = time.monotonic() - start_time
-                logger.info(f"[VLMProcess] Worker ready after {elapsed:.1f}s")
+                logger.info(f"[Decider] Worker ready after {elapsed:.1f}s")
                 self.is_ready = True
                 return True
             if not self.process.is_alive():
                 elapsed = time.monotonic() - start_time
-                logger.error(f"[VLMProcess] Worker exited (code {self.process.exitcode}) "
+                logger.error(f"[Decider] Worker exited (code {self.process.exitcode}) "
                              f"before becoming ready after {elapsed:.1f}s")
                 self.kill()
                 return False
 
         elapsed = time.monotonic() - start_time
-        logger.error(f"[VLMProcess] Worker failed to become ready after {elapsed:.1f}s - killing")
+        logger.error(f"[Decider] Worker failed to become ready after {elapsed:.1f}s - killing")
         self.kill()
         return False
 
     def kill(self):
-        """Kill the VLM worker process."""
+        """Kill the d1 worker process."""
         if self.process is not None:
             self.shutdown_event.set()
             # Try graceful shutdown first
@@ -292,14 +258,14 @@ class VLMProcess:
         self.is_ready = False
 
     def restart(self):
-        """Kill and restart the VLM worker.
+        """Kill and restart the d1 worker.
 
         Includes delay to allow NPU resources to be released properly.
-        The Axera NPU can get into a bad state if we restart too quickly
-        after killing a process that was using NPU resources.
+        The NPU can get into a bad state if we restart too quickly after
+        killing a process that was using NPU resources.
         """
         import logging
-        logger = logging.getLogger('Minus.VLM')
+        logger = logging.getLogger('Minus.Decider')
 
         self._restart_count += 1
 
@@ -353,13 +319,13 @@ class VLMProcess:
         if since_last < self.RECOVERY_COOLDOWN:
             return
         import logging
-        logger = logging.getLogger('Minus.VLM')
+        logger = logging.getLogger('Minus.Decider')
         # If our previous recovery was recent-ish (<3 min) and we're degraded
         # again, the simple restart isn't clearing NPU state — use deep restart.
         deep = since_last < 180.0 and self._last_auto_recovery_time > 0
         if deep:
             logger.warning(
-                f"[VLMProcess] Auto-recovery: P95={p95:.1f}s over last "
+                f"[Decider] Auto-recovery: P95={p95:.1f}s over last "
                 f"{len(samples)} queries; previous restart at {since_last:.0f}s "
                 f"ago didn't help — DEEP restart (backoff={self.DEEP_RESTART_BACKOFF}s)"
             )
@@ -377,7 +343,7 @@ class VLMProcess:
             self.start()
         else:
             logger.warning(
-                f"[VLMProcess] Auto-recovery: P95={p95:.1f}s over last "
+                f"[Decider] Auto-recovery: P95={p95:.1f}s over last "
                 f"{len(samples)} queries exceeds {self.LATENCY_P95_TRIGGER}s — restarting worker"
             )
             self.restart()
@@ -417,11 +383,11 @@ class VLMProcess:
 
     def _detect_ad_locked(self, image_path):
         import logging
-        logger = logging.getLogger('Minus.VLM')
+        logger = logging.getLogger('Minus.Decider')
 
         if not self.is_ready or self.process is None or not self.process.is_alive():
             if not self.start():
-                return False, "VLM not ready", 0, 0.0
+                return False, "d1 not ready", 0, 0.0
 
         # Drain ALL stale responses before sending a new request.
         #
@@ -439,7 +405,7 @@ class VLMProcess:
             except Exception:
                 break
         if drained:
-            logger.debug(f"[VLMProcess] Drained {drained} stale response(s)")
+            logger.debug(f"[Decider] Drained {drained} stale response(s)")
             self._pending_response = False
             self._consecutive_timeouts = 0
 
@@ -451,7 +417,7 @@ class VLMProcess:
             self._consecutive_timeouts += 1
             if self._consecutive_timeouts >= self.RESTART_THRESHOLD:
                 logger.warning(
-                    f"[VLMProcess] {self._consecutive_timeouts} consecutive pending — restarting worker"
+                    f"[Decider] {self._consecutive_timeouts} consecutive pending — restarting worker"
                 )
                 self.restart()
                 self._pending_response = False
@@ -510,7 +476,7 @@ class VLMProcess:
                         self._pending_response = False
                         if status == 'ok':
                             elapsed = time.time() - start_time
-                            logger.info(f"[VLMProcess] Slow response arrived after {elapsed:.1f}s")
+                            logger.info(f"[Decider] Slow response arrived after {elapsed:.1f}s")
                             return result
                 except:
                     pass
@@ -518,14 +484,14 @@ class VLMProcess:
                 # Still no response after hard timeout, restart
                 elapsed = time.time() - start_time
                 logger.warning(
-                    f"[VLMProcess] HARD KILL after {elapsed:.1f}s ({self._consecutive_timeouts} timeouts) - restarting worker"
+                    f"[Decider] HARD KILL after {elapsed:.1f}s ({self._consecutive_timeouts} timeouts) - restarting worker"
                 )
                 self.restart()
                 self._pending_response = False
                 return False, "KILLED", elapsed, 0.0
             else:
                 logger.debug(
-                    f"[VLMProcess] Soft timeout after {elapsed:.1f}s (#{self._consecutive_timeouts}) - skipping frame"
+                    f"[Decider] Soft timeout after {elapsed:.1f}s (#{self._consecutive_timeouts}) - skipping frame"
                 )
                 return False, "TIMEOUT", elapsed, 0.0
 
@@ -546,11 +512,11 @@ class VLMProcess:
 
     def _query_image_locked(self, image_path, prompt, max_new_tokens):
         import logging
-        logger = logging.getLogger('Minus.VLM')
+        logger = logging.getLogger('Minus.Decider')
 
         if not self.is_ready or self.process is None or not self.process.is_alive():
             if not self.start():
-                return "VLM not ready", 0.0
+                return "d1 not ready", 0.0
 
         # Drain ALL stale responses before sending a new request. See the
         # detailed explanation in _detect_ad_locked — same off-by-one queue
@@ -564,7 +530,7 @@ class VLMProcess:
             except Exception:
                 break
         if drained:
-            logger.debug(f"[VLMProcess] Drained {drained} stale response(s)")
+            logger.debug(f"[Decider] Drained {drained} stale response(s)")
             self._pending_response = False
             self._consecutive_timeouts = 0
 
@@ -572,7 +538,7 @@ class VLMProcess:
             self._consecutive_timeouts += 1
             if self._consecutive_timeouts >= self.RESTART_THRESHOLD:
                 logger.warning(
-                    f"[VLMProcess] {self._consecutive_timeouts} consecutive pending — restarting worker"
+                    f"[Decider] {self._consecutive_timeouts} consecutive pending — restarting worker"
                 )
                 self.restart()
                 self._pending_response = False
@@ -620,26 +586,26 @@ class VLMProcess:
                         self._pending_response = False
                         if status == 'ok':
                             elapsed = time.time() - start_time
-                            logger.info(f"[VLMProcess] Slow query response arrived after {elapsed:.1f}s")
+                            logger.info(f"[Decider] Slow query response arrived after {elapsed:.1f}s")
                             return result
                 except:
                     pass
 
                 elapsed = time.time() - start_time
                 logger.warning(
-                    f"[VLMProcess] HARD KILL after {elapsed:.1f}s ({self._consecutive_timeouts} timeouts) - restarting worker"
+                    f"[Decider] HARD KILL after {elapsed:.1f}s ({self._consecutive_timeouts} timeouts) - restarting worker"
                 )
                 self.restart()
                 self._pending_response = False
                 return "KILLED", elapsed
             else:
                 logger.debug(
-                    f"[VLMProcess] Soft timeout after {elapsed:.1f}s (#{self._consecutive_timeouts}) - skipping query"
+                    f"[Decider] Soft timeout after {elapsed:.1f}s (#{self._consecutive_timeouts}) - skipping query"
                 )
                 return "TIMEOUT", elapsed
 
     def release(self):
-        """Release the VLM worker process."""
+        """Release the d1 worker process."""
         self.kill()
 
     def load_model(self):

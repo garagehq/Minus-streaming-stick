@@ -1,5 +1,5 @@
 """
-Release / update checks for Minus: the code, ustreamer, and the VLM model.
+Release / update checks for Minus: the code, ustreamer, and the d1 decision model.
 
 Settings -> Updates in the web UI shows, for each component, what is installed
 and what is available, and offers one "Update now" button.
@@ -16,10 +16,12 @@ source) are git repos. For each:
   Updating is fast-forward only and refuses when tracked files have local
   changes, so it never discards anyone's work.
 
-The VLM model is described by models/vlm_model.json in the repo (Hugging Face
-repo + subfolder + local directory). The installed copy is compared with the
-Hugging Face files by checksum, not by commit, so README edits on the model repo
-are not "updates". Moving to a new model (e.g. Minus v0.2) is a manifest change
+The d1 decision model is described by models/d1_model.json in the repo (local
+directory, the files pinned by sha256, and the Hugging Face repo + subfolder it
+downloads from). The installed copy is compared with those files by checksum,
+not by commit, so README edits on the model repo are not "updates". With no
+`hf_repo` (not published yet) the check only verifies the installed copy against
+the pinned checksums and never offers a download. Moving to a new model is a manifest change
 in the code: after a code update the check sees the new model isn't installed
 and offers to download it. Downloads go to a staging directory, are verified by
 sha256, and replace the old directory in one rename (the old one is kept as
@@ -44,7 +46,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 REPO_DIR = Path(__file__).resolve().parent.parent
-MODEL_MANIFEST = REPO_DIR / 'models' / 'vlm_model.json'
+MODEL_MANIFEST = REPO_DIR / 'models' / 'd1_model.json'
 USTREAMER_DIR = Path(os.environ.get('MINUS_USTREAMER_SRC', '/home/radxa/ustreamer-garagehq'))
 STATUS_FILE = Path(os.environ.get('MINUS_UPDATE_STATUS_FILE', '/var/lib/minus/update_status.json'))
 MARKER_NAME = '.minus_model.json'      # written into a model dir once verified
@@ -97,7 +99,7 @@ def _chown_like_parent(path):
 def _mkdirs_owned(path):
     """mkdir -p, giving every directory we create to the owner of the nearest
     directory that already existed. As root on a fresh box,
-    /home/radxa/axera_models doesn't exist yet: plain mkdir made it root-owned,
+    /home/radxa/d1_models doesn't exist yet: plain mkdir made it root-owned,
     and everything chowned "like its parent" then stayed root-owned too."""
     path = Path(path)
     anc = path
@@ -284,14 +286,18 @@ def load_manifest(path=MODEL_MANIFEST):
         m = json.load(f)
     m.setdefault('revision', 'main')
     m.setdefault('subfolder', '')
-    env_dir = os.environ.get('MINUS_VLM_MODEL_DIR')
+    m.setdefault('hf_repo', None)
+    env_dir = os.environ.get('MINUS_D1_MODEL_DIR')
     m['local_dir'] = env_dir or m['local_dir']
     return m
 
 
 def hf_model_files(manifest, timeout=HTTP_TIMEOUT):
     """{relative path: {'sha256', 'size'}} of the model's files on Hugging Face,
-    plus the commit sha. Paths are relative to the manifest subfolder."""
+    plus the commit sha. Paths are relative to the manifest subfolder. A manifest
+    with no hf_repo (not published) answers with its own pinned files, no commit."""
+    if not manifest.get('hf_repo'):
+        return None, {rel: dict(w) for rel, w in (manifest.get('files') or {}).items()}
     url = (f"{HF_ENDPOINT}/api/models/{manifest['hf_repo']}/revision/"
            f"{manifest['revision']}?blobs=true")
     d = _http_json(url, timeout=timeout)
@@ -339,12 +345,13 @@ def _file_matches(path, want):
 
 
 def check_model(manifest=None, remote=None):
-    """Status of the installed VLM model vs Hugging Face. Never raises.
+    """Status of the installed d1 model vs Hugging Face (or the manifest's pinned
+    checksums when it is not published). Never raises.
 
-    The first check on a box hashes the installed files once (~10 s for 740 MB)
+    The first check on a box hashes the installed files once (~30 s for 2.7 GB)
     and records the result in <local_dir>/.minus_model.json; later checks just
     compare that record with Hugging Face."""
-    st = {'name': 'VLM model', 'kind': 'model', 'up_to_date': None, 'updatable': False,
+    st = {'name': 'd1 model', 'kind': 'model', 'up_to_date': None, 'updatable': False,
           'reason': None, 'error': None}
     try:
         manifest = manifest or load_manifest()
@@ -353,7 +360,8 @@ def check_model(manifest=None, remote=None):
         sha, files = remote or hf_model_files(manifest)
         st['latest'] = (sha or '')[:7]
         if not files:
-            st['error'] = 'no model files found on Hugging Face for this manifest'
+            st['error'] = ('no model files found on Hugging Face for this manifest'
+                           if manifest['hf_repo'] else 'the model manifest lists no files')
             return st
         local = Path(manifest['local_dir'])
         marker = local / MARKER_NAME
@@ -395,6 +403,10 @@ def check_model(manifest=None, remote=None):
         st['download_bytes'] = sum((files[r].get('size') or 0) for r in st['changed_files'])
         st['up_to_date'] = not st['changed_files']
         st['updatable'] = not st['up_to_date']
+        if not manifest['hf_repo'] and st['updatable']:
+            st['updatable'] = False
+            st['reason'] = (f"{manifest['name']} is not published for download yet; "
+                            f"copy its files to {manifest['local_dir']}")
     except Exception as e:
         st['error'] = str(e)[:300]
     return st
@@ -424,6 +436,8 @@ def update_model(manifest=None, remote=None, log=print):
     """Download the model per the manifest into a staging dir, verify, swap.
     Unchanged files are copied from the installed dir instead of downloaded."""
     manifest = manifest or load_manifest()
+    if not manifest.get('hf_repo'):
+        raise RuntimeError(f"{manifest['name']} is not published for download (no hf_repo in the manifest)")
     sha, files = remote or hf_model_files(manifest)
     local = Path(manifest['local_dir'])
     stage = local.with_name(local.name + '.staging')

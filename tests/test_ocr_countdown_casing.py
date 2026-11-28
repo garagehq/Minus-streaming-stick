@@ -3,7 +3,7 @@
 
 minus, 2026-10-29: a gas station's LED price sign (3.05 / 3.08) in a music
 video read as "aD88" and matched the countdown rule: a 5 s false block while
-the VLM said no at 98-100%.
+d1 said no at 98-100%.
 """
 
 import sys

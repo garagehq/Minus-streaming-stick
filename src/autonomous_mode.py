@@ -3,7 +3,7 @@ Autonomous Mode for Minus - Automated YouTube playback for training data collect
 
 Configurable schedule with support for 24/7 operation. Keeps YouTube playing
 on streaming devices (Fire TV, Roku, Google TV) to collect ad detection training data.
-Uses VLM to understand screen state and take intelligent actions.
+Uses d1 to understand screen state and take intelligent actions.
 
 Device-agnostic design supports any streaming device with remote control capability.
 """
@@ -99,7 +99,7 @@ class AutonomousMode:
     - Configurable schedule (start/end hours, or 24/7 mode)
     - Manual enable/disable toggle
     - Keeps YouTube playing on streaming device (Fire TV, Roku, Google TV)
-    - Uses VLM for intelligent screen understanding
+    - Uses d1 for intelligent screen understanding
     - Tracks statistics
     - Integrates with ad blocking system
 
@@ -219,7 +219,7 @@ class AutonomousMode:
         Args:
             device_controller: Generic device controller (FireTV, Roku, GoogleTV)
             ad_blocker: DRMAdBlocker instance for ad detection stats
-            vlm: VLMManager instance for screen understanding
+            vlm: DeciderProcess (d1) for screen understanding
             frame_capture: UstreamerCapture instance for grabbing frames
             fire_tv_controller: Deprecated, use device_controller instead
         """
@@ -413,7 +413,7 @@ class AutonomousMode:
         # Timestamp of the last _is_audio_flowing() == True observation.
         # Destructive guards use _audio_recently_flowing() instead of the
         # instantaneous check: pre-roll ad pods have silent gaps of a few
-        # seconds between ads, and a VLM misfire inside such a gap slipped
+        # seconds between ads, and a d1 misfire inside such a gap slipped
         # past the instantaneous guard (observed live 2026-07-02 17:21:
         # DIALOG verdict 4s after an ad block ended → back exited the
         # just-started video → home → re-select churn, 7 videos in 15 min).
@@ -525,7 +525,7 @@ class AutonomousMode:
         self._ad_blocker = blocker
 
     def set_vlm(self, vlm):
-        """Set VLM reference for screen understanding."""
+        """Set d1 reference for screen understanding."""
         self._vlm = vlm
 
     def set_frame_capture(self, capture):
@@ -978,27 +978,18 @@ class AutonomousMode:
         app_lower = app_name.lower()
         return any(pkg in app_lower for pkg in YOUTUBE_PACKAGES)
 
-    # VLM prompt for screen-state classification. The LFM2.5-VL model
-    # in `vlm.py` has a fixed 320-token prefill window, and after the
-    # chat template + 256 image tokens there is only ~40 tokens of
-    # headroom for the user question. The previous, longer phrasing
-    # tokenised to 326 (over by 6) and silently truncated the
-    # [IM_START] assistant\n suffix → garbage logits.
-    # `vlm.py.query_image` runs prefill-only and picks the class whose
-    # first-token logit is highest (max over no-leading-space and
-    # leading-space spellings); there is no autoregressive decode, so
-    # only the FIRST emitted token's logits matter. The prompt prefix
-    # "Classify this TV screen" is also used by query_image to reuse a
-    # cached token-id sequence — keep that prefix intact when editing.
+    # Screen-state question. d1 has its screen question (and the five classes,
+    # in this order) baked into its decide_screen graph, so the prompt is only
+    # passed through for logging; query_image returns the top class directly.
     SCREEN_QUERY_PROMPT = (
         "Classify this TV screen: PLAYING, PAUSED, DIALOG, MENU, or SCREENSAVER?"
     )
 
     def _query_screen(self) -> Optional[str]:
-        """Use VLM to understand what's currently on screen.
+        """Use d1 to understand what's currently on screen.
 
         Returns:
-            VLM response (should be one of: PLAYING, PAUSED, DIALOG, MENU, SCREENSAVER),
+            d1 response (should be one of: PLAYING, PAUSED, DIALOG, MENU, SCREENSAVER),
             or None if unavailable.
         """
         if not self._vlm or not self._vlm.is_ready or not self._frame_capture:
@@ -1015,20 +1006,20 @@ class AutonomousMode:
 
             try:
                 response, elapsed = self._vlm.query_image(tmp_path, self.SCREEN_QUERY_PROMPT)
-                logger.info(f"[AutonomousMode] VLM screen query ({elapsed:.1f}s): {response}")
+                logger.info(f"[AutonomousMode] d1 screen query ({elapsed:.1f}s): {response}")
                 return response
             finally:
                 os.unlink(tmp_path)
 
         except Exception as e:
-            logger.error(f"[AutonomousMode] VLM screen query failed: {e}")
+            logger.error(f"[AutonomousMode] d1 screen query failed: {e}")
             return None
 
     def _determine_action(self, screen_desc: str) -> str:
-        """Determine what action to take based on VLM screen classification.
+        """Determine what action to take based on d1 screen classification.
 
         Expects structured response (PLAYING/PAUSED/DIALOG/MENU/SCREENSAVER).
-        Falls back to keyword matching if VLM gives a longer response.
+        Falls back to keyword matching if d1 gives a longer response.
 
         Returns one of: 'none', 'play', 'dismiss', 'select', 'launch'
         """
@@ -1635,7 +1626,7 @@ class AutonomousMode:
     # Keywords that indicate the YouTube VIDEO PLAYER overlay is visible
     # (the floating UI that appears over a *playing* video — Description /
     # Subscribe / cc / Up next / "Sign in" CTA, alongside time markers like
-    # "0:42 | 0:12"). VLM misclassifies these frames as MENU because the
+    # "0:42 | 0:12"). d1 misclassifies these frames as MENU because the
     # overlay buttons look like a menu, but the underlying video is actually
     # PLAYING and the overlay auto-dismisses in a few seconds.
     #
@@ -1696,7 +1687,7 @@ class AutonomousMode:
     # YouTube stream. Live streams are bad picks for ad-training autonomous
     # mode because: (a) they often have long unskippable mid-roll pods,
     # (b) audio/video are stream-paced (drift causes pause-detection FPs),
-    # (c) "live chat" overlays confuse VLM screen classification.
+    # (c) "live chat" overlays confuse d1 screen classification.
     # Phrases here are specific enough to avoid common false matches
     # ("olive", "delivery", "alive", etc. don't contain these tokens).
     LIVE_CONTENT_KEYWORDS = [
@@ -1723,7 +1714,7 @@ class AutonomousMode:
         - "Add a kid account"
         - User profile names
 
-        VLM often misclassifies this static screen as PLAYING.
+        d1 often misclassifies this static screen as PLAYING.
         Uses the last_ocr_texts from the ad_blocker (most recent OCR results).
         """
         try:
@@ -1779,7 +1770,7 @@ class AutonomousMode:
         - "New to you", "Trending", "Subscriptions", "Library" tabs
         - Video thumbnails with view counts ("3.3M views · 1 year ago")
 
-        When VLM misclassifies this as PLAYING, we need to select a video
+        When d1 misclassifies this as PLAYING, we need to select a video
         instead of sending play_pause.
         """
         try:
@@ -1814,7 +1805,7 @@ class AutonomousMode:
         *playing* video — the floating UI with Description / Subscribe / cc /
         Up next, plus a time marker like "0:42 | 0:12".
 
-        This veto exists because VLM classifies these frames as MENU and the
+        This veto exists because d1 classifies these frames as MENU and the
         downstream `down + select` MENU action navigates the overlay UI and
         lands on "Sign in", trapping autonomous mode in the Google sign-in
         flow. See VIDEO_PLAYER_OVERLAY_KEYWORDS comment block for the live
@@ -2277,7 +2268,7 @@ class AutonomousMode:
         self._launch_youtube()
         time.sleep(3)
 
-        # Reset stuck counters - let normal OCR/VLM detection handle the rest
+        # Reset stuck counters - let normal OCR/d1 detection handle the rest
         self._stuck_count = 0
         self._last_screen_state = None
         self._recovery_attempt_count = 0
@@ -2384,8 +2375,8 @@ class AutonomousMode:
     def _check_roku_active_app(self) -> bool:
         """For Roku devices, check if YouTube is the active app via ECP.
 
-        This is more reliable than VLM because the Roku ECP definitively
-        reports which app is running. VLM can confuse the Roku City screensaver
+        This is more reliable than d1 because the Roku ECP definitively
+        reports which app is running. d1 can confuse the Roku City screensaver
         with a playing video.
 
         Returns True if YouTube is running (or if not a Roku device).
@@ -2433,7 +2424,7 @@ class AutonomousMode:
         foreground activity is DEFINITIVE about which app is running, so it
         catches the class of stall that no screen-content heuristic can.
         Observed live 2026-08-28: the Fire TV sat on Hulu's "Create a New
-        Profile" form for 19.5h — VLM said MENU, no detector recognized the
+        Profile" form for 19.5h — d1 said MENU, no detector recognized the
         screen, and the Back-based escape could never leave the Hulu app.
         This check identifies that in one cycle (~33s).
 
@@ -2468,13 +2459,13 @@ class AutonomousMode:
             return True  # On error, don't interfere
 
     def _ensure_youtube_playing(self):
-        """Use VLM to understand screen state and take appropriate action.
+        """Use d1 to understand screen state and take appropriate action.
 
-        For Roku: first checks active app via ECP (definitive) before VLM.
-        VLM can confuse the Roku City screensaver with a playing video.
+        For Roku: first checks active app via ECP (definitive) before d1.
+        d1 can confuse the Roku City screensaver with a playing video.
 
-        Includes frame-change verification: if VLM says PLAYING but the screen
-        is actually static (not changing), the video is likely paused. VLM is
+        Includes frame-change verification: if d1 says PLAYING but the screen
+        is actually static (not changing), the video is likely paused. d1 is
         unreliable at distinguishing paused from playing states.
         Returns:
             True if an action was taken (we're on a navigation screen)
@@ -2484,15 +2475,15 @@ class AutonomousMode:
             return False
 
         # Nothing below this line can work without a picture: the frame
-        # capture, the VLM screen query and the OCR fallbacks all read frames
+        # capture, d1 screen query and the OCR fallbacks all read frames
         # that do not exist. Wake the source first and try again next cycle.
         if not self._signal_present():
             return self._wake_sleeping_source()
 
         try:
-            # For Roku: check active app via ECP before VLM
+            # For Roku: check active app via ECP before d1
             # This catches the case where Roku exits YouTube to screensaver/home
-            # and VLM misclassifies the animated screensaver as "PLAYING"
+            # and d1 misclassifies the animated screensaver as "PLAYING"
             if not self._check_roku_active_app():
                 self._launch_youtube()
                 self._consecutive_static = 0
@@ -2604,7 +2595,7 @@ class AutonomousMode:
                 self._consecutive_static = 0
                 return True
 
-            # OCR-based screen detection (VLM often misclassifies static screens as PLAYING)
+            # OCR-based screen detection (d1 often misclassifies static screens as PLAYING)
 
             # Check for survey dialog - need to skip it
             if self._is_survey_screen():
@@ -2790,7 +2781,7 @@ class AutonomousMode:
                 logger.debug("[AutonomousMode] Display disconnected - skipping audio recovery check")
                 self._no_audio_start_time = None
                 self._recovery_attempt_count = 0
-                # Still do VLM check below for screen state
+                # Still do d1 check below for screen state
             else:
                 audio_flowing = self._is_audio_flowing()
                 current_time = time.time()
@@ -2829,15 +2820,15 @@ class AutonomousMode:
                             logger.info(f"[AutonomousMode] Recovery strategy '{strategy}' completed")
                             return True
 
-            # Use VLM to understand what's on screen
+            # Use d1 to understand what's on screen
             screen_desc = self._query_screen()
             action = self._determine_action(screen_desc)
 
             if action == "none":
-                # VLM says PLAYING - verify with frame change detection
+                # d1 says PLAYING - verify with frame change detection
                 if self._is_screen_static():
                     self._consecutive_static += 1
-                    logger.info(f"[AutonomousMode] VLM says PLAYING but screen is static "
+                    logger.info(f"[AutonomousMode] d1 says PLAYING but screen is static "
                                f"({self._consecutive_static}/{self._STATIC_PAUSE_THRESHOLD})")
 
                     if self._consecutive_static >= self._STATIC_PAUSE_THRESHOLD:
@@ -2887,7 +2878,7 @@ class AutonomousMode:
             _prev_menu_skip = self._menu_skip_count
             self._menu_skip_count = 0
 
-            # ARCHITECTURAL INVARIANT (see "Autonomous Mode VLM-
+            # ARCHITECTURAL INVARIANT (see "Autonomous Mode d1-
             # Misclassification Traps" in CLAUDE.md Known Issues):
             # any action below that interrupts playback (down+select,
             # back, play_pause, launch) MUST consult an authoritative
@@ -2896,7 +2887,7 @@ class AutonomousMode:
             #      when HDMI-TX is connected.
             #   2. _is_video_player_overlay() — disambiguates overlay-
             #      on-video from real menu when audio is unavailable.
-            # VLM verdicts alone are NOT sufficient. The screen-state
+            # d1 verdicts alone are NOT sufficient. The screen-state
             # classifier (query_image) regularly misclassifies playing
             # videos with overlay UI as MENU, and paused videos with
             # overlay as MENU as well. Acting on the verdict alone
@@ -2905,12 +2896,12 @@ class AutonomousMode:
             # interruption). Future actions added below must follow the
             # same pattern.
             logger.info(f"[AutonomousMode] Action needed: {action} (screen: {screen_desc})")
-            self._log_event(f"VLM action: {action}")
+            self._log_event(f"d1 action: {action}")
 
             if action == "play":
-                # Video is paused per VLM - send play_pause to resume.
+                # Video is paused per d1 - send play_pause to resume.
                 # AUDIO GUARD: if HDMI-RX is receiving audio, the video
-                # is genuinely playing and VLM misclassified. Skip.
+                # is genuinely playing and d1 misclassified. Skip.
                 # (Same precedent as _is_screen_static's
                 # PLAYING-static-no-audio branch.)
                 if self._is_audio_flowing():
@@ -2936,7 +2927,7 @@ class AutonomousMode:
                 #
                 # AUDIO GUARD (the LAST interrupting action to get one):
                 # observed live 2026-07-02 04:36 + 05:07 — audio was
-                # flowing 30-60s before each DIALOG verdict; VLM had
+                # flowing 30-60s before each DIALOG verdict; d1 had
                 # misread a playing-video frame as DIALOG and the `back`
                 # press EXITED the video, costing a ~3-min watchdog
                 # recovery each time. Real blocking dialogs ("Are you
@@ -2957,7 +2948,7 @@ class AutonomousMode:
                     self._home_seed_attempts = 0
                     # Same reasoning as the MENU veto: audio flowing is a
                     # confirmed-playing path, so music-mode drift is checked
-                    # here too (VLM said DIALOG 814x in 24h).
+                    # here too (d1 said DIALOG 814x in 24h).
                     self._check_music_drift()
                     return False
                 self._device_controller.send_command("back")
@@ -2967,7 +2958,7 @@ class AutonomousMode:
                 # On home/menu screen - navigate to a video.
                 # AUDIO GUARD: if HDMI-RX is receiving audio from the
                 # streaming device, the video is genuinely playing. Never
-                # interrupt — VLM misclassified the frame (lo-fi music,
+                # interrupt — d1 misclassified the frame (lo-fi music,
                 # talking-head, slow scene, player overlay during
                 # playback all confuse it). Audio is authoritative when
                 # it's available.
@@ -2979,8 +2970,8 @@ class AutonomousMode:
                     self._last_screen_state = 'playing'
                     self._home_seed_attempts = 0
                     # Music-mode drift check belongs on EVERY confirmed-playing
-                    # path, not just the VLM-says-PLAYING one. Measured over
-                    # 24h on this Fire TV: VLM returned MENU 1668x and DIALOG
+                    # path, not just d1-says-PLAYING one. Measured over
+                    # 24h on this Fire TV: d1 returned MENU 1668x and DIALOG
                     # 814x and PLAYING *zero* times, so the check at the
                     # verified-PLAYING branch ran 0 times while 1602 audio
                     # vetoes sailed past it — music mode drifted into a
@@ -2991,14 +2982,14 @@ class AutonomousMode:
                     self._check_music_drift()
                     return False
 
-                # No audio + VLM says MENU. Per the user's diagnostic
+                # No audio + d1 says MENU. Per the user's diagnostic
                 # ("audio not playing and being on Menu is a HUGE clue
                 # we are paused", 2026-05-23): this is most likely a
                 # PAUSED video showing its player overlay. Send
                 # play_pause — universally safe:
                 #   - paused video → resumes (the case we want to handle)
                 #   - playing-but-silent video → pauses (recoverable next
-                #     iteration; vanishingly rare in practice — VLM
+                #     iteration; vanishingly rare in practice — d1
                 #     virtually never says MENU on a playing-no-overlay
                 #     video, and a real such case will get re-toggled)
                 #   - real menu → no harm (play_pause does nothing on a
@@ -3018,9 +3009,9 @@ class AutonomousMode:
                     self._device_controller.send_command("play_pause")
                     return True
 
-                # No overlay, no audio: VLM says MENU. Before pressing
+                # No overlay, no audio: d1 says MENU. Before pressing
                 # down+select, require OCR-confirmation that we're actually
-                # on a home/browse screen (HOME_SCREEN_KEYWORDS). LFM2's
+                # on a home/browse screen (HOME_SCREEN_KEYWORDS). The
                 # screen classifier is markedly noisy on overlay-heavy
                 # frames — a single MENU verdict without OCR home keywords
                 # is most often the briefly-overlay-less middle of a
@@ -3102,9 +3093,9 @@ class AutonomousMode:
                 self._log_event("Selected video from menu")
 
             elif action == "launch":
-                # Screensaver/sleep per VLM - wake up and launch YouTube.
+                # Screensaver/sleep per d1 - wake up and launch YouTube.
                 # GUARDS (per the ARCHITECTURAL INVARIANT above — this was
-                # the one interrupting action without any): VLM regularly
+                # the one interrupting action without any): d1 regularly
                 # misclassifies dark playing scenes as SCREENSAVER.
                 # Observed live 2026-07-02: a video that was demonstrably
                 # playing (audio-flowing vetoes 30s earlier, ECP reporting
@@ -3114,7 +3105,7 @@ class AutonomousMode:
                 # churned to a new video every ~2 min.
                 #
                 # AUDIO GUARD: real screensavers are silent; audio flowing
-                # means a video is playing and VLM misread a dark frame.
+                # means a video is playing and d1 misread a dark frame.
                 if self._is_audio_flowing():
                     logger.info("[AutonomousMode] SCREENSAVER verdict vetoed: "
                                 "audio flowing — video is playing")
@@ -3157,7 +3148,7 @@ class AutonomousMode:
                 time.sleep(1)
                 self._device_controller.send_command("play")
 
-            # VLM action taken - we're on a navigation screen
+            # d1 action taken - we're on a navigation screen
             return True
 
         except Exception as e:

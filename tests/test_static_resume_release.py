@@ -4,9 +4,9 @@
 Observed live (Oct 2026), paused on a Prime Video "Press up to shop" ad:
 
     22:16:14 [Static] Screen became dynamic - cooldown 1.5s
-    22:16:15 VLM: NO-AD p=0.0005            <- show content
+    22:16:15 d1: NO-AD p=0.0005            <- show content
     22:16:15 [SAFEGUARD] Stream resumed -- clearing freeze suppression
-    22:16:15 AD BLOCKING STARTED (OCR+VLM)  <- from the PAUSED ad's flags
+    22:16:15 AD BLOCKING STARTED (OCR+d1)  <- from the PAUSED ad's flags
     22:16:16 [Static] Cooldown complete; clearing stale detection state
     22:16:16 Starting blocking (both)       <- overlay now visible on the show
     22:16:21 AD BLOCKING ENDED after 6.1s
@@ -55,7 +55,7 @@ class TestStaticResumeRelease(unittest.TestCase):
         return m
 
     def test_no_block_starts_while_static_suppressed(self):
-        """Paused on an ad: OCR+VLM still see it, but no block may latch."""
+        """Paused on an ad: OCR+d1 still see it, but no block may latch."""
         m = self._minus()
         m.static_blocking_suppressed = True
         m.ocr_ad_detected = True

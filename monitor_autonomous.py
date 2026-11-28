@@ -6,7 +6,7 @@ Monitors:
 - Autonomous mode status and actions
 - Memory usage and trends
 - FPS and pipeline health
-- VLM/OCR worker status
+- d1/OCR worker status
 - Fire TV connection
 - Ad detection stats
 - System resources
@@ -200,7 +200,7 @@ def main():
             if check_num % 10 == 1:
                 log("-" * 40)
                 log(f"SUMMARY (check #{check_num}, uptime {uptime//60}m)")
-                log(f"  FPS: {fps:.1f} | Blocking: {blocking} | VLM: {vlm_ready}")
+                log(f"  FPS: {fps:.1f} | Blocking: {blocking} | d1: {vlm_ready}")
                 log(f"  Memory: {memory['percent']}% ({memory['used_mb']}MB/{memory['total_mb']}MB)")
                 log(f"  FDs: {fd_count} | Display: {display_connected}")
                 log(f"  Autonomous: {auto_active} | FireTV: {fire_tv_connected}")
@@ -235,9 +235,9 @@ def main():
                 log(f"High memory usage: {memory['percent']}%", "WARN")
                 stats["memory_warnings"] += 1
 
-            # 3. VLM not ready (should be ready during autonomous)
+            # 3. d1 not ready (should be ready during autonomous)
             if auto_active and not vlm_ready:
-                log("VLM not ready during autonomous mode", "WARN")
+                log("d1 not ready during autonomous mode", "WARN")
 
             # 4. Fire TV disconnected during autonomous
             if auto_active and not fire_tv_connected:

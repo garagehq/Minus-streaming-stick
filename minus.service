@@ -19,8 +19,7 @@ Environment=PYTORCH_MATCHER_LOGLEVEL=WARNING
 Environment=TORCH_LOGS=-all
 Environment=TRANSFORMERS_VERBOSITY=error
 # User-local site-packages on PYTHONPATH so the root-owned service can import
-# pip3 --user installs (axengine, opencv, etc.). LFM2.5-VL needs only axengine
-# + numpy + PreTrainedTokenizerFast — no ml_dtypes/transformers AutoTokenizer.
+# pip3 --user installs (rknn-toolkit-lite2, opencv, etc.).
 Environment=PYTHONPATH=/home/radxa/.local/lib/python3.11/site-packages
 
 # Pre-start: ensure clean state

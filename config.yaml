@@ -25,7 +25,7 @@ ml:
     language: en
     confidence_threshold: 0.7
 
-  # VLM settings
+  # d1 settings
   vlm:
     enabled: false
     model_path: models/vlm.rknn
@@ -43,7 +43,7 @@ filter:
   #  - "unwanted_word"
   #  - "pattern\\d+"
 
-  # Content categories to filter (from VLM)
+  # Content categories to filter (from d1)
   content_categories: []
   #  - "violence"
   #  - "explicit"

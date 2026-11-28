@@ -31,55 +31,6 @@ from flask import Flask, jsonify, request, Response, send_from_directory, redire
 import requests
 
 
-AXCL_SMI_PATH = '/usr/bin/axcl/axcl-smi'
-_axera_metrics_cache = {'ts': 0.0, 'data': None}
-_AXERA_METRICS_TTL = 5.0
-
-
-def get_axera_metrics():
-    """Query axcl-smi for Axera NPU telemetry.
-
-    Returns dict with temperature_c, npu_usage_pct, cmm_used_kib, cmm_total_kib,
-    or None if axcl-smi is unavailable or returns an error.
-
-    Cached for 5s — subprocess latency is ~100ms per call and these metrics
-    don't change meaningfully faster than that.
-    """
-    now = time.time()
-    if (_axera_metrics_cache['data'] is not None and
-            now - _axera_metrics_cache['ts'] < _AXERA_METRICS_TTL):
-        return _axera_metrics_cache['data']
-    if not os.path.exists(AXCL_SMI_PATH):
-        return None
-    metrics = {}
-    try:
-        r = subprocess.run([AXCL_SMI_PATH, 'info', '--temp'],
-                           capture_output=True, text=True, timeout=1.0)
-        m = re.search(r'temperature\s*:\s*(\d+)', r.stdout)
-        if m:
-            # axcl-smi returns temperature in milli-degrees Celsius
-            metrics['temperature_c'] = int(m.group(1)) / 1000.0
-        r = subprocess.run([AXCL_SMI_PATH, 'info', '--npu'],
-                           capture_output=True, text=True, timeout=1.0)
-        m = re.search(r':\s*(\d+)%', r.stdout)
-        if m:
-            metrics['npu_usage_pct'] = int(m.group(1))
-        r = subprocess.run([AXCL_SMI_PATH, 'info', '--cmm'],
-                           capture_output=True, text=True, timeout=1.0)
-        mt = re.search(r'CMM Total\s*:\s*(\d+)', r.stdout)
-        mu = re.search(r'CMM Used\s*:\s*(\d+)', r.stdout)
-        if mt:
-            metrics['cmm_total_kib'] = int(mt.group(1))
-        if mu:
-            metrics['cmm_used_kib'] = int(mu.group(1))
-    except Exception:
-        return None
-    if not metrics:
-        return None
-    _axera_metrics_cache['data'] = metrics
-    _axera_metrics_cache['ts'] = now
-    return metrics
-
 from src.wifi_manager import get_wifi_manager
 from src import updates as updates_mod
 
@@ -2219,7 +2170,7 @@ class WebUI:
                         issues.append('hdmi_tx_audio_link_desync')
                 health['subsystems']['audio'] = audio_status
 
-                # VLM subsystem
+                # d1 subsystem
                 vlm_status = {'status': 'disabled'}
                 if hasattr(self.minus, 'vlm') and self.minus.vlm:
                     # Note: is_ready is a property, not a method
@@ -2235,10 +2186,6 @@ class WebUI:
                             pass
                     if hasattr(self.minus.vlm, '_restart_count'):
                         vlm_status['restart_count'] = self.minus.vlm._restart_count
-                # Axera NPU telemetry (same card the VLM runs on)
-                axera = get_axera_metrics()
-                if axera:
-                    vlm_status['axera'] = axera
                 health['subsystems']['vlm'] = vlm_status
 
                 # OCR subsystem
@@ -2353,7 +2300,7 @@ class WebUI:
                 if hasattr(self.minus, 'detection_counts'):
                     counts = self.minus.detection_counts
                     add_metric('minus_ocr_detections_total', counts.get('ocr', 0), 'Total OCR ad detections', 'counter')
-                    add_metric('minus_vlm_detections_total', counts.get('vlm', 0), 'Total VLM ad detections', 'counter')
+                    add_metric('minus_vlm_detections_total', counts.get('vlm', 0), 'Total d1 ad detections', 'counter')
 
                 # HDMI signal
                 if hasattr(self.minus, 'health_monitor') and self.minus.health_monitor:
@@ -2377,22 +2324,6 @@ class WebUI:
                     add_metric('minus_fd_soft_limit', soft, 'Soft limit on open FDs')
                 except Exception:
                     pass
-
-                # Axera NPU telemetry
-                axera = get_axera_metrics()
-                if axera:
-                    if 'temperature_c' in axera:
-                        add_metric('minus_axera_temperature_celsius', axera['temperature_c'],
-                                   'Axera AX650N SoC temperature')
-                    if 'npu_usage_pct' in axera:
-                        add_metric('minus_axera_npu_usage_percent', axera['npu_usage_pct'],
-                                   'Axera NPU utilization')
-                    if 'cmm_used_kib' in axera:
-                        add_metric('minus_axera_cmm_used_kib', axera['cmm_used_kib'],
-                                   'Axera CMM memory in use')
-                    if 'cmm_total_kib' in axera:
-                        add_metric('minus_axera_cmm_total_kib', axera['cmm_total_kib'],
-                                   'Axera CMM memory total')
 
                 response = '\n'.join(lines) + '\n'
                 return response, 200, {'Content-Type': 'text/plain; charset=utf-8'}
@@ -2515,7 +2446,7 @@ class WebUI:
                 return jsonify({'success': False, 'error': str(e)}), 500
 
         # =========================================================================
-        # OCR/VLM Testing
+        # OCR/d1 Testing
         # =========================================================================
 
         @self.app.route('/api/ocr/test', methods=['POST'])
@@ -2569,17 +2500,17 @@ class WebUI:
 
         @self.app.route('/api/vlm/test', methods=['POST'])
         def api_vlm_test():
-            """Run VLM on current frame and return ad detection verdict.
+            """Run d1 on current frame and return ad detection verdict.
 
             Does NOT save the screenshot (for testing only).
-            Returns the VLM's verdict and confidence.
+            Returns d1's verdict and confidence.
             """
             try:
                 if not hasattr(self.minus, 'vlm') or not self.minus.vlm:
-                    return jsonify({'success': False, 'error': 'VLM not initialized'}), 500
+                    return jsonify({'success': False, 'error': 'd1 not initialized'}), 500
 
                 if not self.minus.vlm.is_ready:
-                    return jsonify({'success': False, 'error': 'VLM not ready (still loading)'}), 503
+                    return jsonify({'success': False, 'error': 'd1 not ready (still loading)'}), 503
 
                 if not hasattr(self.minus, 'frame_capture') or not self.minus.frame_capture:
                     return jsonify({'success': False, 'error': 'Capture not initialized'}), 500
@@ -2594,13 +2525,13 @@ class WebUI:
                 if frame is None:
                     return jsonify({'success': False, 'error': 'Failed to capture frame'}), 500
 
-                # Save to temp file for VLM (VLM requires file path)
+                # Save to temp file for d1 (d1 requires file path)
                 with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as tmp:
                     tmp_path = tmp.name
                     cv2.imwrite(tmp_path, frame)
 
                 try:
-                    # Run VLM
+                    # Run d1
                     vlm_start = time.time()
                     is_ad, raw_response, elapsed, confidence = self.minus.vlm.detect_ad(tmp_path)
                     vlm_time = time.time() - vlm_start
@@ -2619,18 +2550,18 @@ class WebUI:
                     if os.path.exists(tmp_path):
                         os.unlink(tmp_path)
             except Exception as e:
-                logger.error(f"VLM test error: {e}")
+                logger.error(f"d1 test error: {e}")
                 import traceback
                 traceback.print_exc()
                 return jsonify({'success': False, 'error': str(e)}), 500
 
         # =========================================================================
-        # VLM Control (Enable/Disable)
+        # d1 Control (Enable/Disable)
         # =========================================================================
 
         @self.app.route('/api/vlm/status')
         def api_vlm_status():
-            """Get detailed VLM status including model load state."""
+            """Get detailed d1 status including model load state."""
             try:
                 if hasattr(self.minus, 'get_vlm_status'):
                     status = self.minus.get_vlm_status()
@@ -2641,14 +2572,14 @@ class WebUI:
                     'model_loaded': False
                 })
             except Exception as e:
-                logger.error(f"Error getting VLM status: {e}")
+                logger.error(f"Error getting d1 status: {e}")
                 return jsonify({'success': False, 'error': str(e)}), 500
 
         @self.app.route('/api/vlm/disable', methods=['POST'])
         def api_vlm_disable():
-            """Disable VLM and unload the model from the Axera NPU.
+            """Disable d1 and unload the model from the NPU.
 
-            This completely frees the NPU resources used by the VLM model.
+            This frees the NPU resources (core 2) used by the d1 model.
             Detection will continue in OCR-only mode.
             """
             try:
@@ -2657,16 +2588,16 @@ class WebUI:
                     if result.get('success'):
                         return jsonify(result)
                     return jsonify(result), 500
-                return jsonify({'success': False, 'error': 'VLM control not available'}), 500
+                return jsonify({'success': False, 'error': 'd1 control not available'}), 500
             except Exception as e:
-                logger.error(f"Error disabling VLM: {e}")
+                logger.error(f"Error disabling d1: {e}")
                 return jsonify({'success': False, 'error': str(e)}), 500
 
         @self.app.route('/api/vlm/enable', methods=['POST'])
         def api_vlm_enable():
-            """Enable VLM and load the model to the Axera NPU.
+            """Enable d1 and load the model onto the NPU.
 
-            This loads the vision model (models/vlm_model.json), which takes ~9-11 seconds.
+            This loads the d1 model (models/d1_model.json), which takes ~10 seconds.
             An overlay notification will show loading progress.
             """
             try:
@@ -2675,9 +2606,9 @@ class WebUI:
                     if result.get('success'):
                         return jsonify(result)
                     return jsonify(result), 500
-                return jsonify({'success': False, 'error': 'VLM control not available'}), 500
+                return jsonify({'success': False, 'error': 'd1 control not available'}), 500
             except Exception as e:
-                logger.error(f"Error enabling VLM: {e}")
+                logger.error(f"Error enabling d1: {e}")
                 return jsonify({'success': False, 'error': str(e)}), 500
 
         @self.app.route('/api/asr/status', methods=['GET'])
@@ -2831,13 +2762,13 @@ class WebUI:
 
         @self.app.route('/api/settings/vlm-preload', methods=['GET', 'POST'])
         def api_vlm_preload():
-            """Get or set VLM preload preference.
+            """Get or set d1 preload preference.
 
             GET: Returns current vlm_preload setting
             POST: Set vlm_preload (body: {"enabled": true/false})
 
-            When enabled (default), VLM loads at startup even without HDMI signal.
-            When disabled, VLM waits for HDMI signal before loading.
+            When enabled (default), d1 loads at startup even without HDMI signal.
+            When disabled, d1 waits for HDMI signal before loading.
             """
             try:
                 if request.method == 'GET':
@@ -2849,7 +2780,7 @@ class WebUI:
                 result = self.minus.set_vlm_preload(bool(enabled))
                 return jsonify(result)
             except Exception as e:
-                logger.error(f"Error with VLM preload setting: {e}")
+                logger.error(f"Error with d1 preload setting: {e}")
                 return jsonify({'success': False, 'error': str(e)}), 500
 
         @self.app.route('/api/settings/replacement-modes', methods=['GET', 'POST'])
@@ -2933,7 +2864,7 @@ class WebUI:
         # ── Release / update checks (src/updates.py) ───────────────────────
         @self.app.route('/api/updates', methods=['GET'])
         def api_updates():
-            """Cached update status for code, ustreamer and the VLM model, plus
+            """Cached update status for code, ustreamer and the d1 model, plus
             the progress of a running/last update. A stale cache refreshes in
             the background (the first check runs ~5 min after startup)."""
             try:

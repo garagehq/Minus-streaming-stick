@@ -433,7 +433,7 @@ class TestThermalCaptureFps(unittest.TestCase):
         time.sleep(0.05)   # lock release after the restart
 
     def test_switch_restarts_even_with_the_tv_off(self):
-        """With no display, ustreamer still encodes for OCR/VLM/preview, so the
+        """With no display, ustreamer still encodes for OCR/d1/preview, so the
         cap must apply — _restart_ustreamer used to return early without a TV."""
         m = self._make()
         m._on_thermal_change(True, {})

@@ -2,7 +2,7 @@
 ASR Worker Process — runs faster-whisper in a separate Python process so
 we can hard-kill stuck inferences instead of just timing out.
 
-Mirrors the OCR/VLM worker pattern (see src/vlm_worker.py for the
+Mirrors the OCR/d1 worker pattern (see src/vlm_worker.py for the
 template that defines our hard-timeout safety story):
   - 'spawn' start method (no inherited fds / state from the parent)
   - load model once at startup, then process WAV file paths from a
@@ -36,12 +36,12 @@ from collections import deque
 from multiprocessing import Process, Queue, Event
 
 # 'spawn' so we don't inherit fds/state from the parent. Critical when
-# the parent process uses multiprocessing internally (axengine for VLM)
+# the parent process uses multiprocessing internally (the RKNN runtime)
 # — 'fork' there causes "can only join a child process" errors.
 try:
     mp.set_start_method('spawn', force=True)
 except RuntimeError:
-    pass  # Already set by another worker import (VLM/OCR)
+    pass  # Already set by another worker import (d1/OCR)
 
 logger = logging.getLogger(__name__)
 
@@ -325,7 +325,7 @@ class ASRProcess:
     # before recycling (~28 min wall-clock at the production cadence),
     # well under any pressure threshold. Restart costs ~0.8 s of ASR
     # downtime (tiny.en reload from disk cache); ASR is a confirm-only
-    # signal so OCR+VLM keep blocking ads through the gap. Override via
+    # signal so OCR+d1 keep blocking ads through the gap. Override via
     # MINUS_ASR_RESTART_AFTER_INFERENCES (set to 0 to disable, e.g. for
     # tests or after the upstream bug is fixed).
     #

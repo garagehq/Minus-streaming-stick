@@ -804,14 +804,14 @@ class TestAudioRecoveryWithTap(unittest.TestCase):
 
 
 class TestDecisionEngineASRGate(unittest.TestCase):
-    """Verifies how the ASR verdict decorates VLM-alone blocking at START.
+    """Verifies how the ASR verdict decorates d1-alone blocking at START.
 
     ASR is CONFIRM-ONLY at the start gate now: a 'confirm' upgrades the
     display label to 'vlm+asr' via the blocking_asr_confirmed flag, but
-    'veto' is IGNORED — the visual detector is trusted, so a VLM-alone
+    'veto' is IGNORED — the visual detector is trusted, so a d1-alone
     block always fires regardless of ASR. (A genuine product-placement
     false positive is caught later by the gated mid-block ASR rescue,
-    which only force-stops once VLM ITSELF has weakened.) Uses a partial
+    which only force-stops once d1 ITSELF has weakened.) Uses a partial
     Minus construction (skips heavy init) and exercises the start gate.
     """
 
@@ -890,7 +890,7 @@ class TestDecisionEngineASRGate(unittest.TestCase):
 
     def test_asr_veto_holds_back_an_unsure_vlm(self):
         """The veto counts again (2026-10-18, SenseVoice on the NPU), but
-        only against a VLM below ASR_VETO_MAX_VLM_RATIO: at 85% agreement,
+        only against a d1 below ASR_VETO_MAX_VLM_RATIO: at 85% agreement,
         clear show dialog with no ad language keeps the block from starting."""
         m = self._make_minus(asr_verdict='veto')
         m.vlm_ad_detected = True
@@ -905,13 +905,13 @@ class TestDecisionEngineASRGate(unittest.TestCase):
         m.vlm_ad_detected = True
         m._update_blocking_state()
         self.assertTrue(m.ad_detected,
-                        "a VLM at 100% must block whatever ASR says")
+                        "a d1 at 100% must block whatever ASR says")
         self.assertEqual(m.blocking_source, 'vlm')
         self.assertFalse(m.blocking_asr_confirmed)
         self.assertEqual(m._display_source(), 'vlm')
 
     def test_vlm_alone_blocks_with_vlm_source_when_asr_unknown(self):
-        """ASR 'unknown' (cold start, music) must NOT suppress VLM-alone
+        """ASR 'unknown' (cold start, music) must NOT suppress d1-alone
         and must NOT set the +asr label."""
         m = self._make_minus(asr_verdict='unknown')
         m.vlm_ad_detected = True
@@ -953,7 +953,7 @@ class TestAudioGate(unittest.TestCase):
     def _m(self, quiet, **kw):
         m = TestDecisionEngineASRGate._make_minus(self, **kw)
         m.audio.seconds_since_audible = MagicMock(return_value=quiet)
-        # The VLM-only gate on its own; TestNoBlockingWithoutSound covers
+        # d1-only gate on its own; TestNoBlockingWithoutSound covers
         # block_only_with_sound (default on), which gates OCR too.
         m._system_settings = {'block_only_with_sound': False}
         return m
@@ -963,7 +963,7 @@ class TestAudioGate(unittest.TestCase):
         m.vlm_ad_detected = True
         m._get_vlm_agreement = MagicMock(return_value=(1.0, 0.0, 5))
         m._update_blocking_state()
-        self.assertFalse(m.ad_detected, "VLM block started on a silent screen")
+        self.assertFalse(m.ad_detected, "d1 block started on a silent screen")
 
     def test_silent_ad_card_that_ocr_reads_still_blocks(self):
         """Frozen/silent "Sponsored | Skip in" cards: OCR is authoritative."""
@@ -997,7 +997,7 @@ class TestAudioGateStop(unittest.TestCase):
     """A block ends after AUDIO_GATE_STOP_QUIET_S of silence."""
 
     def _blocking(self, quiet, elapsed=20.0, source='vlm', ocr=False):
-        # Mid-block harness, with the VLM still calling it an ad: only the
+        # Mid-block harness, with d1 still calling it an ad: only the
         # audio can end it.
         m = TestOCRTriangulationVeto._make_minus(
             self, blocking_elapsed=elapsed, vlm_no_ad_ratio=0.0,
@@ -1082,7 +1082,7 @@ class TestNoBlockingWithoutSound(unittest.TestCase):
 
 
 class TestNoReblockFromStaleOCRFlag(unittest.TestCase):
-    """A both-block ended by the VLM must not restart from OCR's old flag.
+    """A both-block ended by d1 must not restart from OCR's old flag.
 
     Observed live 2026-10-19: every ad ending "stopped by BOTH" re-blocked
     0.6-1.6 s later as "(OCR)" with no new OCR ad read, ran 2.6-3.6 s, and
@@ -1197,7 +1197,7 @@ class TestEngineSelection(unittest.TestCase):
 
 
 class TestStaleVLMStart(unittest.TestCase):
-    """minus 2026-10-19: VLM-alone blocks started at 17-50% agreement on the
+    """minus 2026-10-19: d1-alone blocks started at 17-50% agreement on the
     sticky vlm_ad_detected flag once other gates cleared."""
 
     def _m(self, ratio):
@@ -1249,7 +1249,7 @@ class TestVetoNeedsAConfidentVLM(unittest.TestCase):
         self.assertTrue(m.ad_detected)
 
     def test_without_a_veto_weak_vlm_still_blocks(self):
-        """No ASR objection: VLM-only ads (e.g. cable TV, no on-screen text)
+        """No ASR objection: d1-only ads (e.g. cable TV, no on-screen text)
         keep their old threshold."""
         m = self._m([0.91, 0.50, 0.91, 0.65, 0.95])
         m.asr.verdict.return_value = 'unknown'
@@ -1258,7 +1258,7 @@ class TestVetoNeedsAConfidentVLM(unittest.TestCase):
 
 
 # =============================================================================
-# OCR triangulation — transience guard + VLM+ASR veto + sustained OCR override
+# OCR triangulation — transience guard + d1+ASR veto + sustained OCR override
 # =============================================================================
 
 
@@ -1267,12 +1267,12 @@ class TestOCRTriangulationVeto(unittest.TestCase):
 
     Scenario the veto targets: OCR matches an ad keyword that's actually
     a TV-show artifact (movie billboard, news ticker, sign in a scene),
-    blocking starts, but VLM and ASR both clearly see show content.
+    blocking starts, but d1 and ASR both clearly see show content.
     The block should release rather than running to the universal cap.
 
     Override the user explicitly asked for: if OCR has been matching
     for SUSTAINED time (≥OCR_TRUSTED_DWELL_FRAMES), the veto is
-    DISABLED — sustained OCR is authoritative even when VLM/ASR
+    DISABLED — sustained OCR is authoritative even when d1/ASR
     transiently disagree (frame-classification noise, ad-copy pause).
     """
 
@@ -1304,8 +1304,8 @@ class TestOCRTriangulationVeto(unittest.TestCase):
         m.ocr_ad_detection_count = ocr_detection_count
         m.ocr_no_ad_count = 0
 
-        # VLM state
-        m.vlm_ad_detected = (source != 'ocr')  # 'both' source means VLM still agreed at start
+        # d1 state
+        m.vlm_ad_detected = (source != 'ocr')  # 'both' source means d1 still agreed at start
         m.vlm_no_ad_count = 0
         m.vlm_decision_history = []
         m.VLM_STOP_THRESHOLD = 2
@@ -1371,7 +1371,7 @@ class TestOCRTriangulationVeto(unittest.TestCase):
         return m
 
     def test_veto_fires_on_ocr_source_when_vlm_and_asr_both_clean(self):
-        """Canonical case: OCR-source block, brief OCR dwell, VLM 95%
+        """Canonical case: OCR-source block, brief OCR dwell, d1 95%
         no-ad, ASR veto. Block should force-stop."""
         m = self._make_minus(source='ocr', ocr_detection_count=1,
                              vlm_no_ad_ratio=0.95, asr_verdict='veto')
@@ -1383,7 +1383,7 @@ class TestOCRTriangulationVeto(unittest.TestCase):
         """User-asserted invariant: sustained OCR is ground truth and
         overrides the triangulation veto. The word 'ad' on screen for
         ≥OCR_TRUSTED_DWELL_FRAMES cycles means it really IS an ad,
-        even if VLM and ASR transiently disagree."""
+        even if d1 and ASR transiently disagree."""
         m = self._make_minus(source='ocr', ocr_detection_count=5,
                              vlm_no_ad_ratio=0.95, asr_verdict='veto')
         m._update_blocking_state()
@@ -1393,7 +1393,7 @@ class TestOCRTriangulationVeto(unittest.TestCase):
 
     def test_veto_not_fired_before_min_block_seconds(self):
         """Block must be at least OCR_TRIANGULATION_MIN_BLOCK_S old
-        before the veto can fire — otherwise VLM/ASR sliding windows
+        before the veto can fire — otherwise d1/ASR sliding windows
         haven't gathered enough evidence to override OCR."""
         m = self._make_minus(source='ocr', ocr_detection_count=1,
                              vlm_no_ad_ratio=0.95, asr_verdict='veto',
@@ -1403,13 +1403,13 @@ class TestOCRTriangulationVeto(unittest.TestCase):
                         "veto must not fire within MIN_BLOCK_S of block start")
 
     def test_veto_not_fired_when_vlm_ratio_below_threshold(self):
-        """VLM must clearly say no-ad (≥80%) — a borderline 70% should
+        """d1 must clearly say no-ad (≥80%) — a borderline 70% should
         NOT be enough to override OCR."""
         m = self._make_minus(source='ocr', ocr_detection_count=1,
                              vlm_no_ad_ratio=0.70, asr_verdict='veto')
         m._update_blocking_state()
         self.assertTrue(m.ad_detected,
-                        "borderline VLM (70%) must not trigger triangulation veto")
+                        "borderline d1 (70%) must not trigger triangulation veto")
 
     def test_veto_not_fired_when_asr_unknown(self):
         """ASR 'unknown' (no signal yet) must NOT contribute to the veto.
@@ -1423,7 +1423,7 @@ class TestOCRTriangulationVeto(unittest.TestCase):
 
     def test_veto_not_fired_when_asr_confirms(self):
         """If ASR is hearing marketing language, the block stands even
-        if VLM disagrees — ASR confirm overrides VLM no-ad."""
+        if d1 disagrees — ASR confirm overrides d1 no-ad."""
         m = self._make_minus(source='ocr', ocr_detection_count=1,
                              vlm_no_ad_ratio=0.95, asr_verdict='confirm')
         m._update_blocking_state()
@@ -1431,8 +1431,8 @@ class TestOCRTriangulationVeto(unittest.TestCase):
                         "ASR confirm must veto the triangulation veto")
 
     def test_veto_works_on_both_source(self):
-        """'both' source (OCR+VLM agreed at start) is also eligible for
-        triangulation — an ad-text overlay can match BOTH OCR and VLM
+        """'both' source (OCR+d1 agreed at start) is also eligible for
+        triangulation — an ad-text overlay can match BOTH OCR and d1
         briefly, but later show content can still trigger the veto."""
         m = self._make_minus(source='both', ocr_detection_count=1,
                              vlm_no_ad_ratio=0.95, asr_verdict='veto')
@@ -1441,11 +1441,11 @@ class TestOCRTriangulationVeto(unittest.TestCase):
                          "'both' source must be eligible for triangulation veto")
 
     def test_veto_does_not_target_vlm_only_source(self):
-        """The mid-block VLM-only force-stop is a separate path; this
+        """The mid-block d1-only force-stop is a separate path; this
         veto only targets OCR-driven blocks ('ocr' or 'both')."""
         m = self._make_minus(source='vlm', ocr_detection_count=0,
                              vlm_no_ad_ratio=0.95, asr_verdict='veto')
-        # The other path (VLM-only ASR force-stop, separate code in
+        # The other path (d1-only ASR force-stop, separate code in
         # _update_blocking_state) DOES fire here — we just want to
         # confirm THIS test goes through that path and the asr_verdict
         # is being read. The behaviour overlap is intentional; we only
@@ -1453,7 +1453,7 @@ class TestOCRTriangulationVeto(unittest.TestCase):
         # message wouldn't appear for vlm source. Functionally,
         # ad_detected ends up False either way for this input.
         m._update_blocking_state()
-        # Just sanity check the block did stop (via the VLM-only path),
+        # Just sanity check the block did stop (via d1-only path),
         # and was not blocked by our triangulation gating logic.
         self.assertFalse(m.ad_detected)
 
@@ -1529,7 +1529,7 @@ class TestOCRTransienceGuard(unittest.TestCase):
                         "2 consecutive matches must reach dwell threshold")
 
     def test_fast_fire_when_vlm_confirms(self):
-        """Triangulation override: VLM already says ad → fast-fire."""
+        """Triangulation override: d1 already says ad → fast-fire."""
         m = self._make_minus(vlm_ad=True)
         self._simulate_ocr_match(m)
         self.assertTrue(m.ocr_ad_detected,
@@ -1545,13 +1545,13 @@ class TestOCRTransienceGuard(unittest.TestCase):
     def test_fast_fire_on_definitive_ocr_keyword(self):
         """Latency fix: a DEFINITIVE ad-UI keyword (skip in / skip ad / ad
         countdown / visit advertiser / ...) fires on the FIRST frame with
-        no VLM/ASR corroboration — these strings never occur as a
+        no d1/ASR corroboration — these strings never occur as a
         single-frame show-content artifact, so the dwell only added
         latency (~1 OCR cycle) to the most common ad-break case."""
         for kw in ('skip in', 'skip ad', 'ad countdown', 'ad X of Y',
                    'ad with timestamp', 'visit advertiser',
                    'video will play after ad'):
-            m = self._make_minus()  # no VLM, ASR unknown
+            m = self._make_minus()  # no d1, ASR unknown
             self._simulate_ocr_match(m, keywords_found=[kw])
             self.assertTrue(m.ocr_ad_detected,
                             f"definitive keyword {kw!r} must fast-fire on 1 frame")

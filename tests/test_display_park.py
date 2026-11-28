@@ -114,7 +114,7 @@ class TestMinusPark(unittest.TestCase):
 
 
 class TestRecoveryWithoutDisplay(unittest.TestCase):
-    """OCR, VLM and autonomous mode read ustreamer, so it must be kept
+    """OCR, d1 and autonomous mode read ustreamer, so it must be kept
     alive and on the right format while the TV is off (parked or never on)."""
 
     def test_format_change_restarts_ustreamer_without_display(self):

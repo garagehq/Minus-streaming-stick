@@ -129,7 +129,7 @@ def test_keys_are_not_linkable(tmp_path, ingest):
     c.upload_due()
     keys = [s['key'] for s in ingest.posts[0]['body']['samples']]
     assert len(set(keys)) == 2
-    assert all(s['p_ad'] is None for s in ingest.posts[0]['body']['samples'])  # OCR-only: no VLM score
+    assert all(s['p_ad'] is None for s in ingest.posts[0]['body']['samples'])  # OCR-only: no d1 score
 
 
 def test_cooldown_holds_samples_locally(tmp_path, ingest):

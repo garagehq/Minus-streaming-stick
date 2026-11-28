@@ -1,5 +1,5 @@
 """Unit tests for the DecisionEngine state machine (the one that mirrors
-minus.py's blocking decision logic). These run without OCR/VLM workers
+minus.py's blocking decision logic). These run without OCR/d1 workers
 and without the BBB video — pure state-machine exercise.
 
 The DecisionEngine lives in tests/block_latency_harness.py. This file
@@ -151,12 +151,12 @@ class TestSceneChangeThresholdTuning(unittest.TestCase):
 
 
 class TestVLMOnlyStopFastPath(unittest.TestCase):
-    """VLM-only blocking uses consecutive vlm_no_ad_count for the stop
+    """d1-only blocking uses consecutive vlm_no_ad_count for the stop
     decision (production minus.py:2275). Mirrored in DecisionEngine."""
 
     def test_vlm_only_stop_takes_2_consecutive_no_ad(self):
         e = DecisionEngine(_params())
-        # Build VLM-only block: 4+ ad votes hit start threshold (95% cap)
+        # Build d1-only block: 4+ ad votes hit start threshold (95% cap)
         for _ in range(5):
             e.on_vlm(True, 0.75)
         self.assertTrue(e.vlm_ad_detected)
@@ -169,7 +169,7 @@ class TestVLMOnlyStopFastPath(unittest.TestCase):
         # 1 no-ad — not enough
         e.on_vlm(False, 0.75)
         is_blocking, _ = e.compute_blocking(now=10.0)
-        self.assertTrue(is_blocking, "1 no-ad should not stop a VLM-only block")
+        self.assertTrue(is_blocking, "1 no-ad should not stop a d1-only block")
         # 2 no-ads — should clear
         e.on_vlm(False, 0.75)
         is_blocking, _ = e.compute_blocking(now=10.0)

@@ -6,7 +6,7 @@ This script is designed to be run periodically (every 5 minutes) by Claude
 to check on autonomous mode health and take corrective action when stuck.
 
 Key features:
-- Multi-signal state detection (OCR, VLM, audio, frame change)
+- Multi-signal state detection (OCR, d1, audio, frame change)
 - Smart recovery with escalation (avoids repeating failed strategies)
 - System health monitoring (memory, CPU, FD count)
 - Detailed logging for Claude to understand what's happening
@@ -361,7 +361,7 @@ def run_check():
     print(f"FPS: {status.get('fps', 0):.1f}")
     print(f"Blocking: {status.get('blocking', False)}")
     print(f"Uptime: {status.get('uptime', 0) // 60}m")
-    print(f"VLM Ready: {status.get('vlm_ready', False)}")
+    print(f"d1 Ready: {status.get('vlm_ready', False)}")
     print(f"Memory: {health.get('mem_percent', '?')}% (avail: {health.get('mem_available_gb', '?')}GB)")
     print(f"FD Count: {health.get('fd_count', '?')}")
     print(f"Load Avg: {health.get('load_avg', '?')}")

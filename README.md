@@ -26,10 +26,10 @@ Minus is a 4K@60fps HDMI passthrough. Your Roku, Fire TV, or Google TV plugs int
               ┌───────────────┼────────────────┐
               ▼               ▼                ▼
      ┌────────────────┐ ┌──────────────┐ ┌──────────────┐
-     │  PaddleOCR     │ │  minus-v0.2  │ │  SenseVoice  │
-     │  RK3588 NPU    │ │  (VLM)       │ │  ASR (NPU)   │
-     │  reads ad UI   │ │  Axera NPU   │ │  hears ad    │
-     │  text ~200ms   │ │  ~370ms      │ │  language    │
+     │  PaddleOCR     │ │  d1-omni     │ │  SenseVoice  │
+     │  NPU core 0    │ │  NPU core 2  │ │  NPU core 1  │
+     │  reads ad UI   │ │  sees the ad │ │  hears ad    │
+     │  text ~200ms   │ │  ~0.8s       │ │  language    │
      └────────────────┘ └──────────────┘ └──────────────┘
               └───────────────┼────────────────┘
                               ▼
@@ -38,47 +38,29 @@ Minus is a 4K@60fps HDMI passthrough. Your Roku, Fire TV, or Google TV plugs int
 ```
 
 - OCR (PaddleOCR PP-OCRv6 on the RK3588's NPU, ~200ms a frame) reads on-screen ad UI like "Skip in 5", "Ad 2 of 3", and countdown timers, including the character misreads OCR makes on real TVs. When an ad shows its own countdown, Minus reads the number and counts it down in real time, so it knows the ad is still running even while OCR briefly loses the text. That clock only ever helps hold a block that the detectors already started. On its own it never starts one.
-- [minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2), a 450M-parameter vision-language model fine-tuned for this exact job, looks at the raw frame and answers "is this an advertisement?" in about 370ms on an Axera AX8850 NPU. It needs no text on screen to work.
-- ASR (SenseVoice-small on the RK3588's NPU, Moonshine on the CPU as a fallback) transcribes the audio. Ad language confirms a block; show dialog with no ad language holds back a block that only an unsure vision model wanted.
+- d1, Liquid's d1-omni-600M decision model fine-tuned for this exact job, looks at the raw frame and answers "is this an advertisement?" in about 0.8s on the RK3588's own NPU (core 2). It needs no text on screen to work, and no add-on accelerator card.
+- ASR (SenseVoice-small on the RK3588's NPU, Moonshine on the CPU as a fallback) transcribes the audio. Ad language confirms a block; show dialog with no ad language holds back a block that only an unsure d1 wanted.
 
 When the votes say "ad", audio mutes immediately and the screen switches to an overlay rendered at 60fps inside the hardware JPEG encoder (no desktop stack, no X11). When the ad ends the show comes back after a few seconds, about 5 in practice. Minus waits for several clean frames and a short floor before it lets go, because OCR routinely loses an ad's text for a few seconds mid-ad, and releasing on the first gap would flash the ad back on screen.
 
 ## The model
 
-minus-v0.2 is published on Hugging Face: [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2).
+The decision model is **d1** (`d1-ads-320`): [LiquidAI's d1-omni-600M](https://huggingface.co/LiquidAI) fine-tuned on frames captured from real TV streams (the same data as the earlier minus-v0.2 vision-language model, plus 11k frames from the box's November footage). d1 is a decision model, not a chat model: it reads the frame and the question in one forward pass and scores the answers directly, with no tokens generated, so latency is constant. It answers two questions:
 
-It's a fine-tune of [LiquidAI's LFM2.5-VL-450M](https://huggingface.co/LiquidAI) trained on frames captured from real TV streams and compiled into fused-layer models for the Axera NPU. Inference is prefill-only: the yes/no answer is read straight from the logits without generating any tokens, so latency is deterministic.
+- "Is this TV frame an advertisement?" (yes / no), for blocking.
+- "What state is this TV screen in?" (playing / paused / dialog / menu / screensaver), for autonomous mode.
 
-Measured on the box's Axera NPU:
+It runs as fp16 RKNN graphs on the RK3588's NPU core 2, next to OCR (core 0) and ASR (core 1), on frames squashed to 320×320. Running all three at once costs d1 nothing measurable.
 
-| Metric | minus-v0.2 | minus-v0.1 |
+| Metric | d1 (320×320, RK3588 NPU) | minus-v0.2 (previous, Axera card) |
 |---|---|---|
-| Accuracy (800-image holdout) | **99.1%** | 95.6% |
-| Ad recall | **99.8%** | 93.8% |
-| Non-ad recall (false-positive resistance) | **98.5%** | 97.5% |
-| Accuracy on 328 frames v0.1 got wrong or flip-flopped on | **95.1%** | 83.2% |
-| Screen-state check (autonomous mode) | **95.9%** | 13.5% (always "menu") |
-| Inference latency | ~0.37s per frame | ~0.37s per frame |
-| Parameters | 450M | 450M |
+| Accuracy (800-image holdout) | **98.6%** | 99.1% |
+| Screen-state check (autonomous mode, 193 frames) | **93.8%** | 95.9% |
+| November test set (3,185 frames) | **99.65%** agreement | (the reference labels) |
+| Latency per decision | **~0.8s** (vision 0.32s + decision 0.45s) | ~0.37s |
+| Hardware | the board's own NPU | Radxa AX-M1 M.2 card |
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/minus-v02-800-dark.png">
-  <img alt="Mistakes on the 800-image test: v0.1 missed 25 ads and blocked 10 non-ads; v0.2 missed 1 and blocked 6" src="docs/images/minus-v02-800-light.png" width="640">
-</picture>
-
-v0.2 is trained on the picture the box actually gives it: the frame squashed straight to 512×512. Earlier models were trained on aspect-correct resizes and lost about 2.5 points of accuracy to that difference on the box. It also learned from two more months of the box's own footage, every label checked by eye where two models disagreed.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/minus-v02-hard-dark.png">
-  <img alt="On 328 frames v0.1 got wrong or flip-flopped on: v0.1 missed 46 ads, v0.2 missed 11" src="docs/images/minus-v02-hard-light.png" width="640">
-</picture>
-
-The same model also classifies screen state (playing / paused / menu / dialog / screensaver) for autonomous mode. v0.1 answered "menu" for every screen; v0.2 was trained for it, and in testing it never mistook playing video for a screen that needs action (all 135 playing frames read correctly; a false "paused", "dialog" or "screensaver" would make autonomous mode press a button).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/minus-v02-screen-dark.png">
-  <img alt="Screen-state check, share read correctly: v0.2 95.9% overall vs v0.1 13.5%" src="docs/images/minus-v02-screen-light.png" width="640">
-</picture>
+d1 is within half a point of minus-v0.2 and needs no extra hardware. In the full pipeline the gap closes further: on the November test frames where d1 and v0.2 disagreed, OCR caught every ad d1 missed (small "Ad" badges). Same yes/no as the PyTorch model on 40/40 frames after conversion to the NPU. Other input sizes trade speed for accuracy: 256×256 runs in 0.55s at 98.4%, 512×512 in 2.7s at 98.9%.
 
 ### What ships where
 
@@ -87,13 +69,13 @@ The two models are distributed differently, which trips people up when setting u
 | Model | Runs on | Where it comes from |
 |---|---|---|
 | PaddleOCR PP-OCRv6 detection + recognition (default), plus PP-OCRv3 as a rollback | RK3588 NPU | **In this repository**, [`models/paddleocr/`](models/paddleocr/). ~17 MB for both generations, nothing to download. |
-| minus-v0.2 (450M VLM) | Axera AX-M1 | [Hugging Face](https://huggingface.co/TheGarageDev/Minus-v0.2), the `axera/` folder (~740 MB). `install.sh` downloads it into `/home/radxa/axera_models/minus-v0.2/`; which model and where are set in [`models/vlm_model.json`](models/vlm_model.json) |
+| d1 (`d1-ads-320`, d1-omni-600M fine-tune) | RK3588 NPU core 2 | Three RKNN graphs (~2.7 GB) in `/home/radxa/d1_models/d1-ads-320/`. Which model, where, and the files' checksums are set in [`models/d1_model.json`](models/d1_model.json). Not published for download yet: copy the files onto the box; the update check verifies them by checksum. |
 
 OCR needs three files per generation, all present in the repo: a detection model that finds text regions, a recognition model that reads each region, and the character dictionary the output is decoded through. Each generation has its own dictionary, and the two are not interchangeable. `MINUS_OCR_MODEL_VERSION` picks one: `v6` (the default) or `v3`. The loader keeps each model paired with its own dictionary and thresholds, so they can't be mixed up. v6 was chosen on latency: 183ms p50 and 274ms p90 in production, and a tighter tail that keeps text-heavy ad frames under the hard timeout. A rotated-text classifier is also included, but Minus doesn't load it, since TV overlay text is never upside down. [`models/paddleocr/README.md`](models/paddleocr/README.md) has the details and checksums.
 
 ## Features
 
-- Real-time ad blocking via OCR + VLM + ASR triangulation. The decision engine handles the ugly cases: flicker between ads, paused screens that look like ads, black transition frames, frozen streams.
+- Real-time ad blocking via OCR + d1 + ASR triangulation. The decision engine handles the ugly cases: flicker between ads, paused screens that look like ads, black transition frames, frozen streams.
 - Reads an ad's own countdown ("Skip in 12", "Ad 0:15") and counts it down to know how much of the ad is left. It's an extra signal on top of the detectors, never a trigger by itself. It lets go if the countdown freezes or the audio goes silent, which is what a paused video looks like.
 - Ads get replaced, not just blacked out. Choose Spanish vocabulary cards (750+ entries), trivia facts, or a photo screensaver of your own pictures.
 - 4K@60fps passthrough with a zero-copy VPU/RGA pipeline in a [patched ustreamer](https://github.com/garagehq/ustreamer), around 5% CPU.
@@ -101,7 +83,7 @@ OCR needs three files per generation, all present in the repo: a detection model
 - Thermal-adaptive: if the SoC holds at 83 °C, Minus caps the display at a steady 30fps and makes blocking stickier until it cools below 75 °C, rather than letting the frame rate collapse under throttling.
 - Web UI with the live feed, pause controls, detection history, screenshot review, and settings, usable from any device on your network.
 - Remote control integration for Fire TV (ADB), Roku (ECP), and Google TV (ADB), including pressing "Skip Ad" for you.
-- Autonomous mode keeps YouTube playing unattended to collect training data, midnight to 9am by default, using the VLM to navigate. It stands down the moment the TV is turned on so it never fights you for the remote, and if the streaming stick has put itself to sleep it presses Home to wake it. A music-video mode steers toward music, which carries far more ads per hour.
+- Autonomous mode keeps YouTube playing unattended to collect training data, midnight to 9am by default, using d1's screen-state answer to navigate. It stands down the moment the TV is turned on so it never fights you for the remote, and if the streaming stick has put itself to sleep it presses Home to wake it. A music-video mode steers toward music, which carries far more ads per hour.
 - Odds and ends: IR blaster for HDMI switches, WS2812B status LED strip, WiFi captive portal for first-time setup, HDCP 1.4 capture support.
 
 ## Web UI
@@ -110,7 +92,7 @@ OCR needs three files per generation, all present in the repo: a detection model
 |---|---|
 | ![Minus web UI on desktop](docs/images/webui-home.png) | ![Minus web UI on mobile](docs/images/webui-mobile.png) |
 
-The web UI is served by the device itself (Flask). Live feed, block/pause controls, per-detection history, a swipe-based screenshot review flow for cleaning up training data, device remotes, and every setting. A status row shows OCR, VLM and ASR state alongside CPU, memory, temperature, disk and HDMI signal, and turns amber or red as things get tight. No app to install.
+The web UI is served by the device itself (Flask). Live feed, block/pause controls, per-detection history, a swipe-based screenshot review flow for cleaning up training data, device remotes, and every setting. A status row shows OCR, d1 and ASR state alongside CPU, memory, temperature, disk and HDMI signal, and turns amber or red as things get tight. No app to install.
 
 ## Hardware
 
@@ -118,8 +100,7 @@ Roughly **$350-$450** in parts. Full bill of materials, part links, and sizing n
 
 | Component | Notes |
 |---|---|
-| [Radxa ROCK 5B+](https://radxa.com/products/rock5/5bp/) or [ROCK 5B](https://radxa.com/products/rock5/5b/), 8 GB RAM recommended (4 GB minimum) | RK3588 SoC. The 4K@60 HDMI **input** is the part that matters: boards without one can't do passthrough. Also provides the NPU for OCR and the VPU for 4K60 JPEG encoding. |
-| [Radxa AICore AX-M1](https://radxa.com/products/aicore/ax-m1/) (Axera AX8850, M.2 2280 M-key, 24 TOPS, 4 or 8 GB) | Runs minus-v0.2 at ~370ms per inference. The model needs under 1 GB of the card's memory, so the 4 GB card is enough |
+| [Radxa ROCK 5B+](https://radxa.com/products/rock5/5bp/) or [ROCK 5B](https://radxa.com/products/rock5/5b/), 8 GB RAM recommended (4 GB minimum) | RK3588 SoC. The 4K@60 HDMI **input** is the part that matters: boards without one can't do passthrough. Its 3-core NPU runs all three detectors (OCR, ASR, d1), and its VPU does the 4K60 JPEG encoding. |
 | [Radxa Heatsink 6240B](https://radxa.com/products/accessories/heatsink-6240b/), heatsink **and** fan ([docs](https://docs.radxa.com/en/accessories/heatsink-case/heatsink-6240b)) | Required. This is Radxa's cooler for the ROCK 5B / 5B+ / 5T. For the 5B+, get **V2.0**: V1.0 has fins that hit the 5B+. 4K60 passthrough runs around 80 °C with the fan going; past 83 °C Minus drops to 30fps until it cools. Passive cooling alone will throttle. |
 | [Radxa Power PD 30W](https://radxa.com/products/accessories/power-pd-30w/), or any [30 W+ USB-C PD supply](https://www.amazon.com/s?k=30W+USB-C+PD+power+adapter) | Required. Radxa's own supply is the one they test the ROCK 5B against. An underpowered supply (a 5 V/2 A phone charger, say) causes random pipeline restarts. |
 | 2x [certified High Speed HDMI cables](https://www.amazon.com/s?k=certified+high+speed+HDMI+cable+18Gbps+4K60), 18 Gbps | Source → Minus → TV. Keep them short; marginal cables show up as "No Signal" at 4K60. |

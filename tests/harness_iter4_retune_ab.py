@@ -7,8 +7,8 @@ content p_yes≈0.05, ad text p_yes≈0.85; holdout non-ad recall 95.25%,
 ad recall 94.25%) and ~0.33s deterministic latency. The anti-waffle
 sliding window (vlm_min_decisions=4, vlm_start_agreement=0.90,
 VLM_INTERVAL modelled at 2.0s) was sized for the 1.5B's ~36% home-screen
-false-positive rate and ~1s latency. This runs round5 (VLM state machine,
-injected verdicts — measures pure window dynamics), round7 (real VLM on
+false-positive rate and ~1s latency. This runs round5 (d1 state machine,
+injected verdicts — measures pure window dynamics), round7 (real d1 on
 clean content — false-positive safety) and round6 (phantom re-block
 regression) under a relaxed param set so we only adopt changes the rig
 proves safe.

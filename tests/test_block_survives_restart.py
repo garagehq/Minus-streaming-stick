@@ -5,7 +5,7 @@ minus, 2026-10-18 03:38: an ad was being blocked when a thermal capture
 switch restarted ustreamer. The /blocking/set that started the block hit the
 dying process ("Connection refused"), the new ustreamer came up with blocking
 off, and Minus -- still believing it was blocking -- only ever sent text
-updates. OCR and VLM both said AD at 97-100% while the ad played on screen.
+updates. OCR and d1 both said AD at 97-100% while the ad played on screen.
 """
 
 import sys

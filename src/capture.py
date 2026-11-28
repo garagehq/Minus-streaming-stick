@@ -49,10 +49,10 @@ def ensure_localhost_available() -> bool:
         return False
 
 # Global rate limiter to prevent HTTP contention when multiple workers
-# (OCR + VLM) are requesting snapshots simultaneously
+# (OCR + d1) are requesting snapshots simultaneously
 _capture_lock = threading.Lock()
 _last_capture_time = 0.0
-# NOTE: this limiter is GLOBAL — the OCR loop and the VLM loop share it — so
+# NOTE: this limiter is GLOBAL — the OCR loop and d1 loop share it — so
 # each loop's effective cadence is roughly 2x the interval below.
 # 0.5 -> 0.2 (2026-10-30): at 0.5 the two loops took turns and each waited
 # ~0.4 s per frame for the other (cap=600-900 ms in the OCR log vs ~100 ms
@@ -197,7 +197,7 @@ _REDUCED_FLAGS = {1: cv2.IMREAD_COLOR, 2: cv2.IMREAD_REDUCED_COLOR_2,
 
 
 def decode_for_detection(data: bytes, img_array=None):
-    """Decode a snapshot straight to (about) 960x540 for OCR/VLM.
+    """Decode a snapshot straight to (about) 960x540 for OCR/d1.
 
     A 4K frame used to be decoded in full (~63 ms on minus) only to be
     shrunk to 960x540. libjpeg can decode at 1/2, 1/4 or 1/8 scale in the DCT
@@ -262,7 +262,7 @@ class UstreamerCapture:
     def capture(self):
         """Capture frame via HTTP snapshot and return as numpy array.
 
-        Rate-limited globally (OCR and VLM share the limit) to
+        Rate-limited globally (OCR and d1 share the limit) to
         _MIN_CAPTURE_INTERVAL / _MIN_CAPTURE_INTERVAL_BLOCKING.
 
         Uses persistent HTTP session with connection pooling to avoid
@@ -293,7 +293,7 @@ class UstreamerCapture:
             response = session.get(self.snapshot_url, timeout=2, allow_redirects=True)
             # During a block /snapshot/raw serves the last frame the encoder
             # stored. With no display attached nothing drives the encoder, so
-            # that frame could be minutes old and OCR/VLM ended real ad blocks
+            # that frame could be minutes old and OCR/d1 ended real ad blocks
             # because the stale picture showed no ad. ustreamer now reports
             # the frame's age and wakes the encoder when it is stale: wait for
             # that encode and ask once more.

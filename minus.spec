@@ -7,7 +7,7 @@ Build with:
 
 Note: Models are external and must be present at runtime:
     - PaddleOCR models: models/paddleocr/ in this repository (or MINUS_OCR_MODEL_DIR)
-    - VLM model: /home/radxa/axera_models/minus-v0.2/ (https://huggingface.co/TheGarageDev/Minus-v0.2)
+    - d1 model: /home/radxa/d1_models/d1-ads-320/ (models/d1_model.json)
 
 The executable expects these to be in their standard locations.
 """
@@ -41,7 +41,7 @@ hiddenimports = [
     'shapely.geometry',
     'shapely.ops',
 
-    # VLM dependencies
+    # d1 dependencies
     'pexpect',
     'ptyprocess',
 
@@ -70,7 +70,8 @@ except Exception:
 # Source modules to include
 src_modules = [
     ('src/ocr.py', 'src'),
-    ('src/vlm.py', 'src'),
+    ('src/d1_decider.py', 'src'),
+    ('src/decider_worker.py', 'src'),
     ('src/ad_blocker.py', 'src'),
     ('src/audio.py', 'src'),
     ('src/health.py', 'src'),

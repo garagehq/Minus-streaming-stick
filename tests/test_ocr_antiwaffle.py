@@ -20,7 +20,7 @@ Bug 1 — block drops mid-ad.
 Bug 2 — up to 8 seconds of show missed after the ad ends.
   Measured over 36h of production: recovery p50 5.0s, p90 8.0s, max 12s, with
   100/196 blocks over 4s. Cause was NOT the thresholds. The global capture
-  limiter shared by the OCR and VLM loops RAISED its interval from 0.5s to 1.0s
+  limiter shared by the OCR and d1 loops RAISED its interval from 0.5s to 1.0s
   while blocking ("glitches during blocking are OK"), so each loop's cadence
   went 1.0s -> 2.0s and the 3-frame OCR stop took ~6s. Capture measured p50
   488ms idle vs 1487ms blocking while OCR inference barely moved (231ms ->
@@ -228,7 +228,7 @@ class TestCaptureCadence(unittest.TestCase):
     def test_recovery_budget_at_the_new_cadence(self):
         """3 no-ad frames must fit the 1.5-2.0s recovery goal.
 
-        The limiter is global across the OCR and VLM loops, so a loop's cadence
+        The limiter is global across the OCR and d1 loops, so a loop's cadence
         is about 2x the interval, plus inference.
         """
         import capture
@@ -262,7 +262,7 @@ class TestOCRDegradedFallback(unittest.TestCase):
         return should_stop
 
     def test_healthy_ocr_keeps_authority(self):
-        """VLM dissent must not end an OCR-source block while OCR still works."""
+        """d1 dissent must not end an OCR-source block while OCR still works."""
         m = self._minus(streak=0, vlm_no_ad=5)
         self.assertFalse(self._should_stop(m))
 

@@ -20,16 +20,16 @@ while [ $(date +%s) -lt $end_time ]; do
         # Check for issues
         fps_int=${fps%.*}
         if [ "$fps_int" -lt 25 ] 2>/dev/null; then
-            echo "$(date '+%Y-%m-%d %H:%M:%S') ALERT: FPS=$fps VLM=$vlm uptime=${uptime}s" | tee -a $LOG
+            echo "$(date '+%Y-%m-%d %H:%M:%S') ALERT: FPS=$fps d1=$vlm uptime=${uptime}s" | tee -a $LOG
         else
-            echo "$(date '+%Y-%m-%d %H:%M:%S') OK: FPS=$fps VLM=$vlm uptime=${uptime}s" | tee -a $LOG
+            echo "$(date '+%Y-%m-%d %H:%M:%S') OK: FPS=$fps d1=$vlm uptime=${uptime}s" | tee -a $LOG
         fi
     fi
     
-    # Check VLM for kills/timeouts in last 5 min
+    # Check d1 for kills/timeouts in last 5 min
     kills=$(sudo journalctl -u minus --since "5 minutes ago" 2>/dev/null | grep -c "KILLED\|TIMEOUT" || echo 0)
     if [ "$kills" -gt 0 ]; then
-        echo "$(date '+%Y-%m-%d %H:%M:%S') WARNING: $kills VLM kills/timeouts in last 5 min" | tee -a $LOG
+        echo "$(date '+%Y-%m-%d %H:%M:%S') WARNING: $kills d1 kills/timeouts in last 5 min" | tee -a $LOG
     fi
     
     sleep $((INTERVAL * 60))

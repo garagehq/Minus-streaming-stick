@@ -640,7 +640,7 @@ class SystemNotification(NotificationOverlay):
     """
     System notification overlay for status updates.
 
-    Shows system status like VLM initialization progress
+    Shows system status like d1 initialization progress
     in the top-right corner without blocking video content.
     """
 
@@ -650,32 +650,32 @@ class SystemNotification(NotificationOverlay):
         self._scale = 3
 
     def show_vlm_loading(self):
-        """Show VLM loading notification."""
+        """Show d1 loading notification."""
         try:
-            from config import VLM_MODEL_NAME
+            from config import D1_MODEL_NAME as VLM_MODEL_NAME
         except Exception:
-            VLM_MODEL_NAME = "vision model"
-        text = f"[ LOADING VLM ]\n\n{VLM_MODEL_NAME}"
+            VLM_MODEL_NAME = "d1 model"
+        text = f"[ LOADING D1 ]\n\n{VLM_MODEL_NAME}"
         self.show(text, duration=None)
 
     def show_vlm_ready(self):
-        """Show VLM ready notification (auto-hides)."""
-        text = "[ VLM READY ]\n\nDETECTION ACTIVE"
+        """Show d1 ready notification (auto-hides)."""
+        text = "[ D1 READY ]\n\nDETECTION ACTIVE"
         self.show(text, duration=5.0)
 
     def show_vlm_failed(self):
-        """Show VLM load failure notification (auto-hides)."""
-        text = "[ VLM FAILED ]\n\nOCR-ONLY MODE"
+        """Show d1 load failure notification (auto-hides)."""
+        text = "[ D1 FAILED ]\n\nOCR-ONLY MODE"
         self.show(text, duration=8.0)
 
     def show_vlm_unloading(self):
-        """Show VLM unloading notification."""
-        text = "[ UNLOADING VLM ]\n\nReleasing NPU..."
+        """Show d1 unloading notification."""
+        text = "[ UNLOADING D1 ]\n\nReleasing NPU..."
         self.show(text, duration=None)
 
     def show_vlm_disabled(self):
-        """Show VLM disabled notification (auto-hides)."""
-        text = "[ VLM DISABLED ]\n\nOCR-ONLY MODE"
+        """Show d1 disabled notification (auto-hides)."""
+        text = "[ D1 DISABLED ]\n\nOCR-ONLY MODE"
         self.show(text, duration=5.0)
 
     def show_system_ready(self):

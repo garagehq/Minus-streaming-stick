@@ -189,7 +189,7 @@
                     <span class="test-label">Test blocking:</span>
                     <div class="test-buttons">
                         <button onclick="testBlock(10, 'ocr')" class="test-btn">OCR 10s</button>
-                        <button onclick="testBlock(10, 'vlm')" class="test-btn">VLM 10s</button>
+                        <button onclick="testBlock(10, 'vlm')" class="test-btn">d1 10s</button>
                         <button onclick="testBlock(20, 'both')" class="test-btn">Both 20s</button>
                         <button onclick="stopTestBlock()" class="test-btn stop">Stop</button>
                     </div>
@@ -266,7 +266,7 @@
             <section class="system-section">
                 <div class="system-info">
                     <span id="ocr-status" class="system-badge">OCR: --</span>
-                    <span id="vlm-status" class="system-badge">VLM: --</span>
+                    <span id="vlm-status" class="system-badge">d1: --</span>
                     <span id="asr-status" class="system-badge">ASR: --</span>
                     <span id="cpu-status" class="system-badge" title="CPU usage, all cores">CPU: --</span>
                     <span id="memory-status" class="system-badge">Mem: --</span>
@@ -477,8 +477,8 @@
                     <button class="review-btn" onclick="openReviewModal('ads')" title="Review Ads">👀</button>
                     <button class="tab-btn" onclick="showScreenshotTab('non_ads')">Non-Ads</button>
                     <button class="review-btn" onclick="openReviewModal('non_ads')" title="Review Non-Ads">👀</button>
-                    <button class="tab-btn" onclick="showScreenshotTab('vlm_spastic')">VLM Spastic</button>
-                    <button class="review-btn" onclick="openReviewModal('vlm_spastic')" title="Review VLM Spastic">👀</button>
+                    <button class="tab-btn" onclick="showScreenshotTab('vlm_spastic')">d1 Spastic</button>
+                    <button class="review-btn" onclick="openReviewModal('vlm_spastic')" title="Review d1 Spastic">👀</button>
                     <button class="tab-btn" onclick="showScreenshotTab('static')">Static</button>
                     <button class="review-btn" onclick="openReviewModal('static')" title="Review Static">👀</button>
                     <button class="tab-btn debug-tab" onclick="showScreenshotTab('debug')">📷 Debug</button>
@@ -646,7 +646,7 @@
                 <p class="help-text" id="av-sync-info">Minus measures the picture's delay and delays the sound to match. If voices still come early, press +; if they come late, press &minus;.</p>
             </section>
 
-            <!-- Release checks: code, ustreamer, VLM model (src/updates.py) -->
+            <!-- Release checks: code, ustreamer, d1 model (src/updates.py) -->
             <section class="settings-section">
                 <h2>Minus Updates</h2>
                 <div id="updates-list" class="updates-list"><span class="status-text">Checking...</span></div>
@@ -658,7 +658,7 @@
                     <button class="asr-live-btn" id="updates-apply-btn" onclick="applyUpdates()" disabled>Update now</button>
                 </div>
                 <div id="updates-run" class="asr-live-transcript hidden" style="margin-top: 0.5rem; white-space: pre-line;"></div>
-                <p class="help-text">Compares this box with the latest published release on GitHub (or, when running from source, the latest commit on its branch), and the vision model with the version the code asks for on Hugging Face. <strong>Update now</strong> pulls what's new, rebuilds ustreamer if needed, downloads the new model if needed, and restarts Minus (about a minute without picture). If Minus doesn't come back up, everything is rolled back automatically. It never overwrites local changes.</p>
+                <p class="help-text">Compares this box with the latest published release on GitHub (or, when running from source, the latest commit on its branch), and the d1 model with the version the code asks for on Hugging Face. <strong>Update now</strong> pulls what's new, rebuilds ustreamer if needed, downloads the new model if needed, and restarts Minus (about a minute without picture). If Minus doesn't come back up, everything is rolled back automatically. It never overwrites local changes.</p>
             </section>
 
             <!-- Detection Settings -->
@@ -680,7 +680,7 @@
             <section class="settings-section">
                 <h2>Detection Settings</h2>
                 <div class="setting-item">
-                    <span class="setting-label">VLM (vision model)</span>
+                    <span class="setting-label">d1 (decision model)</span>
                     <label class="toggle-switch">
                         <input type="checkbox" id="vlm-toggle" onchange="toggleVLM(this.checked)">
                         <span class="toggle-slider"></span>
@@ -689,15 +689,15 @@
                 <div class="vlm-status" id="vlm-status-info">
                     <span class="status-text">Status: <span id="vlm-status-text">Loading...</span></span>
                 </div>
-                <p class="help-text">Disabling VLM unloads the model from the Axera NPU to free memory. Re-enabling takes ~13 seconds to load.</p>
+                <p class="help-text">Disabling d1 unloads the decision model from the NPU (core 2) to free memory. Re-enabling takes ~10 seconds to load.</p>
                 <div class="setting-item" style="margin-top: 1rem;">
-                    <span class="setting-label">Preload VLM at Startup</span>
+                    <span class="setting-label">Preload d1 at Startup</span>
                     <label class="toggle-switch">
                         <input type="checkbox" id="vlm-preload-toggle" checked onchange="toggleVLMPreload(this.checked)">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text">When enabled, VLM loads immediately at startup (even without HDMI signal). When disabled, VLM waits for HDMI signal before loading. Takes effect on next restart.</p>
+                <p class="help-text">When enabled, d1 loads immediately at startup (even without HDMI signal). When disabled, d1 waits for HDMI signal before loading. Takes effect on next restart.</p>
                 <div class="setting-item" style="margin-top: 1rem;">
                     <span class="setting-label">ASR (faster-whisper audio)</span>
                     <label class="toggle-switch">
@@ -708,7 +708,7 @@
                 <div class="vlm-status" id="asr-status-info">
                     <span class="status-text">Status: <span id="asr-status-text">Loading...</span></span>
                 </div>
-                <p class="help-text">Listens to the audio for marketing language to confirm or veto VLM-only ad blocks (e.g. a product placement in a show). Never blocks on its own and never affects OCR detection. Disabling stops the whisper worker and frees its memory.</p>
+                <p class="help-text">Listens to the audio for marketing language to confirm or veto d1-only ad blocks (e.g. a product placement in a show). Never blocks on its own and never affects OCR detection. Disabling stops the whisper worker and frees its memory.</p>
             </section>
 
             <!-- Anonymous ad-snapshot contribution (opt-in, default off) -->
@@ -737,7 +737,7 @@
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text">Minimum blocking time shrinks 3.0s &rarr; 1.0s as consecutive ads fire (floor 1.5s when OCR+VLM both agree). Lets the block end right as the ad does instead of holding for a full 3s every time.</p>
+                <p class="help-text">Minimum blocking time shrinks 3.0s &rarr; 1.0s as consecutive ads fire (floor 1.5s when OCR+d1 both agree). Lets the block end right as the ad does instead of holding for a full 3s every time.</p>
 
                 <div class="setting-item" style="margin-top: 1rem;">
                     <span class="setting-label">HDMI Reconnect Grace (90s)</span>
@@ -828,7 +828,7 @@
                             <span class="toggle-slider"></span>
                         </label>
                     </div>
-                    <div class="setting-item" title="Steer playback toward music videos using OCR/VLM — music videos carry far more ads, so more training data per hour">
+                    <div class="setting-item" title="Steer playback toward music videos using OCR/d1 — music videos carry far more ads, so more training data per hour">
                         <span class="setting-label">Music Videos</span>
                         <label class="toggle-switch">
                             <input type="checkbox" id="auto-music-mode" onchange="toggleAutonomousMusicMode(this.checked)">
@@ -1255,7 +1255,7 @@
         }
 
         // Enable/disable ASR from the live debug panel (mirrors the Settings
-        // toggle + the VLM enable/disable controls). Flips based on the
+        // toggle + d1 enable/disable controls). Flips based on the
         // last-known enabled state and lets updateStatus() refresh the UI.
         async function toggleASRFromPanel() {
             const cur = !!(lastStatus && lastStatus.asr && lastStatus.asr.enabled);
@@ -1432,16 +1432,16 @@
 
                 const vlmStatus = document.getElementById('vlm-status');
                 if (status.vlm_available === false) {
-                    vlmStatus.textContent = 'VLM: Off';
+                    vlmStatus.textContent = 'd1: Off';
                     vlmStatus.className = 'system-badge warning';
                 } else if (status.vlm_disabled) {
-                    vlmStatus.textContent = 'VLM: Disabled';
+                    vlmStatus.textContent = 'd1: Disabled';
                     vlmStatus.className = 'system-badge warning';
                 } else if (status.vlm_ready) {
-                    vlmStatus.textContent = 'VLM: Ready';
+                    vlmStatus.textContent = 'd1: Ready';
                     vlmStatus.className = 'system-badge ok';
                 } else {
-                    vlmStatus.textContent = 'VLM: Loading';
+                    vlmStatus.textContent = 'd1: Loading';
                     vlmStatus.className = 'system-badge loading';
                 }
 
@@ -1596,11 +1596,11 @@
                     // (e.g. 'ocr+asr' = OCR block ASR also confirmed).
                     const srcLabels = {
                         'ocr': 'OCR',
-                        'vlm': 'VLM',
-                        'both': 'OCR+VLM',
+                        'vlm': 'd1',
+                        'both': 'OCR+d1',
                         'ocr+asr': 'OCR+ASR',
-                        'vlm+asr': 'VLM+ASR',
-                        'both+asr': 'OCR+VLM+ASR',
+                        'vlm+asr': 'd1+ASR',
+                        'both+asr': 'OCR+d1+ASR',
                     };
                     const src = srcLabels[status.blocking_source_display || status.blocking_source] || '';
                     footerStatus.textContent = src ? `BLOCKING · ${src}` : 'BLOCKING';
@@ -2006,7 +2006,7 @@
             }
         }
 
-        // VLM Control
+        // d1 Control
         let vlmOperationInProgress = false;
 
         async function toggleVLM(enabled) {
@@ -2028,16 +2028,16 @@
 
                 if (data.success) {
                     statusText.textContent = enabled ? 'Enabled' : 'Disabled';
-                    console.log('VLM toggle:', data.message);
+                    console.log('d1 toggle:', data.message);
                 } else {
                     statusText.textContent = 'Error: ' + (data.error || 'Unknown');
                     document.getElementById('vlm-toggle').checked = !enabled;
-                    console.error('VLM toggle failed:', data.error);
+                    console.error('d1 toggle failed:', data.error);
                 }
             } catch (error) {
                 statusText.textContent = 'Error';
                 document.getElementById('vlm-toggle').checked = !enabled;
-                console.error('VLM toggle error:', error);
+                console.error('d1 toggle error:', error);
             }
 
             vlmOperationInProgress = false;
@@ -2053,10 +2053,10 @@
                 const data = await response.json();
                 if (!data.success) {
                     document.getElementById('vlm-preload-toggle').checked = !enabled;
-                    console.error('VLM preload toggle failed:', data.error);
+                    console.error('d1 preload toggle failed:', data.error);
                 }
             } catch (error) {
-                console.error('VLM preload toggle error:', error);
+                console.error('d1 preload toggle error:', error);
                 document.getElementById('vlm-preload-toggle').checked = !enabled;
             }
         }
@@ -2242,7 +2242,7 @@
                 const data = await response.json();
                 document.getElementById('vlm-preload-toggle').checked = data.vlm_preload;
             } catch (error) {
-                console.error('Failed to load VLM preload setting:', error);
+                console.error('Failed to load d1 preload setting:', error);
             }
         }
 
@@ -2753,11 +2753,11 @@
                 const statusText = document.getElementById('vlm-status-text');
 
                 if (!vlmOperationInProgress) {
-                    // Update toggle state based on actual VLM state
+                    // Update toggle state based on actual d1 state
                     const isEnabled = data.initialized && !data.disabled && data.model_loaded;
                     toggle.checked = isEnabled;
 
-                    // No VLM at all (no AX-M1 card, --no-vlm, or the startup
+                    // No d1 at all (no d1 model files, --no-d1, or the startup
                     // load gave up): off, and the toggle can't turn it on.
                     toggle.disabled = !data.initialized;
                     if (!data.initialized) {
@@ -2771,7 +2771,7 @@
                     }
                 }
             } catch (error) {
-                console.error('Failed to get VLM status:', error);
+                console.error('Failed to get d1 status:', error);
             }
         }
 
@@ -4053,7 +4053,7 @@
             counter.textContent = `${reviewIndex + 1} of ${reviewItems.length}`;
         }
         document.getElementById('review-category-label').textContent =
-            reviewCategory.replace('_', ' ').replace('vlm spastic', 'VLM Spastic');
+            reviewCategory.replace('_', ' ').replace('vlm spastic', 'd1 Spastic');
     }
 
     // Preload images ahead of current position for instant display

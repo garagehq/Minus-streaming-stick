@@ -3,10 +3,10 @@
 Ad-blocking health monitor for minus-2.
 
 Parses `journalctl -u minus` over a recent window and reports, per block:
-  - start time, source (OCR/VLM/OCR+VLM), trigger keywords
+  - start time, source (OCR/d1/OCR+d1), trigger keywords
   - duration
   - recovery latency: gap between the LAST real ad signal (OCR ad
-    keyword or VLM AD verdict) and AD BLOCKING ENDED
+    keyword or d1 AD verdict) and AD BLOCKING ENDED
   - flags: SLOW_RECOVER (>2s), OVERLONG (>=MAX cap / safeguard fired),
     WEAK_FP (only ever 'sponsored' / no strong keyword), QUERY_ERR
 
@@ -23,10 +23,10 @@ import argparse
 import subprocess
 from datetime import datetime
 
-# User target is <=1.5-2s of content lost. VLM-only stop needs 2
-# consecutive no-ad votes at ~1.5-2s VLM cadence (~2-4s inherent);
+# User target is <=1.5-2s of content lost. d1-only stop needs 2
+# consecutive no-ad votes at ~1.5-2s d1 cadence (~2-4s inherent);
 # OCR-stop is ~1s. Only flag GENUINELY slow recoveries (>3.5s) so the
-# cron doesn't cry wolf on normal VLM-only 2-3s stops.
+# cron doesn't cry wolf on normal d1-only 2-3s stops.
 RECOVER_GOAL_S = 3.5
 STRONG_KW = ('skip in', 'skip ad', 'visit advertiser', 'ad countdown',
              'ad with timestamp', 'ad x of y', 'ad of', 'send to phone',
@@ -77,7 +77,7 @@ def main():
 
     for ln in out:
         t = _t(ln)
-        if 'VLM query error' in ln or 'PROMPT_TOO_LONG' in ln:
+        if 'd1 query error' in ln or 'PROMPT_TOO_LONG' in ln:
             query_errs += 1
         if '[SAFEGUARD] Force-stopping' in ln:
             safeguard_fires += 1
@@ -90,13 +90,13 @@ def main():
         # "ad is still on screen" markers — anything that means the ad
         # frame is still up. Recovery = ENDED minus the last such marker.
         if ('[AD]' in ln or '[BLOCKING' in ln or 'STATIC SUPPRESSED' in ln
-                or 'Transition frame' in ln or 'VLM detected ad' in ln
+                or 'Transition frame' in ln or 'd1 detected ad' in ln
                 or 'OCR detected ad keywords' in ln):
             if t is not None:
                 last_ad_signal_t = t
         if 'AD BLOCKING STARTED' in ln:
-            src = 'OCR+VLM' if 'OCR+VLM' in ln else (
-                'VLM' if 'VLM' in ln else 'OCR')
+            src = 'OCR+d1' if 'OCR+d1' in ln else (
+                'd1' if 'd1' in ln else 'OCR')
             cur = {'start': t, 'start_s': ln, 'src': src,
                    'kw': set(), 'end': None, 'dur': None,
                    'recover': None, 'flags': []}
@@ -107,9 +107,9 @@ def main():
             # the prior block's last ad frame). Reset so recovery is only
             # measured from an ad-on-screen marker seen within this block.
             last_ad_signal_t = None
-        # VLM (or ASR) joined the block: the per-frame tag says so. Such a
-        # block has independent corroboration, like a VLM-source one.
-        if cur is not None and ('[BLOCKING OCR+VLM' in ln or '+ASR]' in ln):
+        # d1 (or ASR) joined the block: the per-frame tag says so. Such a
+        # block has independent corroboration, like a d1-source one.
+        if cur is not None and ('[BLOCKING OCR+d1' in ln or '+ASR]' in ln):
             cur['corroborated'] = True
         if cur is not None and 'OCR detected ad keywords' in ln:
             for kw in re.findall(r"'([^']+)'", ln.split(':')[-1]):
@@ -137,15 +137,15 @@ def main():
             # trailing bare-sponsored masthead). Only flag a weak/no-keyword
             # block as a suspected false positive if it actually lingered
             # (>20s) — that's the symptom that matters. ALSO scope to
-            # OCR-source blocks: a VLM-source block has independent VLM
+            # OCR-source blocks: a d1-source block has independent d1
             # corroboration (sliding-window 5+ decisions ≥80%); the
             # trailing weak 'sponsored' OCR text is incidental and not the
-            # trigger. Observed: 38s Mederma video ad with VLM p_yes=0.999+
+            # trigger. Observed: 38s Mederma video ad with d1 p_yes=0.999+
             # sustained throughout, OCR captured 'skip in' early then only
             # 'sponsored' once the skip prompt scrolled — that's a real
             # ad, not a weak-keyword FP.
-            # Also skip OCR blocks VLM/ASR joined: the two 2026-11-01 flags
-            # were a Capital One ad (VLM 0.99, ASR heard "capital one") and
+            # Also skip OCR blocks d1/ASR joined: the two 2026-11-01 flags
+            # were a Capital One ad (d1 0.99, ASR heard "capital one") and
             # a political ad with its countdown, both 'sponsored'-only.
             if (kws and kws.issubset({'sponsored'}) and dur > 20
                     and cur['src'] == 'OCR' and not cur.get('corroborated')):

@@ -349,7 +349,7 @@ class TestScreenshots:
         assert len(screenshots) == 1
 
     def test_save_vlm_spastic_screenshot(self):
-        """Test saving VLM spastic screenshot."""
+        """Test saving d1 spastic screenshot."""
         if not HAS_NUMPY:
             return
 
@@ -899,87 +899,7 @@ class TestFireTV:
 
 
 # ============================================================================
-# VLM Tests
-# ============================================================================
-
-class TestVLM:
-    """Tests for vlm.py - LFM2.5-VL implementation"""
-
-    def test_vlm_imports(self):
-        """Test that vlm module imports correctly."""
-        # FASTVLM_MODEL_DIR is a back-compat alias for LFM_MODEL_DIR.
-        from vlm import VLMManager, FASTVLM_MODEL_DIR
-        assert VLMManager is not None
-        assert FASTVLM_MODEL_DIR is not None
-
-    def test_vlm_manager_init(self):
-        """Test VLMManager initialization."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        assert manager.is_ready is False
-        # LFM2.5-VL uses Python axengine, no separate process attribute
-        assert hasattr(manager, 'is_ready')
-        assert hasattr(manager, '_lock')
-
-    def test_vlm_ad_prompt(self):
-        """Test VLM ad detection prompt."""
-        from vlm import VLMManager
-        assert "advertisement" in VLMManager.AD_PROMPT.lower() or "commercial" in VLMManager.AD_PROMPT.lower()
-        assert "yes" in VLMManager.AD_PROMPT.lower() or "no" in VLMManager.AD_PROMPT.lower()
-
-    def test_vlm_is_ad_response_yes(self):
-        """Test parsing 'yes' responses - returns (is_ad, confidence) tuple."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        # _is_ad_response now returns (is_ad, confidence) tuple
-        is_ad, _ = manager._is_ad_response("Yes")
-        assert is_ad is True
-        is_ad, _ = manager._is_ad_response("yes")
-        assert is_ad is True
-        is_ad, _ = manager._is_ad_response("Yes, this is a tv commercial")
-        assert is_ad is True
-        is_ad, _ = manager._is_ad_response("Y")
-        assert is_ad is True
-
-    def test_vlm_is_ad_response_no(self):
-        """Test parsing 'no' responses - returns (is_ad, confidence) tuple."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        # _is_ad_response now returns (is_ad, confidence) tuple
-        is_ad, _ = manager._is_ad_response("No")
-        assert is_ad is False
-        is_ad, _ = manager._is_ad_response("no")
-        assert is_ad is False
-        is_ad, _ = manager._is_ad_response("No, this is not an ad")
-        assert is_ad is False
-        is_ad, _ = manager._is_ad_response("N")
-        assert is_ad is False
-
-    def test_vlm_detect_ad_not_ready(self):
-        """Test detect_ad when VLM not ready - returns 4 values."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        manager.is_ready = False
-        # detect_ad returns (is_ad, response, elapsed, confidence)
-        is_ad, response, elapsed, confidence = manager.detect_ad("/tmp/test.jpg")
-        assert is_ad is False
-        assert "not ready" in response.lower()
-        assert confidence == 0.0
-
-    def test_vlm_detect_ad_file_not_found(self):
-        """Test detect_ad with non-existent file - returns 4 values."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        manager.is_ready = True
-        # detect_ad returns (is_ad, response, elapsed, confidence)
-        is_ad, response, elapsed, confidence = manager.detect_ad("/nonexistent/path.jpg")
-        assert is_ad is False
-        assert "not found" in response.lower()
-        assert confidence == 0.0
-
-
-# ============================================================================
-# AdBlocker Tests
+# d1 Tests
 # ============================================================================
 
 class TestAdBlocker:
@@ -1633,7 +1553,7 @@ class TestWebUI:
             assert data['success'] is False
 
     def test_webui_api_vlm_test_no_vlm(self):
-        """Test POST /api/vlm/test when VLM not initialized."""
+        """Test POST /api/vlm/test when d1 not initialized."""
         from webui import WebUI
         mock_minus = MagicMock()
         mock_minus.vlm = None
@@ -1778,9 +1698,9 @@ class TestMemoryLeaks:
         """Detection loops must not instantiate an Executor per iteration.
 
         The original memory leak (ThreadPoolExecutor created per tick) was
-        permanently solved by moving OCR and VLM into dedicated worker
+        permanently solved by moving OCR and d1 into dedicated worker
         *processes* with hard timeouts (see `src/ocr_worker.py`,
-        `src/vlm_worker.py`). This test enforces that invariant by ensuring
+        `src/decider_worker.py`). This test enforces that invariant by ensuring
         no ThreadPoolExecutor is constructed inside the main detection loop
         — no matter which pattern future refactors reach for.
         """
@@ -1798,9 +1718,9 @@ class TestMemoryLeaks:
             marker in source
             for marker in (
                 'OCRProcess',
-                'VLMProcess',
+                'DeciderProcess',
                 'process-based OCR',
-                'process-based VLM',
+                'process-based d1',
                 'ocr_executor = ThreadPoolExecutor',
             )
         )
@@ -2128,7 +2048,7 @@ class TestAdBlockerExtended:
             pass
 
     def test_blocking_text_format_vlm(self):
-        """Test blocking text format for VLM source."""
+        """Test blocking text format for d1 source."""
         try:
             from ad_blocker import DRMAdBlocker
             blocker = DRMAdBlocker.__new__(DRMAdBlocker)
@@ -2140,7 +2060,7 @@ class TestAdBlockerExtended:
             blocker._total_ads_blocked = 0
 
             text = blocker._get_blocking_text('vlm')
-            assert 'VLM' in text.upper() or 'BLOCKING' in text.upper()
+            assert 'd1' in text.upper() or 'BLOCKING' in text.upper()
             assert 'comer' in text
         except ImportError:
             pass
@@ -2148,7 +2068,7 @@ class TestAdBlockerExtended:
             pass
 
     def test_blocking_text_format_both(self):
-        """Test blocking text format for both OCR and VLM."""
+        """Test blocking text format for both OCR and d1."""
         try:
             from ad_blocker import DRMAdBlocker
             blocker = DRMAdBlocker.__new__(DRMAdBlocker)
@@ -2526,115 +2446,7 @@ class TestFireTVExtended:
 
 
 # ============================================================================
-# Extended VLM Tests
-# ============================================================================
-
-class TestVLMExtended:
-    """Extended tests for vlm.py VLM response parsing."""
-
-    def test_vlm_parse_confidence_high(self):
-        """Test parsing high confidence responses."""
-        try:
-            from vlm import VLMManager
-            vlm = VLMManager.__new__(VLMManager)
-
-            # Test confidence parsing
-            confidence = vlm._parse_confidence("Yes, this is definitely an advertisement. Confidence: 95%")
-            assert confidence >= 0.9
-        except ImportError:
-            pass
-        except Exception:
-            # Method might have different signature
-            pass
-
-    def test_vlm_parse_confidence_low(self):
-        """Test parsing low confidence responses."""
-        try:
-            from vlm import VLMManager
-            vlm = VLMManager.__new__(VLMManager)
-
-            confidence = vlm._parse_confidence("Maybe an ad. Confidence: 30%")
-            assert confidence <= 0.4
-        except ImportError:
-            pass
-        except Exception:
-            pass
-
-    def test_vlm_is_ad_response_yes_variations(self):
-        """Test various 'yes' response formats are detected."""
-        try:
-            from vlm import VLMManager
-            vlm = VLMManager.__new__(VLMManager)
-
-            yes_responses = [
-                "Yes, this is an ad",
-                "YES",
-                "yes",
-                "This is definitely an advertisement",
-                "AD DETECTED",
-            ]
-
-            for response in yes_responses:
-                result = vlm._is_ad_response(response)
-                # Result should be True or high confidence
-                assert result is True or (isinstance(result, tuple) and result[0])
-        except ImportError:
-            pass
-        except Exception:
-            # Method signature might differ
-            pass
-
-    def test_vlm_is_ad_response_no_variations(self):
-        """Test various 'no' response formats are detected."""
-        try:
-            from vlm import VLMManager
-            vlm = VLMManager.__new__(VLMManager)
-
-            no_responses = [
-                "No, this is not an ad",
-                "NO",
-                "no",
-                "This is regular content",
-                "NOT AN AD",
-            ]
-
-            for response in no_responses:
-                result = vlm._is_ad_response(response)
-                # Result should be False or low confidence
-                assert result is False or (isinstance(result, tuple) and not result[0])
-        except ImportError:
-            pass
-        except Exception:
-            pass
-
-    def test_vlm_detect_ad_returns_tuple(self):
-        """Test that detect_ad returns expected tuple format."""
-        try:
-            from vlm import VLMManager
-            # Just check the method signature exists
-            assert hasattr(VLMManager, 'detect_ad')
-        except ImportError:
-            pass
-
-    def test_vlm_kv_cache_reset_exists(self):
-        """Test that _reset_kv_cache method exists."""
-        try:
-            from vlm import VLMManager
-            assert hasattr(VLMManager, '_reset_kv_cache')
-        except ImportError:
-            pass
-
-    def test_vlm_release_exists(self):
-        """Test that release method exists."""
-        try:
-            from vlm import VLMManager
-            assert hasattr(VLMManager, 'release')
-        except ImportError:
-            pass
-
-
-# ============================================================================
-# Extended OCR Tests
+# Extended d1 Tests
 # ============================================================================
 
 class TestOCRExtended:
@@ -3570,30 +3382,6 @@ class TestDetectionPipeline:
         except ImportError:
             pass
 
-    def test_vlm_response_parsing(self):
-        """Test VLM response parsing for ad detection."""
-        try:
-            from vlm import VLMManager
-
-            manager = VLMManager.__new__(VLMManager)
-            manager.is_ready_flag = False
-
-            # Check VLM module can be instantiated
-            assert manager is not None
-
-            # Test response interpretation logic
-            # VLM typically returns "Yes" or "No" responses
-            positive_responses = ['yes', 'Yes', 'YES', 'yes, this is an ad']
-            negative_responses = ['no', 'No', 'NO', 'no, this is content']
-
-            for resp in positive_responses:
-                assert 'yes' in resp.lower()
-
-            for resp in negative_responses:
-                assert 'no' in resp.lower()
-        except ImportError:
-            pass
-
     def test_detection_history_tracking(self):
         """Test detection history is tracked correctly."""
         # Simulate detection history
@@ -4286,78 +4074,7 @@ class TestInputValidation:
 
 
 # ============================================================================
-# VLM query_image Tests
-# ============================================================================
-
-class TestVLMQueryImage:
-    """Tests for VLMManager.query_image() method."""
-
-    def test_query_image_not_ready(self):
-        """query_image returns error tuple when is_ready=False."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        manager.is_ready = False
-        response, elapsed = manager.query_image("/tmp/any.jpg", "What is this?")
-        assert "not ready" in response.lower()
-        assert elapsed == 0
-
-    def test_query_image_invalid_path(self):
-        """query_image returns error for nonexistent file."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        manager.is_ready = True
-        response, elapsed = manager.query_image("/nonexistent/no_such_file.jpg", "Describe this")
-        assert "not found" in response.lower()
-        assert elapsed == 0
-
-    def test_query_image_returns_tuple(self):
-        """query_image always returns a (response_text, elapsed_time) tuple."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        # Not ready path
-        result = manager.query_image("/tmp/x.jpg", "test")
-        assert isinstance(result, tuple)
-        assert len(result) == 2
-        assert isinstance(result[0], str)
-        assert isinstance(result[1], (int, float))
-
-    def test_query_image_custom_prompt_used(self):
-        """Verify custom prompt is incorporated (checking code path, not NPU)."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        # When not ready, prompt doesn't matter but result should still be valid
-        response, _ = manager.query_image("/tmp/x.jpg", "Count the dogs in this image")
-        assert isinstance(response, str)
-
-    def test_query_image_not_ready_returns_zero_elapsed(self):
-        """Elapsed time is 0 when model not ready (no inference done)."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        manager.is_ready = False
-        _, elapsed = manager.query_image("/tmp/x.jpg", "test")
-        assert elapsed == 0
-
-    def test_query_image_missing_file_returns_path_in_error(self):
-        """Error message includes the missing file path."""
-        from vlm import VLMManager
-        manager = VLMManager()
-        manager.is_ready = True
-        path = "/tmp/definitely_not_real_image_12345.jpg"
-        response, _ = manager.query_image(path, "test")
-        assert path in response
-
-    def test_query_image_method_exists_with_correct_signature(self):
-        """query_image method exists and accepts (self, image_path, prompt)."""
-        from vlm import VLMManager
-        import inspect
-        sig = inspect.signature(VLMManager.query_image)
-        params = list(sig.parameters.keys())
-        assert 'image_path' in params
-        assert 'prompt' in params
-
-
-# ============================================================================
-# OCR Resilience Tests
+# d1 query_image Tests
 # ============================================================================
 
 class TestOCRResilience:

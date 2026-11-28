@@ -113,9 +113,9 @@ if [ $CYCLE = 1 ]; then
       echo "signal back ${back}s after wake"; sleep 30
       log=$("${SUDO[@]}" journalctl -u minus --since "$t1")
       quiet=$(api_get /api/status | json ".get('audio_quiet_s')")
-      echo "audio_quiet_s=$quiet  OCR reads since wake=$(echo "$log" | grep -c 'OCR #')  VLM=$(echo "$log" | grep -c 'VLM #')"
+      echo "audio_quiet_s=$quiet  OCR reads since wake=$(echo "$log" | grep -c 'OCR #')  d1=$(echo "$log" | grep -c 'd1 #')"
       echo "$log" | grep -q 'OCR #' || FAIL+=("source cycle: OCR not running after wake")
-      echo "$log" | grep -q 'VLM #' || FAIL+=("source cycle: VLM not running after wake")
+      echo "$log" | grep -q 'd1 #' || FAIL+=("source cycle: d1 not running after wake")
       python3 -c "import sys; q=sys.argv[1]; sys.exit(0 if q not in ('','None') and float(q) < 10 else 1)" "$quiet" \
           || echo "note: audio quiet ${quiet}s (fine if the source is on a silent screen)"
     fi

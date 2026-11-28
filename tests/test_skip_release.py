@@ -2,8 +2,8 @@
 """A skipped ad's block ends through the normal end path.
 
 minus, 2026-10-30: "[SKIP] Forcing unblock after skip" cleared the flags and
-blocking_source itself. The VLM vote history still held the ad's "yes"
-votes, so the next decision logged "VLM detected ad ... No (p=0.0004)", and
+blocking_source itself. d1 vote history still held the ad's "yes"
+votes, so the next decision logged "d1 detected ad ... No (p=0.0004)", and
 the block's end was logged "stopped by unknown" (3x in 25 min).
 """
 

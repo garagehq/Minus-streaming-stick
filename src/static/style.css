@@ -1146,7 +1146,8 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
     text-shadow: 0 0 5px rgba(0, 255, 65, 0.5);
 }
 
-.detection-source.vlm {
+.detection-source.vlm,
+.detection-source.d1 {
     border: 1px solid var(--purple);
     color: var(--purple);
     background: rgba(168, 85, 247, 0.1);
@@ -2619,7 +2620,8 @@ input:checked + .toggle-slider:before {
     text-shadow: none;
 }
 
-[data-theme="light"] .detection-source.vlm {
+[data-theme="light"] .detection-source.vlm,
+[data-theme="light"] .detection-source.d1 {
     text-shadow: none;
 }
 

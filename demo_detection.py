@@ -2,10 +2,10 @@
 """
 Demo/test mode for Minus detection pipeline.
 
-Runs OCR and VLM detection on existing screenshots without needing HDMI input.
+Runs OCR and d1 detection on existing screenshots without needing HDMI input.
 Useful for:
 - Testing detection accuracy
-- Verifying OCR/VLM are working
+- Verifying OCR/d1 are working
 - Training data validation
 - Debugging false positives/negatives
 
@@ -137,18 +137,18 @@ def test_ocr(image_path):
 
 
 def test_vlm(image_path):
-    """Run VLM on an image and return results."""
+    """Run d1 on an image and return results."""
     try:
         from vlm import VLMManager
 
-        # Initialize VLM if not already done
+        # Initialize d1 if not already done
         if not hasattr(test_vlm, '_vlm'):
-            logger.info("Loading VLM model (this takes ~13 seconds)...")
+            logger.info("Loading d1 model (this takes ~13 seconds)...")
             test_vlm._vlm = VLMManager()
             if not test_vlm._vlm.load_model():
-                logger.error("Failed to load VLM model")
+                logger.error("Failed to load d1 model")
                 return {'is_ad': False, 'error': 'Failed to load model'}
-            logger.info("VLM model loaded")
+            logger.info("d1 model loaded")
 
         vlm = test_vlm._vlm
         start = time.time()
@@ -163,7 +163,7 @@ def test_vlm(image_path):
             'latency_ms': latency
         }
     except Exception as e:
-        logger.error(f"VLM error: {e}")
+        logger.error(f"d1 error: {e}")
         return {'is_ad': False, 'error': str(e)}
 
 
@@ -188,7 +188,7 @@ def run_demo(args):
 
     logger.info(f"Testing {len(screenshots)} screenshots...")
     logger.info(f"  OCR: {'enabled' if not args.no_ocr else 'disabled'}")
-    logger.info(f"  VLM: {'enabled' if not args.no_vlm else 'disabled'}")
+    logger.info(f"  d1: {'enabled' if not args.no_vlm else 'disabled'}")
     print()
 
     # Track results
@@ -231,7 +231,7 @@ def run_demo(args):
                 if matched:
                     print(f"       keywords: {matched[:3]}")
 
-        # Run VLM
+        # Run d1
         if not args.no_vlm:
             vlm_result = test_vlm(path)
             if 'latency_ms' in vlm_result:
@@ -247,7 +247,7 @@ def run_demo(args):
 
             if not args.summary:
                 status = "✓" if vlm_correct else "✗" if vlm_correct is False else "?"
-                print(f"  VLM: {status} is_ad={vlm_result.get('is_ad')} conf={vlm_result.get('confidence', 0):.2f} ({vlm_result.get('latency_ms', 0):.0f}ms)")
+                print(f"  d1: {status} is_ad={vlm_result.get('is_ad')} conf={vlm_result.get('confidence', 0):.2f} ({vlm_result.get('latency_ms', 0):.0f}ms)")
                 if vlm_result.get('response'):
                     print(f"       response: {vlm_result['response'][:60]}...")
 
@@ -312,7 +312,7 @@ def main():
     )
     parser.add_argument(
         '--no-vlm', action='store_true',
-        help='Skip VLM detection'
+        help='Skip d1 detection'
     )
     parser.add_argument(
         '--summary', action='store_true',
@@ -322,7 +322,7 @@ def main():
     args = parser.parse_args()
 
     if args.no_ocr and args.no_vlm:
-        logger.error("Cannot disable both OCR and VLM")
+        logger.error("Cannot disable both OCR and d1")
         return 1
 
     return run_demo(args)

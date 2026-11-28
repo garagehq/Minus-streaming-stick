@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""d1-omni decider (src/d1_decider.py): VLMManager's contract on a fake RKNN runtime."""
+"""d1-omni decider (src/d1_decider.py): the decider contract on a fake RKNN runtime."""
 
 import sys
 import types
@@ -24,6 +24,7 @@ class FakeRKNN:
 
     def load_rknn(self, path):
         self.path = path
+        self.rknn_data = b'model bytes'
         return 0
 
     def init_runtime(self, core_mask=None):
@@ -89,6 +90,12 @@ def test_uses_npu_core_2_and_all_graphs(engine):
     assert all(g.core_mask == 4 for g in (e.vision, e.ad, e.screen))
 
 
+def test_model_file_copy_is_dropped_after_load(engine):
+    """rknnlite's copy of the .rknn bytes is 2.7 GB of duplicate RAM once loaded."""
+    e, _ = engine
+    assert all(g.rknn_data is None for g in (e.vision, e.ad, e.screen))
+
+
 def test_missing_image_and_not_ready(engine, tmp_path):
     e, _ = engine
     assert e.detect_ad(str(tmp_path / 'nope.png'))[0] is False
@@ -96,6 +103,15 @@ def test_missing_image_and_not_ready(engine, tmp_path):
     assert e.detect_ad('x')[1] == 'd1 not ready'
 
 
-def test_worker_picks_the_engine_from_config():
-    src = (ROOT / 'src' / 'vlm_worker.py').read_text()
-    assert "from d1_decider import D1Manager as Engine" in src and "if DECIDER == 'd1'" in src
+def test_worker_runs_d1_only():
+    src = (ROOT / 'src' / 'decider_worker.py').read_text()
+    assert "from d1_decider import D1Manager" in src
+    assert "from vlm import" not in src and "DECIDER" not in src
+
+
+def test_model_manifest_matches_the_engine():
+    import json
+    m = json.loads((ROOT / 'models' / 'd1_model.json').read_text())
+    assert set(m['files']) == set(d1.D1Manager.GRAPHS)
+    assert all(len(f['sha256']) == 64 and f['size'] > 0 for f in m['files'].values())
+    assert m['input_size'] == 320 and m['local_dir'].endswith(m['name'])

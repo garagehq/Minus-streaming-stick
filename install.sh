@@ -11,7 +11,7 @@
 #   3  Python packages (pip --user for the radxa user; the root service
 #      reads them through PYTHONPATH in minus.service)
 #   4  ustreamer (garagehq fork, MPP JPEG encoder) -> /home/radxa/ustreamer-patched
-#   5  vision model (models/vlm_model.json, via tools/minus_update.py)
+#   5  d1 model (models/d1_model.json, via tools/minus_update.py)
 #   6  SenseVoice speech recognition for the NPU (optional)
 #   7  groups (gpio/spi/video/audio) for the radxa user
 #   8  hostname + mDNS
@@ -143,7 +143,7 @@ else
     fi
 fi
 if [ ! -e /usr/lib/librknnrt.so ]; then
-    echo "    WARNING: /usr/lib/librknnrt.so missing (rknpu2 runtime); OCR/ASR on the NPU will not load."
+    echo "    WARNING: /usr/lib/librknnrt.so missing (rknpu2 runtime); OCR/ASR/d1 on the NPU will not load."
     echo "             Install Radxa's rknpu2 package: sudo apt-get install rknpu2-rk3588"
 fi
 
@@ -175,13 +175,13 @@ install -o "${RUN_USER}" -g "${RUN_USER}" -m 755 "${USTREAMER_SRC}/ustreamer" "$
 echo "    ${USTREAMER_BIN} ($(${USTREAMER_BIN} --version 2>/dev/null || echo '?'))"
 
 # ---------------------------------------------------------------------------
-step 5 "Installing the vision model..."
-# Which model and where it goes is models/vlm_model.json; the same code
+step 5 "Installing the d1 model..."
+# Which model and where it goes is models/d1_model.json; the same code
 # downloads model updates from Settings -> Minus Updates. Files already
 # present are verified by checksum, not downloaded again.
 mkdir -p /var/lib/minus
 if ! python3 "${SCRIPT_DIR}/tools/minus_update.py" --install-model; then
-    echo "    WARNING: vision model download failed; retry later with:"
+    echo "    WARNING: d1 model download failed; retry later with:"
     echo "      sudo python3 ${SCRIPT_DIR}/tools/minus_update.py --install-model"
     echo "    (or Settings -> Minus Updates -> Update now)"
 fi

@@ -1,4 +1,4 @@
-"""d1-omni-600M decision model on the RK3588's own NPU — a drop-in for VLMManager.
+"""d1-omni-600M decision model on the RK3588's own NPU — Minus's ad / screen-state decider.
 
 Liquid's d1-omni-600M, fine-tuned on Minus's frames to answer two questions about a TV
 frame in one forward pass, with no generated tokens:
@@ -6,17 +6,18 @@ frame in one forward pass, with no generated tokens:
   - "Is this TV frame an advertisement?"                (yes / no)
   - "What state is this TV screen in?"                  (PLAYING / PAUSED / DIALOG / MENU / SCREENSAVER)
 
-It runs on the Rock 5B+'s NPU core 2 (OCR uses core 0, ASR core 1), so the box needs no
-Axera card. Three RKNN graphs (fp16): the vision encoder, then one small trunk + decision
-head per question, which read the vision encoder's output.
+It runs on the Rock 5B+'s NPU core 2 (OCR uses core 0, ASR core 1); no add-on NPU card.
+Three RKNN graphs (fp16): the vision encoder, then one trunk + decision head per
+question, which read the vision encoder's output. ~0.8 s per decision at 320x320.
 
-Same interface as `vlm.VLMManager` (load_model / is_ready / detect_ad / query_image /
-release), so `vlm_worker` can run either engine: MINUS_DECIDER=d1.
+`decider_worker.DeciderProcess` runs it in a child process (load_model / is_ready /
+detect_ad / query_image / release) so a stuck NPU call can be killed.
 
 Preprocessing matches d1's own for a square frame: squash to SIZE x SIZE (bilinear), scale
 to [-1, 1], cut into 16x16 patches in (row, column, channel) order.
 """
 
+import gc
 import logging
 import os
 import threading
@@ -40,6 +41,12 @@ def patches(image, size):
     return x.reshape(g, 16, g, 16, 3).transpose(0, 2, 1, 3, 4).reshape(1, g * g, 16 * 16 * 3)
 
 
+def model_present(model_dir=None):
+    """True when every d1 graph is in model_dir (default: the configured one)."""
+    model_dir = model_dir or D1_MODEL_DIR
+    return all(os.path.isfile(os.path.join(model_dir, g)) for g in D1Manager.GRAPHS)
+
+
 def softmax(z):
     z = np.asarray(z, dtype=np.float64).reshape(-1)
     e = np.exp(z - z.max())
@@ -47,7 +54,7 @@ def softmax(z):
 
 
 class D1Manager:
-    """d1-omni on the RK3588 NPU, with VLMManager's interface."""
+    """d1-omni on the RK3588 NPU: detect_ad (yes/no) and query_image (screen state)."""
 
     AD_THRESHOLD = float(os.environ.get("MINUS_D1_AD_THRESHOLD", "0.5"))
     NPU_CORE = os.environ.get("MINUS_D1_NPU_CORE", "NPU_CORE_2")
@@ -71,6 +78,12 @@ class D1Manager:
                 if r.load_rknn(path) != 0 or r.init_runtime(core_mask=mask) != 0:
                     logger.error(f"[d1] failed to load {path}")
                     return False
+                # rknnlite keeps the whole .rknn file in r.rknn_data after the
+                # runtime has copied the weights into NPU memory: 2.7 GB of
+                # duplicate RAM for d1's three graphs. Drop it (outputs are
+                # bit-identical; measured on minus 2026-11-28).
+                r.rknn_data = None
+                gc.collect()
                 graphs.append(r)
             self.vision, self.ad, self.screen = graphs
             self.is_ready = True
@@ -87,7 +100,7 @@ class D1Manager:
         return self.vision.inference(inputs=[pix])[0].astype(np.float32)
 
     def detect_ad(self, image_path):
-        """(is_ad, response_text, elapsed, confidence) — same contract as VLMManager.detect_ad."""
+        """(is_ad, response_text, elapsed, confidence)."""
         if not self.is_ready:
             return False, "d1 not ready", 0, 0.0
         if not os.path.exists(image_path):
