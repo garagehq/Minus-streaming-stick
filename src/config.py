@@ -128,6 +128,11 @@ VLM_MODEL_DIR = _get_env_path('MINUS_VLM_MODEL_DIR', _manifest_model_dir())
 # Name shown in logs and on-screen messages: the model directory's name
 # (e.g. 'minus-v0.2'), so it is right even with MINUS_VLM_MODEL_DIR set.
 VLM_MODEL_NAME = Path(VLM_MODEL_DIR).name
+# Which model makes the ad / screen-state decisions: 'vlm' (the Axera LFM2.5-VL above) or
+# 'd1' (d1-omni-600M on the RK3588's own NPU, src/d1_decider.py — no Axera card needed).
+DECIDER = os.environ.get('MINUS_DECIDER', 'vlm').strip().lower()
+D1_MODEL_DIR = _get_env_path('MINUS_D1_MODEL_DIR', '/home/radxa/d1_models/d1-ads-384')
+D1_INPUT_SIZE = int(os.environ.get('MINUS_D1_INPUT_SIZE', '384'))
 # PaddleOCR det/rec RKNN models. They ship in the repository
 # (models/paddleocr/, see its README) so a fresh clone needs no download;
 # the legacy rknn-llm demo path is only used when the repo copy is absent.

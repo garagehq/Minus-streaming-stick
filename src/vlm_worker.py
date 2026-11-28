@@ -37,13 +37,18 @@ def _vlm_worker_main(request_queue, response_queue, ready_event, shutdown_event)
     try:
         load_start = time.time()
 
-        # Import VLM manager
-        sys.path.insert(0, '/home/radxa/Minus/src')
-        from vlm import VLMManager
+        # Import the decision engine: the Axera VLM, or d1-omni on the RK3588 NPU
+        # (MINUS_DECIDER=d1). Both expose load_model / detect_ad / query_image / release.
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from config import DECIDER
+        if DECIDER == 'd1':
+            from d1_decider import D1Manager as Engine
+        else:
+            from vlm import VLMManager as Engine
 
         # Load model
-        logger.info("[VLMWorker] Loading model...")
-        vlm = VLMManager()
+        logger.info(f"[VLMWorker] Loading model (decider={DECIDER})...")
+        vlm = Engine()
         if not vlm.load_model():
             logger.error("[VLMWorker] Failed to load model")
             return
@@ -174,6 +179,16 @@ class VLMProcess:
     # NPU is reaped 3s sooner than the old 5.0.
     SOFT_TIMEOUT = 1.5   # Return "timeout" after this, but don't kill
     HARD_TIMEOUT = 2.0   # Only kill if inference takes longer than this
+    # d1-omni (MINUS_DECIDER=d1) on the RK3588 NPU takes ~0.55 s per call at
+    # 256x256 and ~1.5 s at 384x384 (vision + one decision graph, measured on
+    # minus with OCR and ASR busy on the other NPU cores), so the same 2x
+    # headroom over the slowest path means 3 s / 4 s.
+    try:
+        from config import DECIDER as _DECIDER
+    except Exception:
+        _DECIDER = 'vlm'
+    if _DECIDER == 'd1':
+        SOFT_TIMEOUT, HARD_TIMEOUT = 3.0, 4.0
     RESTART_THRESHOLD = 3  # Restart after this many consecutive soft timeouts
 
     # Latency-based auto-recovery (defense-in-depth). With LFM2.5-VL's
@@ -184,6 +199,8 @@ class VLMProcess:
     # false-restart risk.
     LATENCY_WINDOW = 10          # Rolling sample size for trend detection
     LATENCY_P95_TRIGGER = 2.0    # P95 latency (s) that triggers auto-recovery
+    if _DECIDER == 'd1':
+        LATENCY_P95_TRIGGER = 3.0    # d1 at 384x384 runs ~1.5 s per call (2x headroom)
     RECOVERY_COOLDOWN = 60.0     # Min seconds between auto-recoveries
     DEEP_RESTART_BACKOFF = 8.0   # Longer NPU-release delay when simple restart didn't help
 
