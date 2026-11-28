@@ -216,7 +216,7 @@ Run OCR on current frame (without saving screenshot).
 
 ### POST /api/vlm/test
 
-Run VLM on current frame (without saving screenshot).
+Run d1 on current frame (without saving screenshot).
 
 **Response:**
 ```json
@@ -385,7 +385,7 @@ curl -X POST http://minus.local/api/contribute/enable -H 'Content-Type: applicat
 ## Updates
 
 ### GET /api/updates
-Cached status of the Minus code, ustreamer and the VLM model, plus the progress
+Cached status of the Minus code, ustreamer and the d1 model, plus the progress
 of a running or the last update. A stale result (older than 1 h) refreshes in
 the background (`checking: true`).
 
@@ -397,7 +397,7 @@ the background (`checking: true`).
                "up_to_date": false, "updatable": true, "reason": null},
               {"name": "ustreamer", "kind": "git", "mode": "source", "upstream": "origin/master", "behind": 0,
                "up_to_date": true, "updatable": false},
-              {"name": "VLM model", "kind": "model", "model": "minus-v0.2", "installed": "minus-v0.2",
+              {"name": "d1 model", "kind": "model", "model": "d1-ads-320", "installed": "d1-ads-320",
                "changed_files": [], "download_bytes": 0, "up_to_date": true, "updatable": false}]},
  "checking": false,
  "run": {"state": "done", "steps": [{"t": 1760700100.0, "msg": "Update complete ..."}]}}
@@ -414,7 +414,7 @@ Re-check now (git fetch, GitHub latest release, model files on Hugging Face).
 
 ### POST /api/updates/apply
 Run `tools/minus_update.py` detached (systemd-run): update ustreamer (build),
-Minus (fast-forward / newer release tag), the VLM model, restart, wait for the
+Minus (fast-forward / newer release tag), the d1 model, restart, wait for the
 web UI; roll everything back if it doesn't come up. Poll `GET /api/updates`
 (`run.state`: `starting` → `running` → `done` | `rolled_back` | `failed`). 400
 if the last check found nothing updatable.

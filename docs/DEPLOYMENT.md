@@ -7,8 +7,7 @@ This guide covers deploying Minus as a systemd service on Radxa/RK3588 hardware.
 ## Prerequisites
 
 ### Hardware
-- Radxa ROCK 5B+ or ROCK 5B (RK3588 SoC with the 4K@60 HDMI receiver), 8 GB RAM recommended, 4 GB minimum
-- Radxa AICore AX-M1 (Axera AX8850) in an M.2 M-key slot, for the VLM
+- Radxa ROCK 5B+ or ROCK 5B (RK3588 SoC with the 4K@60 HDMI receiver), 8 GB RAM minimum (d1's weights live in host RAM)
 - Heatsink and fan, plus a 30 W USB-C PD supply
 - Source device on the HDMI **input** (appears as `/dev/video0`), TV on the HDMI **output**
 
@@ -19,7 +18,7 @@ Full bill of materials with part links and sizing notes: [HARDWARE.md](HARDWARE.
 - Python 3.11+
 - GStreamer 1.0 with Rockchip plugins (`gstreamer1.0-rockchip1`)
 - ustreamer with MPP support (garagehq fork)
-- `rknpu2-rk3588` + `rknnlite` for OCR, `axclhost` + `axengine` for the VLM (see steps 5 and 6)
+- `rknpu2-rk3588` + `rknnlite` for OCR, ASR and d1 (all three on the RK3588 NPU; see steps 5 and 6)
 
 ---
 
@@ -38,7 +37,7 @@ cd Minus && sudo ./install.sh        # MINUS_START=1 to start the service at the
 
 It enables the IR/status-LED overlays, installs the apt and pinned pip
 packages (`requirements.txt`), builds ustreamer (garagehq fork, `master`, with
-RGA), downloads the vision model and SenseVoice, adds `fsck.repair=yes` and the
+RGA), downloads the d1 model and SenseVoice, adds `fsck.repair=yes` and the
 Minus boot screen (Plymouth, initramfs rebuilt), an auto-logged-in shell on
 tty2, never sleeps, turns the desktop off, installs the service and caps the
 journal. Options are listed at the top of the script (`MINUS_SILENT_BOOT=1`,
@@ -128,44 +127,28 @@ curl -s -X POST http://localhost/api/ocr/test | python3 -m json.tool
 See `models/paddleocr/README.md` for what each file does, checksums, and how to
 re-convert them.
 
-### 6. Install the VLM (Optional)
+### 6. Install d1 (Optional)
 
-For ad detection using minus-v0.2 (a fine-tuned LFM2.5-VL-450M) on the Axera
-AX-M1. Minus runs without it, in OCR-only mode, but detection quality drops
-substantially.
+d1 (`d1-ads-320`, Liquid's d1-omni-600M fine-tuned for Minus) is the decision model: it says
+whether a frame is an ad and, for autonomous mode, what state the screen is in. It runs on the
+RK3588's NPU core 2 through `rknnlite`, the same runtime as OCR; there is nothing else to
+install. Minus runs without it, in OCR-only mode, but detection quality drops substantially.
+
+d1 is three RKNN graphs (~2.7 GB). It is not on Hugging Face yet, so copy them onto the box:
 
 ```bash
-# Install the AXCL host driver (M5Stack APT repository), then the Python binding
-dpkg -l | grep axclhost                     # expect 3.6.6 or newer
-pip3 install --break-system-packages axengine
+mkdir -p /home/radxa/d1_models/d1-ads-320
+# from the machine that has them (the training box keeps them in d1-ads/onnx/ft320/):
+scp vision_fp16.rknn decide_ad_fp16.rknn decide_screen_fp16.rknn \
+    radxa@<box>:/home/radxa/d1_models/d1-ads-320/
 
-# Confirm the card is present and healthy
-lspci | grep -i axera                       # expect 1f4b:0650
-axcl-smi info
-
-# Download the model (~740 MB). install.sh already does this step.
+# verify against the checksums in models/d1_model.json (prints "already installed" when they match)
 sudo python3 tools/minus_update.py --install-model
-ls /home/radxa/axera_models/minus-v0.2/
-# expect: vision_encoder_512.axmodel  fused_models/ (16 files)  decode_models/post_d.axmodel  embed.npy  tokenizer.json
 ```
 
-The compiled NPU model is the [`axera/`](https://huggingface.co/TheGarageDev/Minus-v0.2/tree/main/axera)
-folder of [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2); the files at the
-repo root are the full-precision transformers weights, for servers, and are not needed on the box.
-`minus_update.py` downloads only `axera/`, checks every file against Hugging Face's checksums and
-puts its contents directly in the directory above (which repo, folder and directory: [`models/vlm_model.json`](../models/vlm_model.json)).
-To fetch it by hand instead:
-
-```bash
-hf download TheGarageDev/Minus-v0.2 --include "axera/*" --local-dir /tmp/minus-v0.2
-mkdir -p /home/radxa/axera_models/minus-v0.2
-cp -r /tmp/minus-v0.2/axera/. /home/radxa/axera_models/minus-v0.2/
-```
-
-Minus-v0.1 has the same `axera/` folder, if you ever need the previous model.
-
-If the VLM fails to load with an error about `libaxcl_*.so`, see the broken
-symlink entry in [CLAUDE.md](../CLAUDE.md) for the one-line fix.
+Which files, where, and their sha256: [`models/d1_model.json`](../models/d1_model.json). When the
+manifest names a Hugging Face repo, `install.sh` and Settings → Minus Updates download it instead.
+d1 maps its weights into host RAM for the NPU, so the d1 worker holds ~2.9 GB.
 
 ---
 
@@ -178,14 +161,16 @@ All configuration can be done via environment variables:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MINUS_USTREAMER_PATH` | `/home/radxa/ustreamer-patched` | Path to ustreamer binary |
-| `MINUS_VLM_MODEL_DIR` | `/home/radxa/axera_models/minus-v0.2` | VLM model directory |
+| `MINUS_D1_MODEL_DIR` | `/home/radxa/d1_models/d1-ads-320` (from `models/d1_model.json`) | d1 model directory |
+| `MINUS_D1_INPUT_SIZE` | `320` (from `models/d1_model.json`) | d1 input size; must match the graphs |
+| `MINUS_D1_AD_THRESHOLD` | `0.5` | P(ad) above which d1 says ad |
 | `MINUS_OCR_MODEL_DIR` | `models/paddleocr` in the repo | OCR model directory |
 | `MINUS_ANIMATION_START` | `0.3` | Blocking animation duration (seconds) |
 | `MINUS_ANIMATION_END` | `0.25` | Unblocking animation duration (seconds) |
 | `MINUS_FRAME_STALE_THRESHOLD` | `5.0` | Frame freshness threshold for health checks |
 | `MINUS_DYNAMIC_COOLDOWN` | `0.5` | Cooldown after screen becomes dynamic |
 | `MINUS_SCENE_CHANGE_THRESHOLD` | `0.01` | Scene change detection threshold |
-| `MINUS_VLM_ALONE_THRESHOLD` | `5` | Consecutive VLM detections to trigger alone |
+| `MINUS_VLM_ALONE_THRESHOLD` | `5` | Consecutive d1 detections to trigger alone |
 
 ### Command Line Options
 
@@ -329,11 +314,12 @@ fuser -k /dev/video0
 sudo systemctl restart minus
 ```
 
-### VLM Not Working
+### d1 Not Working
 
-1. Check Axera card: `axcl_smi`
-2. Check model files: `ls /home/radxa/axera_models/minus-v0.2/`
-3. Check dependencies: `pip3 show axengine`
+1. Check model files: `ls -l /home/radxa/d1_models/d1-ads-320/` (three `.rknn` files)
+2. Verify them: `sudo python3 tools/minus_update.py --install-model`
+3. Check the load log: `grep -E "\[d1\]|Decider" /tmp/minus.log`
+4. Check free RAM: d1 needs ~3 GB
 
 ### Audio Issues
 

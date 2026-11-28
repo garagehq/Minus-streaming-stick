@@ -15,11 +15,11 @@
               ┌───────────────┴───────────────┐
               │                               │
      ┌────────┴────────┐           ┌──────────┴──────────┐
-     │   OCR Worker    │           │    VLM Worker       │
+     │   OCR Worker    │           │    d1 Worker        │
      │  ┌───────────┐  │           │  ┌───────────────┐  │
-     │  │ PaddleOCR │  │           │  │  LFM2.5-VL    │  │
-     │  │ RK3588 NPU│  │           │  │ Axera LLM 8850│  │
-     │  │ ~200ms    │  │           │  │ ~0.37s        │  │
+     │  │ PaddleOCR │  │           │  │ d1-omni-600M  │  │
+     │  │ NPU core 0│  │           │  │ NPU core 2    │  │
+     │  │ ~200ms    │  │           │  │ ~0.8s         │  │
      │  └───────────┘  │           │  └───────────────┘  │
      └────────┬────────┘           └──────────┬──────────┘
               │                               │
@@ -33,18 +33,15 @@
 
 ## Hardware Requirements
 
-### Primary Board: RK3588
+### Board: RK3588 (everything runs on it)
 - **SoC**: Rockchip RK3588
-- **NPU**: 6 TOPS for PaddleOCR inference
+- **NPU**: 3 cores, 6 TOPS: PaddleOCR on core 0, SenseVoice ASR on core 1, d1 on core 2
 - **HDMI-RX**: 4K@30fps video capture
 - **HDMI-TX**: 4K@60fps video output
-- **Memory**: 8GB+ recommended
+- **Memory**: 8GB minimum (d1's weights, 2.7 GB, live in host RAM; Minus uses ~4.6 GB in all)
 
-### Secondary NPU: Axera LLM 8850
-- **Purpose**: minus-v0.2 (fine-tuned LFM2.5-VL-450M) inference — prefill-only, no decode
-- **Connection**: USB/PCIe to RK3588
-- **Memory**: Dedicated NPU memory
-- **Performance**: ~0.37s per inference (deterministic)
+No add-on accelerator: the decision model (d1-omni-600M, fine-tuned, 320×320 fp16 RKNN)
+replaced the Axera AX-M1 card's LFM2.5-VL model on 2026-11-28.
 
 ## Software Components
 
@@ -57,8 +54,8 @@
 | Audio | `src/audio.py` | Audio passthrough, mute control |
 | OCR Client | `src/ocr.py` | PaddleOCR model + `AD_EXCLUSIONS`, keyword scan |
 | OCR Worker | `src/ocr_worker.py` | Process-based OCR with hard 1.0s timeout, warmup, keepalive |
-| VLM Client | `src/vlm.py` | LFM2.5-VL inference wrapper — argmax logit thresholding for `detect_ad`, first-token logit lookup for `query_image`; both prefill-only on 16 fused decoder layers |
-| VLM Worker | `src/vlm_worker.py` | Process-based VLM with soft (1.5s) / hard (2.0s) timeout, P95 latency auto-recovery, `_call_lock` serializing detect_ad and query_image |
+| d1 Client | `src/d1_decider.py` | d1 on RKNN NPU core 2 — `detect_ad` (P(yes) from the ad graph), `query_image` (top class from the screen graph); one vision pass per call |
+| d1 Worker | `src/decider_worker.py` | Process-based d1 (`DeciderProcess`) with soft (3.0s) / hard (4.0s) timeout, P95 latency auto-recovery, `_call_lock` serializing detect_ad and query_image |
 | Health | `src/health.py` | Health monitoring, recovery, ALSA zombie detection, HDMI DPMS reinit |
 | Web UI | `src/webui.py` | Flask web interface |
 
@@ -74,7 +71,7 @@
 | Overlay | `src/overlay.py` | Notification overlays |
 | Vocabulary | `src/vocabulary.py` | Spanish vocabulary list |
 | Screenshots | `src/screenshots.py` | Training data with dHash dedup |
-| Autonomous Mode | `src/autonomous_mode.py` | Device-agnostic VLM-guided playback |
+| Autonomous Mode | `src/autonomous_mode.py` | Device-agnostic d1-guided playback |
 | Skip Detection | `src/skip_detection.py` | Skip button detection |
 | Config | `src/config.py` | Configuration dataclass |
 | Capture | `src/capture.py` | Snapshot capture |
@@ -84,26 +81,24 @@
 
 ### Detection Loop Execution Model
 
-OCR and VLM do *not* run on pooled threads inside the main loop. Each is
+OCR and d1 do *not* run on pooled threads inside the main loop. Each is
 a long-lived child process:
 
 - `OCRProcess` (`src/ocr_worker.py`) loads the RKNN model once, processes
   requests via a `multiprocessing.Queue`, and has a **hard 1.0s timeout**
   backed by worker-process kill-and-restart with exponential backoff.
-- `VLMProcess` (`src/vlm_worker.py`) loads minus-v0.2 once (17
-  axengine sessions: 1 vision + 16 fused decoder layers + 1 post, plus
-  a 256MB mmap of the embedding table), and uses a **soft/hard timeout**
-  split: soft (1.5s) returns `"TIMEOUT"` to the caller while letting the
-  worker keep finishing; hard (2.0s) kills the worker. In parallel, a
-  rolling 10-sample P95 latency check triggers an auto-recovery restart
-  when variance creeps above 2.0s. If a recent restart did not clear the
+- `DeciderProcess` (`src/decider_worker.py`) loads d1 once (three RKNN
+  graphs on NPU core 2: vision, ad decision, screen decision) and uses a
+  **soft/hard timeout** split: soft (3.0s) returns `"TIMEOUT"` to the
+  caller while letting the worker keep finishing; hard (4.0s) kills the
+  worker. In parallel, a rolling 10-sample P95 latency check triggers an
+  auto-recovery restart above 3.0s. If a recent restart did not clear the
   state, the next trigger escalates to a *deep* restart with a longer
-  NPU-release backoff. Inference is prefill-only (~0.37s deterministic);
-  the runaway-decode pathology that drove FastVLM's auto-recovery
-  thresholds is structurally impossible here.
+  NPU-release backoff. d1 generates no tokens, so latency is near-constant
+  (~0.8s at 320×320).
 - Both processes run warmup inferences at start and a periodic keepalive
   to avoid NPU cold-start penalties on the first real frame.
-- `VLMProcess._call_lock` serializes `detect_ad` and `query_image` so the
+- `DeciderProcess._call_lock` serializes `detect_ad` and `query_image` so the
   autonomous-mode thread and the main detection-loop thread cannot race
   on the shared request/response queue.
 
@@ -122,7 +117,7 @@ a long-lived child process:
 1. **Snapshot**: HTTP GET to :9090/snapshot (~150ms)
 2. **Parallel Processing**:
    - OCR: Downscale to 960x540, run PaddleOCR
-   - VLM: Send to Axera NPU for scene analysis
+   - d1: Squash to 320x320, run on NPU core 2 (is it an ad? / screen state)
 3. **Voting**: Combine results with weighted logic
 4. **Action**: Trigger/release blocking based on consensus
 
@@ -146,14 +141,14 @@ audiotestsrc ───────┘
 | Thread | Purpose | Interval |
 |--------|---------|----------|
 | OCR Dispatcher | Send snapshots to `OCRProcess` and collect results | ~500ms |
-| VLM Dispatcher | Send snapshots to `VLMProcess` and collect results | ~1s |
+| d1 Dispatcher | Send snapshots to `DeciderProcess` and collect results | ~1s |
 | Health Monitor | Check subsystem health | 5s |
 | Vocabulary Rotation | Rotate displayed word | 11-15s |
 | Debug Update | Update debug overlay | 2s |
 | Video Watchdog | Detect pipeline stalls | 3s |
 | Audio Watchdog | Detect audio stalls | 3s |
 | Fire TV Keepalive | Maintain ADB connection | 5min |
-| Autonomous Mode | VLM screen check + keepalive | 60s check, 2min VLM |
+| Autonomous Mode | d1 screen check + keepalive | 60s check, 2min d1 |
 
 ### Thread Safety
 
@@ -287,10 +282,10 @@ At startup, Minus auto-detects:
 4. Create new pipeline
 5. Reset backoff after 10s of stable flow
 
-### VLM Failures
+### d1 Failures
 1. Track consecutive timeouts
 2. After 5 failures: degrade to OCR-only mode
-3. Attempt VLM restart after 30s background
+3. Attempt d1 restart after 30s background
 4. OCR continues independently
 
 ## Build & Deployment
@@ -304,7 +299,7 @@ sudo apt install -y gstreamer1.0-tools gstreamer1.0-plugins-* \
 
 # Python packages
 pip3 install pyclipper shapely numpy opencv-python flask requests \
-  androidtv rknnlite axengine transformers
+  androidtv rknnlite
 ```
 
 ### ustreamer Build
@@ -335,7 +330,7 @@ sudo ./uninstall.sh # Remove service
 | Video FPS | 60fps | ~50-60fps (30fps capped in thermal-degraded mode) |
 | Blocking FPS | 60fps | 60fps |
 | OCR latency | <500ms | ~180ms p50, ~275ms p90 (PP-OCRv6) |
-| VLM latency | <1.5s | ~0.37s |
+| d1 latency | <1.5s | ~0.8s |
 | Blocking start | <500ms | ~300ms |
 | Blocking end | <300ms | ~250ms |
 | Memory usage | <2GB | ~1.5GB |

@@ -14,24 +14,24 @@ From the `asr-first` experiments (the name-muter branch; its
   `MINUS_ASR_ENGINE=sensevoice` is the default and falls back to moonshine
   when the model or `kaldi_native_fbank`/`sentencepiece`/`soundfile` is
   missing; `MINUS_ASR_NPU_CORE` picks the core.
-- **The start veto counts again, but only against an unsure VLM.** A
-  VLM-alone block doesn't start when ASR hears show dialog with no ad
-  language and VLM agreement is below `ASR_VETO_MAX_VLM_RATIO` (0.95,
+- **The start veto counts again, but only against an unsure d1.** A
+  d1-alone block doesn't start when ASR hears show dialog with no ad
+  language and d1 agreement is below `ASR_VETO_MAX_VLM_RATIO` (0.95,
   `MINUS_ASR_VETO_MAX_VLM`). The cases that got the old veto removed (below)
   were at 80% and 100%: the 100% one still blocks. OCR blocks never consult
   ASR.
-- **Audio as an input, for VLM-alone detections** (setting
+- **Audio as an input, for d1-alone detections** (setting
   `block_requires_audio`, default on; Settings → "Only Block When There's
   Sound"): menus, home-screen banners and paused screens are silent and fool
-  the VLM. A VLM-alone block doesn't start after 3 s of input below -55 dBFS
+  d1. a d1-alone block doesn't start after 3 s of input below -55 dBFS
   (`MINUS_AUDIO_GATE_START_S`, `MINUS_AUDIBLE_DBFS`) and ends after 10 s of
   it (`MINUS_AUDIO_GATE_STOP_S`) unless the ad's own countdown says it's
   running. OCR-detected ads block regardless of sound: gating them too left
   silent ad cards (frozen end cards, stalled ads, static image ads) visible,
   32% of all ad frames in a day's test (2026-10-19).
-- **Other false-positive guards (2026-10-19):** a VLM-alone start needs VLM's
+- **Other false-positive guards (2026-10-19):** a d1-alone start needs d1's
   agreement to still be >= 60% when it starts (the detection flag is sticky
-  while other gates hold it back); and overruling an ASR veto needs VLM to be
+  while other gates hold it back); and overruling an ASR veto needs d1 to be
   unanimous (>= 95%) AND confident (mean AD confidence >= 0.85). Measured before the mute, so a
   block doesn't read as silence. Unknown audio (no pipeline, no samples)
   never holds a block back.
@@ -52,7 +52,7 @@ cores in a dedicated multiprocessing worker subprocess
 (`src/asr_worker.py`). Fed from a parallel `tee` branch of the existing
 GStreamer audio pipeline, used as a **CONFIRM-ONLY** signal that
 decorates the block label and gates nothing at start. Does not trigger
-blocking alone; does not suppress OCR/VLM blocking.
+blocking alone; does not suppress OCR/d1 blocking.
 
 **Engine: Moonshine (default), faster-whisper (fallback).** Selectable via
 `MINUS_ASR_ENGINE=moonshine|faster-whisper`. On the target hardware
@@ -85,21 +85,21 @@ see *Moonshine migration + decision-engine retune* below). The keyword
 module (`src/asr_keywords.py`) is engine-agnostic.
 
 > **2026-05 decision-engine change — the ASR VETO was REMOVED.** ASR used
-> to *suppress* a VLM-alone block when it heard speech with no marketing
+> to *suppress* a d1-alone block when it heard speech with no marketing
 > markers ("product placement" veto). In practice it suppressed REAL ads
-> VLM was 100% sure about (a Hotels.com ad at 80%, an insurance ad at
+> d1 was 100% sure about (a Hotels.com ad at 80%, an insurance ad at
 > 100% — the spoken copy just lacked explicit markers). ASR now NEVER
 > suppresses at start; it only (a) decorates the label (`+asr`) when it
 > confirms, and (b) does a GATED mid-block rescue that force-stops a
-> VLM-only block only once **VLM itself has weakened** (`ad_ratio < 0.5`),
+> d1-only block only once **d1 itself has weakened** (`ad_ratio < 0.5`),
 > so a confident visual detection is always trusted. See the table below.
 
 ## Why it exists
 
-VLM sometimes calls a frame an ad when the visual is ambiguous — a
+d1 sometimes calls a frame an ad when the visual is ambiguous — a
 character holding a Coke can during a Netflix show, a brand storefront
 in the background, a product placement scene. OCR sees nothing (no
-"Sponsored" / "Skip" text on screen) and VLM-alone fires the block on
+"Sponsored" / "Skip" text on screen) and d1-alone fires the block on
 genuine show content.
 
 ASR provides a **second opinion on the audio channel**. Real ads have a
@@ -107,7 +107,7 @@ marketing-language acoustic signature (announcer voice, CTAs like
 "available now / call 1-800 / save 50%", price strings with cents,
 URLs spoken as "dot com"). Product placements in shows have *actor
 dialogue*, no marketing copy. Whisper transcribes the audio, the
-keyword module counts marketing markers, the verdict gates VLM-alone.
+keyword module counts marketing markers, the verdict gates d1-alone.
 
 ## Architecture
 
@@ -155,7 +155,7 @@ alsasink (hw:0,0 → HDMI-TX)                                       AudioASRTap 
                                                                              │
                                                                              ▼
                                                                   Minus._update_blocking_state()
-                                                                  gates VLM-alone block start
+                                                                  gates d1-alone block start
                                                                   + force-stops mid-block on veto
 ```
 
@@ -171,16 +171,16 @@ rather than backpressuring the playback side. Asserted by
 ## Decision-engine integration (2026-05 — veto removed)
 
 ASR never suppresses a block at start. It decorates the label when it
-confirms, and rescues mid-block ONLY when VLM itself weakens.
+confirms, and rescues mid-block ONLY when d1 itself weakens.
 
-| OCR | VLM | ASR verdict | Action / `blocking_source` |
+| OCR | d1 | ASR verdict | Action / `blocking_source` |
 |---|---|---|---|
-| ad | * | confirm | **block** `ocr+asr` (or `ocr+vlm+asr` if VLM too) — OCR authoritative; ASR decorates label |
+| ad | * | confirm | **block** `ocr+asr` (or `ocr+vlm+asr` if d1 too) — OCR authoritative; ASR decorates label |
 | ad | * | veto/unknown | **block** `ocr` (or `both`) — OCR authoritative; ASR ignored |
 | no | ad (3+, 80%+) | confirm | **block** `vlm+asr` |
-| no | ad (3+, 80%+) | veto/unknown | **block** `vlm` — VLM trusted; **veto IGNORED at start** |
-| (mid-block) | source=`vlm`, **ad_ratio <0.5** | veto ≥4s | **force-stop** — VLM has weakened AND ASR hears show audio |
-| (mid-block) | source=`vlm`, ad_ratio ≥0.5 | veto | **keep blocking** — VLM still confident, ASR cannot override |
+| no | ad (3+, 80%+) | veto/unknown | **block** `vlm` — d1 trusted; **veto IGNORED at start** |
+| (mid-block) | source=`vlm`, **ad_ratio <0.5** | veto ≥4s | **force-stop** — d1 has weakened AND ASR hears show audio |
+| (mid-block) | source=`vlm`, ad_ratio ≥0.5 | veto | **keep blocking** — d1 still confident, ASR cannot override |
 
 Notes:
 
@@ -188,19 +188,19 @@ Notes:
   stays the base `ocr`/`vlm`/`both` for all stop-logic. Set at start from
   the ASR verdict and **upgraded mid-block** when ASR later confirms
   (the common path — OCR blocks instantly, ASR confirms a few seconds in).
-  Overlay headers: `OCR+ASR`, `VLM+ASR`, `OCR+VLM+ASR`. The per-frame log tag
-  (`OCR #N: ... [BLOCKING OCR+VLM+ASR]`) names ASR the same way once it has
+  Overlay headers: `OCR+ASR`, `d1+ASR`, `OCR+d1+ASR`. The per-frame log tag
+  (`OCR #N: ... [BLOCKING OCR+d1+ASR]`) names ASR the same way once it has
   confirmed the block (`Minus._ocr_log_blocking_tag`; before Oct 2026 it only
-  ever said OCR / VLM / OCR+VLM). A mid-block upgrade only applies to an active
-  block, so it is logged as `ASR confirmed active block → OCR+VLM+ASR`.
+  ever said OCR / d1 / OCR+d1). A mid-block upgrade only applies to an active
+  block, so it is logged as `ASR confirmed active block → OCR+d1+ASR`.
 - `verdict='confirm'`: ≥1 marker hit in the rolling 8-second window.
 - `verdict='veto'`: 0 marker hits AND ≥10 alpha-words. NO LONGER suppresses
   at start; only feeds the gated mid-block rescue.
 - `verdict='unknown'`: cold start, music/silence, ASR disabled, or worker
-  hung. Always degrades to plain VLM/OCR behaviour.
+  hung. Always degrades to plain d1/OCR behaviour.
 - The mid-block rescue is gated on `ad_ratio < 0.5` precisely so it can't
   kill a real ad whose spoken copy lacks markers (a Hotels.com / insurance
-  ad VLM is sure about). A genuine brand-in-a-show FP shows VLM drifting to
+  ad d1 is sure about). A genuine brand-in-a-show FP shows d1 drifting to
   no-ad as the scene continues, so its ad_ratio drops and the rescue fires.
 
 ## Install
@@ -244,7 +244,7 @@ loaded at runtime.
 
 Bench: `tests/asr_corpus/bench.py` against 10-sample synthesized corpus.
 **Measured on RK3588 with `minus` service stopped** so each engine got
-all 8 cores to itself (no contention with OCR/VLM workers). 3 threads
+all 8 cores to itself (no contention with OCR/d1 workers). 3 threads
 each for direct comparison. Re-run from the repo root:
 
 ```
@@ -292,7 +292,7 @@ optimized C++/ONNX runtime. The numbers above are from `moonshine-voice
 - faster-whisper runs in-process. Hard timeout requires either
   threading (with kill via `_thread.interrupt_main()` — messy) or
   subprocess-wrapping the Python invocation. We'd need to match the
-  OCR/VLM worker pattern (multiprocessing.Process + Queue) for
+  OCR/d1 worker pattern (multiprocessing.Process + Queue) for
   parity with the existing safety story.
 - Moonshine `Transcriber` is a Python-wrapped C++ library; in-process
   with native code under the hood. Same Python-side timeout issue as
@@ -382,8 +382,8 @@ python3 tests/asr_corpus/bench.py
   pipeline restart (HDMI-RX sleep/wake survives); watchdog still finds
   `audioqueue`; mute element `vol` still present; ALSA zombie detection
   intact.
-- **Decision-engine integration**: ASR veto suppresses VLM-alone start;
-  ASR unknown lets VLM fire alone; ASR confirm upgrades source label to
+- **Decision-engine integration**: ASR veto suppresses d1-alone start;
+  ASR unknown lets d1 fire alone; ASR confirm upgrades source label to
   `vlm+asr`; OCR-driven blocks unaffected.
 
 End-to-end live test runs as part of `tests/asr_corpus/bench.py` which
@@ -392,7 +392,7 @@ invokes the real whisper.cpp binary on synthesized audio.
 ## Known limitations
 
 - **Music-heavy ads** with no spoken copy (pure jingle): no transcript
-  markers → ASR returns `unknown`, VLM fires alone (current behaviour
+  markers → ASR returns `unknown`, d1 fires alone (current behaviour
   preserved).
 - **Foreign-language content**: tiny.en is English-only. Spanish ads
   produce 0-marker transcripts → ASR `unknown` or `veto` (false veto).

@@ -2597,7 +2597,7 @@ class WebUI:
         def api_vlm_enable():
             """Enable d1 and load the model onto the NPU.
 
-            This loads the d1 model (models/d1_model.json), which takes ~10 seconds.
+            This loads the d1 model (models/d1_model.json), which takes ~20 seconds.
             An overlay notification will show loading progress.
             """
             try:

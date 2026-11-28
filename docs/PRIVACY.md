@@ -1,7 +1,7 @@
 # Privacy
 
-Minus runs every model **on the device**: OCR on the RK3588 NPU, the vision
-model on the Axera NPU, speech recognition on the CPU. By default nothing you
+Minus runs every model **on the device**: OCR, speech recognition and the d1
+decision model all on the RK3588's NPU. By default nothing you
 watch ever leaves your living room: no frames, no audio, no viewing history,
 no telemetry, no account.
 
@@ -16,7 +16,7 @@ then:
 - When Minus **blocks an ad**, up to **3 frames from that ad** (at least 8 s
   apart, near-duplicates skipped) are queued on the box, downscaled so the
   longest side is 960 px.
-- Each frame carries only: the vision model's ad probability (empty when only
+- Each frame carries only: the d1 model's ad probability (empty when only
   OCR fired), which detector fired (`minus-tv/vlm` or `minus-tv/ocr`), the
   image size, `host: "tv"`, `verdict: "ad"`, and a fresh random id. The id
   is new for every frame, so frames can't be linked to each other or to you.

@@ -7,7 +7,7 @@
 
 Minus is an open-source HDMI box that sits between your streaming device and your TV. It watches the video feed, detects ads with ML models running locally on its own NPUs, then mutes and covers them until your show comes back. Instead of the ad you get something useful, like a Spanish vocabulary card.
 
-Nothing leaves your living room. There is no cloud service, no subscription, and no account. The OCR, the vision model, and the speech recognition all run on the device. The one exception is something you have to switch on yourself: you can choose to share anonymous snapshots of blocked ads to help train the next model. It's off by default; see [docs/PRIVACY.md](docs/PRIVACY.md).
+Nothing leaves your living room. There is no cloud service, no subscription, and no account. The OCR, the d1 decision model, and the speech recognition all run on the device. The one exception is something you have to switch on yourself: you can choose to share anonymous snapshots of blocked ads to help train the next model. It's off by default; see [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ![Minus blocking an ad and showing a Spanish vocabulary card instead](docs/images/blocking-overlay.jpg)
 
@@ -117,7 +117,7 @@ Roughly **$350-$450** in parts. Full bill of materials, part links, and sizing n
 git clone https://github.com/garagehq/Minus-streaming-stick.git /home/radxa/Minus
 cd /home/radxa/Minus
 
-# Install system + Python dependencies (GStreamer, fonts, rknnlite, axengine, ...)
+# Install system + Python dependencies (GStreamer, fonts, rknnlite, ...)
 # then build the patched ustreamer:
 git clone https://github.com/garagehq/ustreamer.git /home/radxa/ustreamer-garagehq
 cd /home/radxa/ustreamer-garagehq && make WITH_MPP=1
@@ -137,7 +137,7 @@ sudo python3 minus.py
 Settings → **Minus Updates** in the web UI shows whether this box is current and
 updates it with one button:
 
-![Settings → Minus Updates on a box: Minus, ustreamer and the vision model, all up to date after an update](docs/images/settings-updates-done.png)
+![Settings → Minus Updates on a box: Minus, ustreamer and the model, all up to date after an update](docs/images/settings-updates-done.png)
 
 - **Minus** — on a published release, compared with the latest
   [GitHub release](https://github.com/garagehq/Minus-streaming-stick/releases);
@@ -145,17 +145,18 @@ updates it with one button:
   `main`).
 - **ustreamer** — the `/home/radxa/ustreamer-garagehq` checkout against its
   branch; rebuilt when it changes.
-- **Vision model** — the files in `/home/radxa/axera_models/` against the model
-  the code asks for on Hugging Face ([`models/vlm_model.json`](models/vlm_model.json)).
-  A new model (for example Minus v0.2) arrives the same way: after the code
-  update, the new model is downloaded, checked and swapped in.
+- **d1 model** — the files in `/home/radxa/d1_models/d1-ads-320/` against the
+  checksums the code pins in [`models/d1_model.json`](models/d1_model.json). d1 is
+  not published for download yet, so this only verifies the installed copy; once
+  the manifest names a Hugging Face repo, a new model arrives the same way as
+  code: after the code update it is downloaded, checked and swapped in.
 
 **Update now** pulls what's new (fast-forward only — it never overwrites local
 changes; a branch with local commits or no upstream is reported but left alone),
 rebuilds ustreamer if needed, downloads the model if needed, and restarts Minus,
 about a minute without picture. Minus has to come back up within four minutes
 and *stay* up (30 seconds on the same process, so a crash loop doesn't pass), and
-if the vision model was loaded before the update it has to load again; otherwise
+if d1 was loaded before the update it has to load again; otherwise
 the code, ustreamer and model are all rolled back and it restarts on the previous
 version. Only one update can run at a time, and an update that was cut off (power
 cut) shows as *interrupted* instead of blocking the button. The previous model is kept next to the new one as
@@ -181,7 +182,7 @@ a driver the pipeline was validated against — update those deliberately with
 history is in `/var/log/unattended-upgrades/`. If the web UI says the
 package is missing: `sudo apt-get install unattended-upgrades`.
 
-The full dependency list and deployment walkthrough are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Model paths, the OCR generation and detection thresholds are set with environment variables (`MINUS_VLM_MODEL_DIR`, `MINUS_OCR_MODEL_DIR`, `MINUS_OCR_MODEL_VERSION`, etc.); [CLAUDE.md](CLAUDE.md) documents all of them.
+The full dependency list and deployment walkthrough are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Model paths, the OCR generation and detection thresholds are set with environment variables (`MINUS_D1_MODEL_DIR`, `MINUS_OCR_MODEL_DIR`, `MINUS_OCR_MODEL_VERSION`, etc.); [CLAUDE.md](CLAUDE.md) documents all of them.
 
 Minus auto-detects the connected HDMI output, resolution, DRM plane, and audio device at startup, and works with both 4K and 1080p displays.
 
@@ -195,7 +196,7 @@ Minus auto-detects the connected HDMI output, resolution, DRM plane, and audio d
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Setting up a new device from scratch |
 | [docs/API.md](docs/API.md) | Web UI REST API |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | What stays on the box, and the opt-in anonymous ad-snapshot contribution |
-| [docs/RELEASING.md](docs/RELEASING.md) | Cutting a release, shipping a new vision model |
+| [docs/RELEASING.md](docs/RELEASING.md) | Cutting a release, shipping a new d1 model |
 | [docs/ASR.md](docs/ASR.md) | Audio-based ad confirmation |
 | [docs/AUDIO.md](docs/AUDIO.md) | Audio passthrough pipeline |
 | [docs/AESTHETICS.md](docs/AESTHETICS.md) | Visual design guide |
@@ -208,7 +209,7 @@ Minus auto-detects the connected HDMI output, resolution, DRM plane, and audio d
 
 - [Minus-chrome-extension](https://github.com/garagehq/Minus-chrome-extension): the same idea for your browser, as a Chrome extension.
 - [garagehq/ustreamer](https://github.com/garagehq/ustreamer): our ustreamer fork with RK3588 MPP hardware encoding, NV12/NV24/BGR24 capture, and the 60fps blocking-overlay compositor.
-- [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2): the model, on Hugging Face ([Minus-v0.1](https://huggingface.co/TheGarageDev/Minus-v0.1), the previous one).
+- [LiquidAI d1-omni](https://huggingface.co/LiquidAI): the decision model d1 is fine-tuned from. [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2) is the previous model (a vision-language model for an Axera card), on Hugging Face.
 
 ## Support
 
