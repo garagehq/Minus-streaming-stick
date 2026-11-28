@@ -719,6 +719,7 @@ class Minus:
         self.CAPTURE_FPS_RESTORE_AFTER_S = float(os.environ.get('MINUS_CAPTURE_FPS_RESTORE_AFTER_S', '1800'))
         self._thermal_normal_since = 0.0
         self._capture_fps_cap = 0          # what the running ustreamer was started with (0 = source rate)
+        self._encode_scale_running = 'passthrough'   # --encode-scale of the running ustreamer
         self._capture_fps_switch_at = 0.0
         self._capture_fps_lock = threading.Lock()
         self.thermal_monitor = None
@@ -1352,19 +1353,52 @@ class Minus:
         self._capture_fps_cap = want
         return [f'--desired-fps={self._desired_fps_arg(want)}'] if want > 0 else []
 
+    def _wanted_encode_scale(self) -> str:
+        """--encode-scale ustreamer should run at.
+
+        Source resolution ("passthrough") normally; "2k" while thermally
+        degraded (MINUS_THERMAL_ENCODE_SCALE): a 4K source keeps the SoC at its
+        ~85 C trip, and encoding at 2560x1440 cuts the VPU's JPEG work and every
+        MJPEG decode downstream (display, OCR/VLM snapshots) by ~2.25x. The
+        fork's MPP encoder downscales with RGA (no CPU cost); smaller sources
+        are never upscaled. Passthrough was chosen in 2026 because scaling then
+        ran on the CPU and dropped frames. MINUS_ENCODE_SCALE fixes the scale
+        whatever the temperature (e.g. "2k" always, as on asr-first)."""
+        fixed = os.environ.get('MINUS_ENCODE_SCALE', '').strip()
+        if fixed:
+            return fixed
+        if getattr(self, 'thermal_degraded', False):
+            return os.environ.get('MINUS_THERMAL_ENCODE_SCALE', '2k').strip() or 'passthrough'
+        return 'passthrough'
+
+    def _ustreamer_encode_args(self) -> list:
+        """--encode-scale for a ustreamer being (re)started now; records what it got."""
+        scale = self._wanted_encode_scale()
+        self._encode_scale_running = scale
+        return [f'--encode-scale={scale}']
+
     def _maybe_switch_capture_fps(self, now=None):
-        """Restart ustreamer at the capture rate the thermal state wants, if it
-        differs from what is running. Rate-limited (CAPTURE_FPS_SWITCH_MIN_S) so a
-        box hovering at the trip point can't flap; a skipped switch is retried
-        on the next thermal change or watchdog tick. Runs the restart off the
-        caller's thread (~3 s picture blip). Returns the action taken."""
+        """Restart ustreamer at the capture rate and encode scale the thermal
+        state wants, if they differ from what is running. Going hot switches at
+        once; going back (source rate, full resolution) waits until the box has
+        stayed cool for CAPTURE_FPS_RESTORE_AFTER_S. Rate-limited
+        (CAPTURE_FPS_SWITCH_MIN_S) so a box hovering at the trip point can't
+        flap; a skipped switch is retried on the next thermal change or
+        watchdog tick. Runs the restart off the caller's thread (~3 s picture
+        blip). Returns the action taken."""
         now = time.time() if now is None else now
         if not hasattr(self, '_capture_fps_lock'):    # partially built (tests)
             return 'unavailable'
         want = self._wanted_capture_fps()
-        if want == self._capture_fps_cap:
+        want_scale = self._wanted_encode_scale()
+        old_scale = getattr(self, '_encode_scale_running', 'passthrough')
+        if want == self._capture_fps_cap and want_scale == old_scale:
             return 'unchanged'
-        if want == 0:   # restoring the source rate: only once the box has stayed cool
+        restoring = ((want != self._capture_fps_cap and want == 0)
+                     or (want_scale != old_scale and not getattr(self, 'thermal_degraded', False)))
+        if restoring:
+            # Back to the source rate / full resolution: only once the box
+            # has stayed cool.
             normal_since = getattr(self, '_thermal_normal_since', 0.0)
             if not normal_since or now - normal_since < getattr(self, 'CAPTURE_FPS_RESTORE_AFTER_S', 1800.0):
                 return 'cooling'
@@ -1387,8 +1421,8 @@ class Minus:
 
         def _do():
             try:
-                logger.warning(f"[Thermal] Capture rate {old or 'source'} -> {want or 'source'} fps "
-                               f"(restarting ustreamer)")
+                logger.warning(f"[Thermal] Capture {old or 'source'} fps / {old_scale} -> "
+                               f"{want or 'source'} fps / {want_scale} (restarting ustreamer)")
                 hm = getattr(self, 'health_monitor', None)
                 if hm is not None:
                     # A deliberate restart must not look like the source vanishing.
@@ -1629,6 +1663,10 @@ class Minus:
             return
 
         logger.warning("[Recovery] Restarting ustreamer...")
+        # The main loop watches self.ustreamer_process: between killing the old
+        # process and assigning the new one it saw "ustreamer process died" and
+        # started a second ustreamer over this one (minus, 2026-11-28).
+        self._ustreamer_restarting = True
         try:
             # Kill existing ustreamer
             if self.ustreamer_process:
@@ -1671,7 +1709,7 @@ class Minus:
                 f'--port={port}',
                 '--host=0.0.0.0',          # Bind to all interfaces for remote access
                 '--encoder=mpp-jpeg',
-                '--encode-scale=passthrough',  # No scaling, use source resolution directly
+                *self._ustreamer_encode_args(),  # source resolution; 2K while hot
                 '--quality=80',
                 '--workers=4',              # 4 parallel MPP encoders
                 '--buffers=5',
@@ -1689,6 +1727,15 @@ class Minus:
                 if getattr(self, 'audio', None):
                     self.audio.request_calibration()   # its latency may have changed
                 if getattr(self, 'ad_blocker', None):
+                    # The new ustreamer may encode at another size (--encode-scale
+                    # 2k while hot, back to the source size when cool): the block
+                    # overlay's text and preview are sized from it, so read it
+                    # again before the block is re-applied. Without this the
+                    # overlay stayed sized for 4K on a 2K frame (too big).
+                    try:
+                        self.ad_blocker._update_frame_resolution(attempts=6)
+                    except Exception as e:
+                        logger.debug(f"[Recovery] frame size re-read failed: {e}")
                     # A new ustreamer starts with blocking off; an ad that was being
                     # blocked would play on screen until the next ad.
                     self._schedule_block_reapply()
@@ -1703,6 +1750,8 @@ class Minus:
 
         except Exception as e:
             logger.error(f"[Recovery] Error restarting ustreamer: {e}")
+        finally:
+            self._ustreamer_restarting = False
 
     def _handle_vlm_failure(self):
         """Handle VLM consecutive failures - degrade to OCR-only mode."""
@@ -2724,6 +2773,7 @@ class Minus:
             'hdmi_reconnect_grace': self.is_in_hdmi_reconnect_grace(),
             'hdmi_reconnect_grace_remaining': self.get_hdmi_reconnect_grace_remaining(),
             'thermal_degraded': self.thermal_degraded,
+            'encode_scale': getattr(self, '_encode_scale_running', 'passthrough'),
             'capture_fps_cap': getattr(self, '_capture_fps_cap', 0) or None,   # None = source rate
             'ad_clock': self.ad_clock_snapshot(),
             'thermal': (self.thermal_monitor.get_status() if self.thermal_monitor
@@ -3812,7 +3862,7 @@ class Minus:
             f'--port={port}',
             '--host=0.0.0.0',          # Bind to all interfaces for remote access
             '--encoder=mpp-jpeg',       # Use RK3588 VPU hardware encoding
-            '--encode-scale=passthrough',  # No scaling, use source resolution directly
+            *self._ustreamer_encode_args(),  # source resolution; 2K while hot
             '--quality=80',
             '--workers=4',              # 4 parallel MPP encoders
             '--buffers=5',
@@ -5997,6 +6047,11 @@ class Minus:
 
                 # Skip restart if display is already disconnected (retry loop handles it)
                 if not self.display_connected:
+                    time.sleep(1)
+                    continue
+
+                # _restart_ustreamer() is replacing it (thermal switch, recovery)
+                if getattr(self, '_ustreamer_restarting', False):
                     time.sleep(1)
                     continue
 

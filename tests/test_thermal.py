@@ -387,6 +387,12 @@ class TestThermalCaptureFps(unittest.TestCase):
         p = patch('time.time', lambda: datetime.now().timestamp())
         p.start()
         self.addCleanup(p.stop)
+        # The capture rate on its own; the 2K encode while hot is
+        # TestThermalEncodeScale's.
+        import os
+        e = patch.dict(os.environ, {'MINUS_THERMAL_ENCODE_SCALE': 'passthrough'})
+        e.start()
+        self.addCleanup(e.stop)
 
     def _make(self, running=True):
         import threading
@@ -676,16 +682,21 @@ class TestFixedCaptureFps(unittest.TestCase):
         self.assertEqual(m._ustreamer_fps_args(), ['--desired-fps=30'])
 
     def test_thermal_changes_never_restart_ustreamer(self):
+        """With the thermal 2K encode turned off, the capture rate alone never
+        restarts ustreamer."""
+        import os
         import threading
         m = self._make({})
         m._capture_fps_lock = threading.Lock()
         m._capture_fps_cap = 30
         m._capture_fps_switch_at = 0.0
         m._restart_ustreamer = MagicMock()
-        for degraded in (True, False, True):
-            m.thermal_degraded = degraded
-            self.assertEqual(m._maybe_switch_capture_fps(), 'unchanged')
+        with patch.dict(os.environ, {'MINUS_THERMAL_ENCODE_SCALE': 'passthrough'}):
+            for degraded in (True, False, True):
+                m.thermal_degraded = degraded
+                self.assertEqual(m._maybe_switch_capture_fps(), 'unchanged')
         m._restart_ustreamer.assert_not_called()
+
 
     def test_setting_zero_brings_back_the_source_rate(self):
         m = self._make({'capture_fps': 0})
@@ -700,6 +711,101 @@ class TestFixedCaptureFps(unittest.TestCase):
         with patch.dict(os.environ, {'MINUS_CAPTURE_FPS': '0'}):
             self.assertEqual(m._wanted_capture_fps(), 0)
 
+
+class TestThermalEncodeScale(unittest.TestCase):
+    """While thermally degraded ustreamer encodes at 2K (RGA downscale) instead
+    of the 4K source resolution; back to passthrough once the box has stayed
+    cool for CAPTURE_FPS_RESTORE_AFTER_S. minus, 2026-11-28: 84-85 C, display
+    at 13 fps, still encoding 4K."""
+
+    def _make(self):
+        import threading
+        from minus import Minus
+        m = Minus.__new__(Minus)
+        m.THERMAL_CAPTURE_FPS = 30
+        m._system_settings = {}
+        m.thermal_degraded = False
+        m._thermal_normal_since = time.time()
+        m._capture_fps_lock = threading.Lock()
+        m._capture_fps_cap = 30
+        m._encode_scale_running = 'passthrough'
+        m._capture_fps_switch_at = 0.0
+        m.CAPTURE_FPS_SWITCH_MIN_S = 600
+        m.CAPTURE_FPS_RESTORE_AFTER_S = 1800
+        m._is_ustreamer_running = lambda: True
+        m._hdmi_signal_lost = False
+        m.ad_blocker = None
+        m.health_monitor = MagicMock()
+        m._restart_ustreamer = MagicMock()
+        return m
+
+    def _wait(self, m):
+        for _ in range(100):
+            if not m._capture_fps_lock.locked() and m._restart_ustreamer.called:
+                return
+            time.sleep(0.01)
+
+    def test_scale_follows_the_thermal_state(self):
+        m = self._make()
+        self.assertEqual(m._ustreamer_encode_args(), ['--encode-scale=passthrough'])
+        m.thermal_degraded = True
+        self.assertEqual(m._ustreamer_encode_args(), ['--encode-scale=2k'])
+        self.assertEqual(m._encode_scale_running, '2k')
+
+    def test_hot_switches_to_2k_at_once(self):
+        m = self._make()
+        m.thermal_degraded = True
+        self.assertEqual(m._maybe_switch_capture_fps(), 'switching')
+        self._wait(m)
+        m._restart_ustreamer.assert_called_once_with(even_without_display=True)
+        m.health_monitor.suppress_transitions.assert_called_once_with(20)
+
+    def test_back_to_4k_only_after_staying_cool(self):
+        m = self._make()
+        m._encode_scale_running = '2k'          # running hot
+        m.thermal_degraded = False
+        m._thermal_normal_since = time.time() - 60
+        self.assertEqual(m._maybe_switch_capture_fps(), 'cooling')
+        m._thermal_normal_since = time.time() - 1801
+        self.assertEqual(m._maybe_switch_capture_fps(), 'switching')
+        self._wait(m)
+        m._restart_ustreamer.assert_called_once()
+
+    def test_hovering_at_the_trip_point_switches_once(self):
+        m = self._make()
+        m.thermal_degraded = True
+        self.assertEqual(m._maybe_switch_capture_fps(), 'switching')
+        self._wait(m)
+        m._encode_scale_running = '2k'          # what the restart recorded
+        m.thermal_degraded = False
+        m._thermal_normal_since = time.time()
+        self.assertEqual(m._maybe_switch_capture_fps(), 'cooling')
+        m.thermal_degraded = True
+        self.assertEqual(m._maybe_switch_capture_fps(), 'unchanged')
+        self.assertEqual(m._restart_ustreamer.call_count, 1)
+
+    def test_fixed_scale_never_switches(self):
+        import os
+        m = self._make()
+        m._encode_scale_running = '2k'
+        with patch.dict(os.environ, {'MINUS_ENCODE_SCALE': '2k'}):
+            for degraded in (False, True, False):
+                m.thermal_degraded = degraded
+                self.assertEqual(m._wanted_encode_scale(), '2k')
+                self.assertEqual(m._maybe_switch_capture_fps(), 'unchanged')
+        m._restart_ustreamer.assert_not_called()
+
+    def test_no_switch_without_a_picture(self):
+        m = self._make()
+        m.thermal_degraded = True
+        m._hdmi_signal_lost = True
+        self.assertEqual(m._maybe_switch_capture_fps(), 'no-signal')
+        m._restart_ustreamer.assert_not_called()
+
+    def test_launch_commands_use_it(self):
+        src = (Path(__file__).resolve().parent.parent / 'minus.py').read_text(encoding='utf-8')
+        self.assertEqual(src.count('*self._ustreamer_encode_args(),'), 2)
+        self.assertNotIn("'--encode-scale=passthrough',", src)
 
 class TestLoneHotZoneIsIgnored(unittest.TestCase):
     """minus 10-16..10-18: every unforced DEGRADED entry read exactly 85.0 C

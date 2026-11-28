@@ -3573,6 +3573,26 @@ tuning flip-flop the overlay.
      MIN_BLOCKING_DURATION_BASE 3.0→5.0s, floors OCR/BOTH/VLM →
      2.5/2.5/1.5s. Originals stashed on enter and restored exactly on
      recovery (double-enter cannot clobber the stash).
+  3. **2K encode** (Nov 2026): ustreamer restarts with `--encode-scale=2k`
+     (`MINUS_THERMAL_ENCODE_SCALE`; the fork's MPP encoder downscales with
+     RGA) instead of the 4K source resolution, cutting the VPU's JPEG work
+     and every MJPEG decode downstream (display, OCR/VLM snapshots) ~2.25x.
+     Same switch as the capture rate (`_maybe_switch_capture_fps`): going hot
+     switches at once, back to passthrough only after
+     `CAPTURE_FPS_RESTORE_AFTER_S` (30 min) of normal, at most one switch per
+     `CAPTURE_FPS_SWITCH_MIN_S` (10 min), never without a picture; the
+     restart re-applies an active block, after re-reading the encoded frame size
+     (`DRMAdBlocker._update_frame_resolution`): the overlay text and preview
+     are sized from it, and it used to stay at 4K on the 2K frame (too big).
+     `_ustreamer_restarting` holds the main loop's "ustreamer process died"
+     check off meanwhile (it started a second ustreamer). `MINUS_ENCODE_SCALE` fixes the
+     scale whatever the temperature. `/api/status` → `encode_scale`.
+     minus, 2026-11-28 (fan at max, all cores throttled to 408 MHz, 85 C):
+     display 13 fps at 4K -> 23-29 fps at 2K. The temperature stays at the
+     trip point: the kernel holds 85 C and turns the saved work into clock.
+     The other big cost there is a non-neutral colour setting: videobalance
+     runs per pixel on the decode thread (saturation 1.15: Minus 141% of a
+     core vs 97% neutral, same fps).
 - **Surfaces:** `/api/status` → `thermal_degraded` + `thermal{degraded,
   temp_c, throttled, forced}`; `/api/health` → `subsystems.thermal` +
   `thermal_degraded` in issues. Test hook: `POST /api/test/thermal
