@@ -1599,7 +1599,12 @@ class DRMAdBlocker:
             return None
         src = self.pipeline.get_by_name('screen_src')
         if src is not None:
-            src.emit('push-buffer', Gst.Buffer.new_wrapped(self._screen_frame(screen)))
+            # A first frame that can't be queued must not fail the screen:
+            # the animation thread pushes the next one a frame later.
+            try:
+                src.emit('push-buffer', Gst.Buffer.new_wrapped(self._screen_frame(screen)))
+            except Exception as e:
+                logger.debug(f"[DRMAdBlocker] first screen frame not queued: {e}")
         return src
 
     def _start_screen_animation(self, screen, src, kind):

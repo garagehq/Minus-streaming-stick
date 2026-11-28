@@ -109,7 +109,8 @@ def standalone_blocker():
     b.plane_id, b.connector_id = 192, 231
     for name in ('_set_led_state', '_stop_watchdog_thread', '_stop_loading_animation',
                  '_stop_no_signal_animation', '_start_no_signal_animation',
-                 '_start_loading_animation', '_force_hdmi_reinit'):
+                 '_start_loading_animation', '_force_hdmi_reinit',
+                 '_start_screen_animation'):
         setattr(b, name, MagicMock())
     return b
 
