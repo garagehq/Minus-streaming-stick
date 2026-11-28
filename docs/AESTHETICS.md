@@ -230,17 +230,21 @@ The blocking overlay appears on the TV when ads are detected.
 - Darkened (60% brightness)
 - 20x downscale for pixelation effect
 
-### No Signal Overlay
-- Text: "NO SIGNAL" in large VT323-style font
-- Color: Red (#ff0040)
-- Animation: Subtle flicker
-- Background: Pure black
+### Boot Splash, INITIALIZING and NO SIGNAL
 
-### Loading Overlay
-- Text: "LOADING..." or "INITIALIZING"
-- Color: Green (#00ff41)
-- Animation: Pulse or typing effect
-- Optional: Progress indicator
+The screens shown before there is a picture use the same look as the web UI:
+black background with the faint 20 px matrix-green grid, scanlines (every
+third row darkened 35%) and a soft vignette; VT323 for display type, IBM Plex
+Mono for body text (both bundled in `assets/fonts/`, SIL OFL); the MINUS logo
+in VT323 with a white-to-red (`#ffffff` -> `#ff0040`) vertical gradient and a
+red glow; a blinking Matrix Green (`#00ff41`) block cursor. Art is rendered by
+`tools/render_screens.py` into `assets/screens/minus/`.
+
+| Screen | Content | Motion |
+|--------|---------|--------|
+| **Boot splash** (Plymouth) | MINUS logo (300 px) + cursor; 40-segment green bar `[ ▮▮▮░░░ ]` with a VT323 percentage; dim green `> starting <unit>` line (Plex Mono 26 px) | cursor blink 1 Hz; ~120 ms logo glitch (channel split + shifted slices) every 4-6 s; bar runs to 100% when Minus takes over |
+| **INITIALIZING** | MINUS logo (150 px); INITIALIZING (VT323 170 px, soft white glow) + cursor; status lines `[ OK ] name  detail` (Plex Mono 30 px; OK green, `..` yellow, OFF dim, FAIL red) | cursor blink 1 Hz |
+| **NO SIGNAL** | MINUS wordmark top left; NO SIGNAL (VT323 250 px, red glow), `> waiting for HDMI input` + cursor, a dim hint line | the block bounces DVD-style (120/80 px/s); CRT roll bar every 8 s; 1 s glitch on a corner hit |
 
 ## State Colors Summary
 

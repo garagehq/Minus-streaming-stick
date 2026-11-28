@@ -28,6 +28,68 @@ def _pattern() -> str:
     return '^' + USTREAMER_PATH.replace('.', r'\.') + '( |$)'
 
 
+# ustreamer's own output. It used to go to /dev/null, so a ustreamer that
+# exited at startup left only "ustreamer failed to start" in the log (the
+# no-picture-without-Wi-Fi bind failure on kingblocker9000, 2026-11-18,
+# was only found by running it by hand).
+USTREAMER_LOG = '/tmp/ustreamer.log'
+USTREAMER_LOG_MAX = 2 * 1024 * 1024
+
+
+def spawn(cmd) -> subprocess.Popen:
+    """Start ustreamer with stdout+stderr appended to USTREAMER_LOG."""
+    import os
+    try:
+        if os.path.getsize(USTREAMER_LOG) > USTREAMER_LOG_MAX:
+            os.replace(USTREAMER_LOG, USTREAMER_LOG + '.1')
+    except OSError:
+        pass
+    try:
+        out = open(USTREAMER_LOG, 'ab')
+        out.write(f"==== {time.strftime('%F %T')} {' '.join(cmd)}\n".encode())
+        out.flush()
+    except OSError:
+        out = subprocess.DEVNULL
+    try:
+        return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
+    finally:
+        if out is not subprocess.DEVNULL:
+            out.close()   # the child keeps its own copy of the descriptor
+
+
+def trim_log(max_bytes: int = USTREAMER_LOG_MAX) -> bool:
+    """Bound USTREAMER_LOG while ustreamer is running (call periodically).
+
+    /tmp is tmpfs (RAM) on these units, and spawn() only rotates when
+    ustreamer is relaunched, so a long-running ustreamer would grow the log
+    without limit. Copy it to .1 and truncate in place: ustreamer holds it
+    with O_APPEND, so its next write lands at the new end (no hole). At most
+    ~2 x max_bytes of RAM. Returns True if it trimmed."""
+    import os
+    import shutil
+    try:
+        if os.path.getsize(USTREAMER_LOG) <= max_bytes:
+            return False
+        shutil.copyfile(USTREAMER_LOG, USTREAMER_LOG + '.1')
+        os.truncate(USTREAMER_LOG, 0)
+        return True
+    except OSError:
+        return False
+
+
+def exit_report(proc, lines: int = 8) -> str:
+    """Exit code and the last lines ustreamer wrote, for the error log."""
+    code = proc.poll()
+    try:
+        with open(USTREAMER_LOG, 'rb') as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 4096))
+            tail = f.read().decode(errors='replace').splitlines()[-lines:]
+    except OSError:
+        tail = []
+    return f"exit code {code}; last output: " + ' | '.join(t.strip() for t in tail)
+
+
 def _running(port: int) -> bool:
     by_path = subprocess.run(['pgrep', '-f', _pattern()],
                              capture_output=True).returncode == 0

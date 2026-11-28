@@ -422,21 +422,38 @@ class ASRProcess:
                     else:
                         os.environ[k] = v
 
-        start = time.time()
+        start = time.monotonic()
         logger.info(f"[ASRProcess] Waiting for worker to load "
                     f"(PID {self.process.pid}, model={self.model_name})...")
 
-        ok = self.ready_event.wait(timeout=self.WORKER_LOAD_TIMEOUT)
+        # Poll against the monotonic clock. A single
+        # ready_event.wait(timeout=30) does not work: multiprocessing waits
+        # on a semaphore with a wall-clock deadline, and units with no RTC
+        # battery boot with a stale clock that NTP steps forward ~30 s after
+        # boot, right while this worker loads. The step (minutes to hours)
+        # expired the wait at once and the worker was killed ~1 s before it
+        # was ready (kingblocker9000, 2026-11-18).
+        ok = False
+        while time.monotonic() - start < self.WORKER_LOAD_TIMEOUT:
+            if self.ready_event.wait(timeout=0.5):
+                ok = True
+                break
+            if not self.process.is_alive():
+                break
+        elapsed = time.monotonic() - start
         if ok and self.process.is_alive():
-            elapsed = time.time() - start
             self.is_ready = True
             logger.info(f"[ASRProcess] Worker ready in {elapsed:.1f}s")
             return True
 
-        # Either timeout or worker died during load. Tear it down so
-        # the next start() attempt gets a clean slate.
-        logger.error(f"[ASRProcess] Worker failed to become ready "
-                     f"after {self.WORKER_LOAD_TIMEOUT}s — killing")
+        # Timeout, or the worker died during load. Tear it down so the next
+        # start() attempt gets a clean slate.
+        if not self.process.is_alive():
+            logger.error(f"[ASRProcess] Worker exited (code {self.process.exitcode}) "
+                         f"before becoming ready after {elapsed:.1f}s")
+        else:
+            logger.error(f"[ASRProcess] Worker failed to become ready "
+                         f"after {elapsed:.1f}s — killing")
         self._kill_process_locked()
         return False
 

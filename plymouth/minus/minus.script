@@ -1,0 +1,192 @@
+# Minus boot splash (Plymouth script plugin).
+#
+# A 1920x1080 design scaled to the screen (images rendered by
+# tools/render_screens.py into assets/screens/minus/plymouth/):
+#   - black, matrix grid, scanlines; the MINUS logo (white -> red) with a
+#     blinking green block cursor, and now and then a ~120 ms glitch;
+#   - a 40-segment green bar with a percentage, filled by Plymouth's boot
+#     progress (learned from the previous boot: how long until Minus took the
+#     screen over). Just before Minus quits Plymouth it sends the status
+#     "minus-finish" (src/boot_screen.py) and the bar runs to 100%;
+#   - a dim terminal line with the unit systemd is starting.
+# The numbers below are layout.json's (tests/test_boot_screen.py checks).
+#
+# Plymouth script: state changed inside a function is written as global.x
+# (a plain assignment there makes a local).
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+scale = Math.Min(screen_w / 1920, screen_h / 1080);
+ox = Window.GetX() + (screen_w - 1920 * scale) / 2;
+oy = Window.GetY() + (screen_h - 1080 * scale) / 2;
+
+fun scaled(name) {
+    img = Image(name);
+    return img.Scale(Math.Int(img.GetWidth() * global.scale + 0.5),
+                     Math.Int(img.GetHeight() * global.scale + 0.5));
+}
+
+fun place(sprite, x, y, z) {
+    sprite.SetPosition(global.ox + x * global.scale, global.oy + y * global.scale, z);
+}
+
+bg = Sprite(scaled("background.png"));
+place(bg, 0, 0, 0);
+
+# ---- logo, glitch frames, cursor
+LOGO_X = 600;
+LOGO_Y = 256;
+logo_img = scaled("logo.png");
+glitch_a = scaled("logo_glitch1.png");
+glitch_b = scaled("logo_glitch2.png");
+glitch_c = scaled("logo_glitch3.png");
+logo = Sprite(logo_img);
+place(logo, LOGO_X, LOGO_Y, 2);
+
+CURSOR_X = 1246;
+CURSOR_Y = 270;
+cursor = Sprite(scaled("cursor.png"));
+place(cursor, CURSOR_X, CURSOR_Y, 3);
+
+# ---- bar
+BAR_X = 580;
+BAR_CY = 780;
+BAR_SEGMENTS = 40;
+SEGMENT_W = 19.0;
+SEGMENT_PAD = 20;
+seg_img = scaled("segment.png");
+i = 0;
+while (i < BAR_SEGMENTS) {
+    segs[i] = Sprite(seg_img);
+    place(segs[i], BAR_X + i * SEGMENT_W + 3 - SEGMENT_PAD, BAR_CY - 14 - SEGMENT_PAD, 4);
+    segs[i].SetOpacity(0);
+    i = i + 1;
+}
+
+# ---- percentage: three digit cells + "%"
+PCT_X = 1390;
+PCT_Y = 744;
+PCT_ADVANCE = 26;
+d = 0;
+while (d < 10) {
+    digit_imgs[d] = scaled("digit_" + d + ".png");
+    d = d + 1;
+}
+pct_sign = Sprite(scaled("digit_pct.png"));
+place(pct_sign, PCT_X + 3 * PCT_ADVANCE, PCT_Y, 5);
+c = 0;
+while (c < 3) {
+    cells[c] = Sprite(digit_imgs[0]);
+    place(cells[c], PCT_X + c * PCT_ADVANCE, PCT_Y, 5);
+    cells[c].SetOpacity(0);
+    c = c + 1;
+}
+
+# ---- status line (the unit systemd is starting)
+STATUS_X = 546;
+STATUS_Y = 836;
+status_sprite = Sprite();
+place(status_sprite, STATUS_X, STATUS_Y, 5);
+status_font = "IBM Plex Mono " + Math.Int(26 * scale + 0.5);
+
+# ---- state
+bar = 0;            # 0..1, what is drawn
+finishing = 0;
+frame = 0;
+glitch_left = 0;
+next_glitch = 200;  # refresh frames (~50 per second)
+lit = -1;
+
+fun show_digit(cell, value, visible) {
+    global.cells[cell].SetImage(global.digit_imgs[value]);
+    if (visible) global.cells[cell].SetOpacity(1);
+    else global.cells[cell].SetOpacity(0);
+}
+
+fun draw_bar(p) {
+    n = Math.Int(p * global.BAR_SEGMENTS + 0.0001);
+    if (n == global.lit) return;
+    i = 0;
+    while (i < global.BAR_SEGMENTS) {
+        if (i < n) global.segs[i].SetOpacity(1);
+        else global.segs[i].SetOpacity(0);
+        i = i + 1;
+    }
+    global.lit = n;
+    pct = Math.Int(p * 100 + 0.0001);
+    hundreds = Math.Int(pct / 100);
+    tens = Math.Int((pct - hundreds * 100) / 10);
+    ones = pct - hundreds * 100 - tens * 10;
+    show_digit(0, hundreds, hundreds > 0);
+    show_digit(1, tens, hundreds > 0 || tens > 0);
+    show_digit(2, ones, 1);
+}
+draw_bar(0);
+
+fun boot_progress_cb(duration, progress) {
+    if (!global.finishing) {
+        p = progress;
+        if (p > 0.99) p = 0.99;   # only Minus's finish shows 100%
+        if (p > global.bar) {
+            global.bar = p;
+            draw_bar(p);
+        }
+    }
+}
+Plymouth.SetBootProgressFunction(boot_progress_cb);
+
+fun refresh_cb() {
+    global.frame = global.frame + 1;
+    f = global.frame;
+
+    # Cursor: 0.5 s on, 0.5 s off (stays on once finished).
+    half = Math.Int(f / 25);
+    if (global.finishing || half - Math.Int(half / 2) * 2 == 0) global.cursor.SetOpacity(1);
+    else global.cursor.SetOpacity(0);
+
+    # Glitch: every 4-6 s, ~120 ms of a shifted/split logo.
+    if (global.glitch_left > 0) {
+        global.glitch_left = global.glitch_left - 1;
+        if (global.glitch_left == 0) global.logo.SetImage(global.logo_img);
+    }
+    else if (f >= global.next_glitch && !global.finishing) {
+        r = Math.Random();
+        if (r < 0.34) global.logo.SetImage(global.glitch_a);
+        else if (r < 0.67) global.logo.SetImage(global.glitch_b);
+        else global.logo.SetImage(global.glitch_c);
+        global.glitch_left = 6;
+        global.next_glitch = f + 200 + Math.Int(Math.Random() * 100);
+    }
+
+    # Finish: run the bar to 100%.
+    if (global.finishing && global.bar < 1) {
+        b = global.bar + 0.025;
+        if (b > 1) b = 1;
+        global.bar = b;
+        draw_bar(b);
+    }
+}
+Plymouth.SetRefreshFunction(refresh_cb);
+
+fun status_cb(status) {
+    if (status == "minus-finish") {
+        global.finishing = 1;
+        global.glitch_left = 0;
+        global.logo.SetImage(global.logo_img);
+        global.status_sprite.SetImage(Image.Text("> ready", 0, 1, 0.255, 1, global.status_font));
+        return;
+    }
+    if (!global.finishing) {
+        global.status_sprite.SetImage(Image.Text("> starting " + status, 0, 0.59, 0.157, 1,
+                                                 global.status_font));
+    }
+}
+Plymouth.SetUpdateStatusFunction(status_cb);
+
+# No other text on screen: boot messages, password and question prompts are
+# not shown (no encrypted disks; fsck runs with fsck.repair=yes).
+fun no_message(text) { }
+Plymouth.SetMessageFunction(no_message);

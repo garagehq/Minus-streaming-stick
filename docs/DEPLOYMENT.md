@@ -25,6 +25,27 @@ Full bill of materials with part links and sizing notes: [HARDWARE.md](HARDWARE.
 
 ## Installation
 
+### Quick install (fresh image)
+
+`install.sh` takes a fresh Radxa Debian 12 image to a running service and is
+safe to re-run (it only does what is missing):
+
+```bash
+cd /home/radxa
+git clone https://github.com/garagehq/Minus-streaming-stick.git Minus
+cd Minus && sudo ./install.sh        # MINUS_START=1 to start the service at the end
+```
+
+It enables the IR/status-LED overlays, installs the apt and pinned pip
+packages (`requirements.txt`), builds ustreamer (garagehq fork, `master`, with
+RGA), downloads the vision model and SenseVoice, adds `fsck.repair=yes` and the
+Minus boot screen (Plymouth, initramfs rebuilt), an auto-logged-in shell on
+tty2, never sleeps, turns the desktop off, installs the service and caps the
+journal. Options are listed at the top of the script (`MINUS_SILENT_BOOT=1`,
+`MINUS_KEEP_DESKTOP=1`, `MINUS_SKIP_APT=1`, `MINUS_BOOT_SCREEN=0`, ...). A
+reboot is needed when it says so (overlays or kernel command line changed).
+The manual steps below do the same by hand.
+
 ### 1. Clone Repository
 
 ```bash
