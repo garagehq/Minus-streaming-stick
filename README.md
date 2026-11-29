@@ -3,11 +3,13 @@
 [Video Demo](https://www.instagram.com/p/Db94HswNjMW/)
 
 [Slides From HOPE Talk](https://bit.ly/4hv295g)
+
+[Model: Minus v0.3 on Hugging Face](https://huggingface.co/TheGarageDev/Minus-v0.3)
  
 
 Minus is an open-source HDMI box that sits between your streaming device and your TV. It watches the video feed, detects ads with ML models running locally on its own NPUs, then mutes and covers them until your show comes back. Instead of the ad you get something useful, like a Spanish vocabulary card.
 
-Nothing leaves your living room. There is no cloud service, no subscription, and no account. The OCR, the d1 decision model, and the speech recognition all run on the device. The one exception is something you have to switch on yourself: you can choose to share anonymous snapshots of blocked ads to help train the next model. It's off by default; see [docs/PRIVACY.md](docs/PRIVACY.md).
+Nothing leaves your living room. There is no cloud service, no subscription, and no account. The OCR, the d1 decision model ([Minus v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3), which `install.sh` downloads for you), and the speech recognition all run on the device. The one exception is something you have to switch on yourself: you can choose to share anonymous snapshots of blocked ads to help train the next model. It's off by default; see [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ![Minus blocking an ad and showing a Spanish vocabulary card instead](docs/images/blocking-overlay.jpg)
 

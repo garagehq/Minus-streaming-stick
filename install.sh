@@ -175,8 +175,15 @@ install -o "${RUN_USER}" -g "${RUN_USER}" -m 755 "${USTREAMER_SRC}/ustreamer" "$
 echo "    ${USTREAMER_BIN} ($(${USTREAMER_BIN} --version 2>/dev/null || echo '?'))"
 
 # ---------------------------------------------------------------------------
-step 5 "Installing the d1 model..."
-# Which model and where it goes is models/d1_model.json; the same code
+D1_FROM="$(python3 - "${SCRIPT_DIR}/models/d1_model.json" 2>/dev/null <<'PYEOF' || echo 'd1 model'
+import json, sys
+m = json.load(open(sys.argv[1]))
+print(f"{m['name']} from huggingface.co/{m['hf_repo']}" if m.get('hf_repo') else m['name'])
+PYEOF
+)"
+step 5 "Installing the d1 model (${D1_FROM}, ~2.7 GB)..."
+# Which model and where it goes is models/d1_model.json (Minus v0.3:
+# https://huggingface.co/TheGarageDev/Minus-v0.3, rknn/); the same code
 # downloads model updates from Settings -> Minus Updates. Files already
 # present are verified by checksum, not downloaded again.
 mkdir -p /var/lib/minus
