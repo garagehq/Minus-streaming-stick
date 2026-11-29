@@ -38,21 +38,21 @@ Minus is a 4K@60fps HDMI passthrough. Your Roku, Fire TV, or Google TV plugs int
 ```
 
 - OCR (PaddleOCR PP-OCRv6 on the RK3588's NPU, ~200ms a frame) reads on-screen ad UI like "Skip in 5", "Ad 2 of 3", and countdown timers, including the character misreads OCR makes on real TVs. When an ad shows its own countdown, Minus reads the number and counts it down in real time, so it knows the ad is still running even while OCR briefly loses the text. That clock only ever helps hold a block that the detectors already started. On its own it never starts one.
-- d1, Liquid's d1-omni-600M decision model fine-tuned for this exact job, looks at the raw frame and answers "is this an advertisement?" in about 0.8s on the RK3588's own NPU (core 2). It needs no text on screen to work, and no add-on accelerator card.
+- d1 (the model is Minus v0.3: Liquid's d1-omni-600M decision model fine-tuned for this exact job), looks at the raw frame and answers "is this an advertisement?" in about 0.8s on the RK3588's own NPU (core 2). It needs no text on screen to work, and no add-on accelerator card.
 - ASR (SenseVoice-small on the RK3588's NPU, Moonshine on the CPU as a fallback) transcribes the audio. Ad language confirms a block; show dialog with no ad language holds back a block that only an unsure d1 wanted.
 
 When the votes say "ad", audio mutes immediately and the screen switches to an overlay rendered at 60fps inside the hardware JPEG encoder (no desktop stack, no X11). When the ad ends the show comes back after a few seconds, about 5 in practice. Minus waits for several clean frames and a short floor before it lets go, because OCR routinely loses an ad's text for a few seconds mid-ad, and releasing on the first gap would flash the ad back on screen.
 
 ## The model
 
-The decision model is **d1** (`d1-ads-320`): [LiquidAI's d1-omni-600M](https://huggingface.co/LiquidAI) fine-tuned on frames captured from real TV streams (the same data as the earlier minus-v0.2 vision-language model, plus 11k frames from the box's November footage). d1 is a decision model, not a chat model: it reads the frame and the question in one forward pass and scores the answers directly, with no tokens generated, so latency is constant. It answers two questions:
+The decision model is **Minus v0.3** ([TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3); "d1" in the logs and the web UI): [LiquidAI's d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M) fine-tuned on frames captured from real TV streams (the same data as the earlier minus-v0.2 vision-language model, plus 11k frames from the box's November footage). d1 is a decision model, not a chat model: it reads the frame and the question in one forward pass and scores the answers directly, with no tokens generated, so latency is constant. It answers two questions:
 
 - "Is this TV frame an advertisement?" (yes / no), for blocking.
 - "What state is this TV screen in?" (playing / paused / dialog / menu / screensaver), for autonomous mode.
 
 It runs as fp16 RKNN graphs on the RK3588's NPU core 2, next to OCR (core 0) and ASR (core 1), on frames squashed to 320×320. Running all three at once costs d1 nothing measurable.
 
-| Metric | d1 (320×320, RK3588 NPU) | minus-v0.2 (previous, Axera card) |
+| Metric | Minus v0.3 (d1, 320×320, RK3588 NPU) | Minus v0.2 (previous, Axera card) |
 |---|---|---|
 | Accuracy (800-image holdout) | **98.6%** | 99.1% |
 | Screen-state check (autonomous mode, 193 frames) | **93.8%** | 95.9% |
@@ -60,7 +60,7 @@ It runs as fp16 RKNN graphs on the RK3588's NPU core 2, next to OCR (core 0) and
 | Latency per decision | **~0.8s** (vision 0.32s + decision 0.45s) | ~0.37s |
 | Hardware | the board's own NPU | Radxa AX-M1 M.2 card |
 
-d1 is within half a point of minus-v0.2 and needs no extra hardware. In the full pipeline the gap closes further: on the November test frames where d1 and v0.2 disagreed, OCR caught every ad d1 missed (small "Ad" badges). Same yes/no as the PyTorch model on 40/40 frames after conversion to the NPU. Other input sizes trade speed for accuracy: 256×256 runs in 0.55s at 98.4%, 512×512 in 2.7s at 98.9%.
+Minus v0.3 is within half a point of Minus v0.2 and needs no extra hardware. In the full pipeline the gap closes further: on the November test frames where d1 and v0.2 disagreed, OCR caught every ad d1 missed (small "Ad" badges). Same yes/no as the PyTorch model on 40/40 frames after conversion to the NPU. Other input sizes trade speed for accuracy: 256×256 runs in 0.55s at 98.4%, 512×512 in 2.7s at 98.9%.
 
 ### What ships where
 
@@ -69,7 +69,7 @@ The two models are distributed differently, which trips people up when setting u
 | Model | Runs on | Where it comes from |
 |---|---|---|
 | PaddleOCR PP-OCRv6 detection + recognition (default), plus PP-OCRv3 as a rollback | RK3588 NPU | **In this repository**, [`models/paddleocr/`](models/paddleocr/). ~17 MB for both generations, nothing to download. |
-| d1 (`d1-ads-320`, d1-omni-600M fine-tune) | RK3588 NPU core 2 | Three RKNN graphs (~2.7 GB) in `/home/radxa/d1_models/d1-ads-320/`. Which model, where, and the files' checksums are set in [`models/d1_model.json`](models/d1_model.json). Not published for download yet: copy the files onto the box; the update check verifies them by checksum. |
+| Minus v0.3 (d1: d1-omni-600M fine-tune) | RK3588 NPU core 2 | Three RKNN graphs (~2.7 GB) in `/home/radxa/d1_models/minus-v0.3/`. Which model, where, and the files' checksums are set in [`models/d1_model.json`](models/d1_model.json). Downloaded from [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3) (`rknn/`) by `install.sh` and Settings → Minus Updates, verified by checksum. |
 
 OCR needs three files per generation, all present in the repo: a detection model that finds text regions, a recognition model that reads each region, and the character dictionary the output is decoded through. Each generation has its own dictionary, and the two are not interchangeable. `MINUS_OCR_MODEL_VERSION` picks one: `v6` (the default) or `v3`. The loader keeps each model paired with its own dictionary and thresholds, so they can't be mixed up. v6 was chosen on latency: 183ms p50 and 274ms p90 in production, and a tighter tail that keeps text-heavy ad frames under the hard timeout. A rotated-text classifier is also included, but Minus doesn't load it, since TV overlay text is never upside down. [`models/paddleocr/README.md`](models/paddleocr/README.md) has the details and checksums.
 
@@ -145,10 +145,9 @@ updates it with one button:
   `main`).
 - **ustreamer** — the `/home/radxa/ustreamer-garagehq` checkout against its
   branch; rebuilt when it changes.
-- **d1 model** — the files in `/home/radxa/d1_models/d1-ads-320/` against the
-  checksums the code pins in [`models/d1_model.json`](models/d1_model.json). d1 is
-  not published for download yet, so this only verifies the installed copy; once
-  the manifest names a Hugging Face repo, a new model arrives the same way as
+- **d1 model** (Minus v0.3) — the files in `/home/radxa/d1_models/minus-v0.3/` against
+  [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3) (`rknn/`), the repo
+  [`models/d1_model.json`](models/d1_model.json) names. A new model arrives the same way as
   code: after the code update it is downloaded, checked and swapped in.
 
 **Update now** pulls what's new (fast-forward only — it never overwrites local
@@ -209,7 +208,7 @@ Minus auto-detects the connected HDMI output, resolution, DRM plane, and audio d
 
 - [Minus-chrome-extension](https://github.com/garagehq/Minus-chrome-extension): the same idea for your browser, as a Chrome extension.
 - [garagehq/ustreamer](https://github.com/garagehq/ustreamer): our ustreamer fork with RK3588 MPP hardware encoding, NV12/NV24/BGR24 capture, and the 60fps blocking-overlay compositor.
-- [LiquidAI d1-omni](https://huggingface.co/LiquidAI): the decision model d1 is fine-tuned from. [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2) is the previous model (a vision-language model for an Axera card), on Hugging Face.
+- [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3): the decision model (Minus v0.3), fine-tuned from [LiquidAI d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M). [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2) is the previous model (a vision-language model for an Axera card), on Hugging Face.
 
 ## Support
 

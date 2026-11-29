@@ -4,7 +4,7 @@
 
 HDMI passthrough with real-time ML-based ad detection and blocking, all on the RK3588's 3-core NPU (OCR core 0, ASR core 1, d1 core 2; no add-on accelerator):
 - **PaddleOCR PP-OCRv6** on RK3588 NPU (~180ms p50 / ~275ms p90 per frame, 1.5s hard timeout). PP-OCRv3 ships alongside as a rollback (`MINUS_OCR_MODEL_VERSION=v3`); each generation is bound to its own dictionary and DB thresholds in `src/config.py`.
-- **d1** (`d1-ads-320`: Liquid's d1-omni-600M decision model fine-tuned for Minus) on RK3588 NPU core 2 — **one forward pass per question, ~0.8s per decision at 320×320** (3s soft / 4s hard timeout). Answers "is this an ad?" (`detect_ad`) and the autonomous-mode screen state (`query_image`). 98.6% on the 800-image holdout (minus-v0.2: 99.1%), screen-state check 93.8% (v0.2: 95.9%), 99.65% agreement on the Nov 2026 test set. Replaced minus-v0.2 (LFM2.5-VL-450M on an Axera AX-M1 card) on 2026-11-28; see *d1 Decision Model*. **"VLM" in Known Issues entries before 2026-11-28 means that Axera model**; internal names (`self.vlm`, `vlm_*` status keys and settings, blocking source `'vlm'`) were kept and now mean d1.
+- **d1** (model **Minus v0.3**, `minus-v0.3`, [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3): Liquid's d1-omni-600M decision model fine-tuned for Minus) on RK3588 NPU core 2 — **one forward pass per question, ~0.8s per decision at 320×320** (3s soft / 4s hard timeout). Answers "is this an ad?" (`detect_ad`) and the autonomous-mode screen state (`query_image`). 98.6% on the 800-image holdout (minus-v0.2: 99.1%), screen-state check 93.8% (v0.2: 95.9%), 99.65% agreement on the Nov 2026 test set. Replaced minus-v0.2 (LFM2.5-VL-450M on an Axera AX-M1 card) on 2026-11-28; see *d1 Decision Model*. **"VLM" in Known Issues entries before 2026-11-28 means that Axera model**; internal names (`self.vlm`, `vlm_*` status keys and settings, blocking source `'vlm'`) were kept and now mean d1.
 - **SenseVoice-small ASR on RK3588 NPU core 1** (since 2026-10-18; ~0.38s per 3s window, a window every 1s; Moonshine tiny-en on 3 CPU cores is the fallback). See [docs/ASR.md](docs/ASR.md) for the current decision rules (confirm, a calibrated veto against an unsure d1, the audio gate); the rest of this bullet describes the older Moonshine setup. Runs in a multiprocessing worker subprocess (mirrors the OCR/d1 worker pattern) for hard-timeout safety. **CONFIRM-ONLY** audio signal on top of OCR+VLM: decorates the block label (`+asr`) and does a gated mid-block rescue, but **never suppresses a block at start** (the old VETO was removed in 2026-05 — it was killing real ads VLM was sure about). Never fires blocking alone. Engine-selectable via `MINUS_ASR_ENGINE` (faster-whisper fallback for cool/idle hosts; on the thermally-throttled production box faster-whisper's fixed 30s encoder is ~3.3-5s/window — too slow, hence Moonshine which processes audio proportionally). Was whisper.cpp → faster-whisper → Moonshine. See [docs/ASR.md](docs/ASR.md) and *Moonshine ASR migration + decision-engine retune* under Known Issues.
 - **Spanish vocabulary practice** during ad blocks!
 
@@ -197,7 +197,7 @@ sudo systemctl start minus
 ```bash
 # Paths (override defaults for different installations)
 MINUS_USTREAMER_PATH=/path/to/ustreamer     # Default: /home/radxa/ustreamer-patched
-MINUS_D1_MODEL_DIR=/path/to/d1/model        # Default: local_dir in models/d1_model.json (/home/radxa/d1_models/d1-ads-320)
+MINUS_D1_MODEL_DIR=/path/to/d1/model        # Default: local_dir in models/d1_model.json (/home/radxa/d1_models/minus-v0.3)
 MINUS_D1_INPUT_SIZE=320                      # Default: input_size in models/d1_model.json; must match the graphs
 MINUS_D1_AD_THRESHOLD=0.5                    # P(ad) above which detect_ad says yes
 MINUS_D1_NPU_CORE=NPU_CORE_2                 # RKNNLite core mask name
@@ -533,10 +533,12 @@ Unlike the old GStreamer approach (limited to ~4fps), the ustreamer blocking mod
 
 ## d1 Decision Model
 
-**d1** (`d1-ads-320`): Liquid's **d1-omni-600M** fine-tuned for Minus, run as three fp16
+**d1** = the model **Minus v0.3** (`minus-v0.3`, Hugging Face `TheGarageDev/Minus-v0.3`, subfolder
+`rknn/`): Liquid's **d1-omni-600M** fine-tuned for Minus, run as three fp16
 RKNN graphs on **RK3588 NPU core 2** (`src/d1_decider.py`). Chosen by `models/d1_model.json`
 (name, local dir, input size, the three files pinned by sha256); `config.D1_MODEL_NAME` is
-the directory's name (logs, loading overlay). Replaced minus-v0.2 (LFM2.5-VL-450M on an
+the directory's name, `minus-v0.3` (logs, loading overlay). "d1" stays the engine's name in logs,
+the web UI and blocking labels (as "VLM" was for v0.1/v0.2). Replaced minus-v0.2 (LFM2.5-VL-450M on an
 Axera AX-M1 card) on 2026-11-28; nothing in Minus loads the Axera runtime any more.
 
 - **What d1 is.** A decision model, not a chat model: an LFM2.5-encoder trunk (bidirectional)
@@ -568,16 +570,18 @@ Axera AX-M1 card) on 2026-11-28; nothing in Minus loads the Axera runtime any mo
   The worker sits at ~2.9 GB RSS, Minus at ~4.6 GB overall: an 8 GB board is the minimum.
 - **Missing files:** Minus starts d1 only if `d1_decider.model_present()`; otherwise d1 is
   reported off (boot screen "d1  no model files", webui "d1: Off") and Minus runs OCR-only.
-- **Not on Hugging Face yet** (`hf_repo: null` in the manifest): copy the three graphs to
-  `/home/radxa/d1_models/d1-ads-320/`. The update check verifies them against the pinned
-  sha256 (first check hashes 2.7 GB once, then trusts the `.minus_model.json` marker) and
-  never offers a download until the manifest names a repo.
+- **Published** as `TheGarageDev/Minus-v0.3` (public; `rknn/` = the three graphs the box
+  downloads, plus the full transformers checkpoint, model card and `conversion/` scripts).
+  `install.sh` / `tools/minus_update.py --install-model` / Settings → Minus Updates download
+  `rknn/` into `/home/radxa/d1_models/minus-v0.3/` and verify it by sha256 (a hand-copied
+  install is hashed once, then the `.minus_model.json` marker is trusted). Keep anything but
+  the three graphs out of `rknn/`: every file there is part of the model the box installs.
 - Training, export and conversion live in the training repo (`/mnt/sandbox-ssd/d1-ads/` on the
   Thor: `train_d1_ads.py`, `export_d1_onnx.py`, `to_rknn.py`; rknn-toolkit2 2.3.2, target rk3588, fp16).
 
 On-disk layout:
 ```
-/home/radxa/d1_models/d1-ads-320/
+/home/radxa/d1_models/minus-v0.3/
 ├── vision_fp16.rknn          # (1, 400, 768) patches → (1, 100, 1024) vision prefix   196 MB
 ├── decide_ad_fp16.rknn       # prefix → (no, yes) logits                              1.1 GB
 └── decide_screen_fp16.rknn   # prefix → 5 screen-class logits                         1.4 GB
@@ -650,7 +654,7 @@ pkill -9 ustreamer    # Kill orphaned ustreamer
 ```
 
 **d1 not loading:**
-- Verify the three graphs exist in `/home/radxa/d1_models/d1-ads-320/` (the `local_dir` in `models/d1_model.json`) and match it: `sudo python3 tools/minus_update.py --install-model`
+- Verify the three graphs exist in `/home/radxa/d1_models/minus-v0.3/` (the `local_dir` in `models/d1_model.json`) and match it: `sudo python3 tools/minus_update.py --install-model`
 - `grep -E "\[d1\]|Decider" /tmp/minus.log` for the load error
 - Free RAM: d1 maps ~2.7 GB of host memory for the NPU
 

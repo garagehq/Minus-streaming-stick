@@ -32,12 +32,13 @@ It needs the GitHub CLI (`gh`) logged in with push access.
    `hf_repo`, `subfolder`, `input_size`, a new `local_dir` (so the old model stays
    on disk until the new one is verified), and the files' `size` / `sha256`:
    ```json
-   {"name": "d1-ads-320", "hf_repo": "TheGarageDev/Minus-d1", "subfolder": "rknn",
-    "revision": "main", "local_dir": "/home/radxa/d1_models/d1-ads-320", "input_size": 320,
+   {"name": "minus-v0.3", "hf_repo": "TheGarageDev/Minus-v0.3", "subfolder": "rknn",
+    "revision": "main", "local_dir": "/home/radxa/d1_models/minus-v0.3", "input_size": 320,
     "files": {"vision_fp16.rknn": {"size": 196169210, "sha256": "…"}, …}}
    ```
-   (`TheGarageDev/Minus-d1` is an example; d1-ads-320 is not published yet, so the
-   current manifest has `"hf_repo": null` and boxes only verify a copied-in model.)
+   (That is the current manifest: Minus v0.3. The next model is `Minus-v0.4` with
+   `local_dir` `/home/radxa/d1_models/minus-v0.4`. A manifest with `"hf_repo": null`
+   never downloads; boxes only verify a copied-in model.)
    Plus whatever code changes the new model needs (input size, question order).
 3. Merge to `main` and cut a release.
 

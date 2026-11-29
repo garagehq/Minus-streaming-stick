@@ -652,7 +652,7 @@ class SystemNotification(NotificationOverlay):
     def show_vlm_loading(self):
         """Show d1 loading notification."""
         try:
-            from config import D1_MODEL_NAME as VLM_MODEL_NAME
+            from config import D1_MODEL_LABEL as VLM_MODEL_NAME
         except Exception:
             VLM_MODEL_NAME = "d1 model"
         text = f"[ LOADING D1 ]\n\n{VLM_MODEL_NAME}"

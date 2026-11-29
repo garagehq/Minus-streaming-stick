@@ -129,25 +129,23 @@ re-convert them.
 
 ### 6. Install d1 (Optional)
 
-d1 (`d1-ads-320`, Liquid's d1-omni-600M fine-tuned for Minus) is the decision model: it says
+d1 (the model is Minus v0.3, `minus-v0.3`: Liquid's d1-omni-600M fine-tuned for Minus) is the decision model: it says
 whether a frame is an ad and, for autonomous mode, what state the screen is in. It runs on the
 RK3588's NPU core 2 through `rknnlite`, the same runtime as OCR; there is nothing else to
 install. Minus runs without it, in OCR-only mode, but detection quality drops substantially.
 
-d1 is three RKNN graphs (~2.7 GB). It is not on Hugging Face yet, so copy them onto the box:
+d1 is three RKNN graphs (~2.7 GB) in the `rknn/` folder of
+[TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3). `install.sh` downloads
+them; to do it by hand:
 
 ```bash
-mkdir -p /home/radxa/d1_models/d1-ads-320
-# from the machine that has them (the training box keeps them in d1-ads/onnx/ft320/):
-scp vision_fp16.rknn decide_ad_fp16.rknn decide_screen_fp16.rknn \
-    radxa@<box>:/home/radxa/d1_models/d1-ads-320/
-
-# verify against the checksums in models/d1_model.json (prints "already installed" when they match)
+# download into /home/radxa/d1_models/minus-v0.3, verified against the sha256 in models/d1_model.json
+# (prints "already installed" when the files are already there and match)
 sudo python3 tools/minus_update.py --install-model
 ```
 
-Which files, where, and their sha256: [`models/d1_model.json`](../models/d1_model.json). When the
-manifest names a Hugging Face repo, `install.sh` and Settings → Minus Updates download it instead.
+Which files, where, and their sha256: [`models/d1_model.json`](../models/d1_model.json).
+Settings → Minus Updates re-checks them and downloads a new model when the manifest changes.
 d1 maps its weights into host RAM for the NPU, so the d1 worker holds ~2.9 GB.
 
 ---
@@ -161,7 +159,7 @@ All configuration can be done via environment variables:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MINUS_USTREAMER_PATH` | `/home/radxa/ustreamer-patched` | Path to ustreamer binary |
-| `MINUS_D1_MODEL_DIR` | `/home/radxa/d1_models/d1-ads-320` (from `models/d1_model.json`) | d1 model directory |
+| `MINUS_D1_MODEL_DIR` | `/home/radxa/d1_models/minus-v0.3` (from `models/d1_model.json`) | d1 model directory |
 | `MINUS_D1_INPUT_SIZE` | `320` (from `models/d1_model.json`) | d1 input size; must match the graphs |
 | `MINUS_D1_AD_THRESHOLD` | `0.5` | P(ad) above which d1 says ad |
 | `MINUS_OCR_MODEL_DIR` | `models/paddleocr` in the repo | OCR model directory |
@@ -316,7 +314,7 @@ sudo systemctl restart minus
 
 ### d1 Not Working
 
-1. Check model files: `ls -l /home/radxa/d1_models/d1-ads-320/` (three `.rknn` files)
+1. Check model files: `ls -l /home/radxa/d1_models/minus-v0.3/` (three `.rknn` files)
 2. Verify them: `sudo python3 tools/minus_update.py --install-model`
 3. Check the load log: `grep -E "\[d1\]|Decider" /tmp/minus.log`
 4. Check free RAM: d1 needs ~3 GB

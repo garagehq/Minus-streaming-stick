@@ -108,7 +108,7 @@ class MinusConfig:
 
 # External paths (configurable via environment variables)
 USTREAMER_PATH = _get_env_path('MINUS_USTREAMER_PATH', '/home/radxa/ustreamer-patched')
-# Decision model: d1-omni-600M (Liquid), fine-tuned for Minus to answer two questions
+# Decision model: Minus v0.3 = d1-omni-600M (Liquid), fine-tuned for Minus to answer two questions
 # about a frame in one forward pass — "is this an ad?" (yes/no, detect_ad) and the
 # autonomous-mode screen state (PLAYING/PAUSED/DIALOG/MENU/SCREENSAVER, query_image).
 # It runs as RKNN fp16 graphs on the RK3588's own NPU core 2 (OCR uses core 0, ASR
@@ -127,11 +127,13 @@ def _manifest():
 
 _D1_MANIFEST = _manifest()
 D1_MODEL_DIR = _get_env_path('MINUS_D1_MODEL_DIR',
-                             _D1_MANIFEST.get('local_dir') or '/home/radxa/d1_models/d1-ads-320')
+                             _D1_MANIFEST.get('local_dir') or '/home/radxa/d1_models/minus-v0.3')
 D1_INPUT_SIZE = int(os.environ.get('MINUS_D1_INPUT_SIZE', _D1_MANIFEST.get('input_size') or 320))
 # Name shown in logs and on-screen messages: the model directory's name
-# (e.g. 'd1-ads-320'), so it is right even with MINUS_D1_MODEL_DIR set.
+# (e.g. 'minus-v0.3'), so it is right even with MINUS_D1_MODEL_DIR set.
 D1_MODEL_NAME = Path(D1_MODEL_DIR).name
+# The same, as people read it: 'minus-v0.3' -> 'Minus v0.3' (boot screen, overlay).
+D1_MODEL_LABEL = ('Minus ' + D1_MODEL_NAME[len('minus-'):]) if D1_MODEL_NAME.startswith('minus-v') else D1_MODEL_NAME
 # PaddleOCR det/rec RKNN models. They ship in the repository
 # (models/paddleocr/, see its README) so a fresh clone needs no download;
 # the legacy rknn-llm demo path is only used when the repo copy is absent.

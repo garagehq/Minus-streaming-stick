@@ -343,7 +343,8 @@ def test_switching_to_a_new_model_is_a_manifest_change(tmp_path, hf):
 
 def test_manifest_and_config_agree():
     m = json.loads((ROOT / 'models' / 'd1_model.json').read_text())
-    assert m['name'] == 'd1-ads-320' and m['local_dir'].endswith('/d1-ads-320')
+    assert m['name'] == 'minus-v0.3' and m['local_dir'].endswith('/minus-v0.3')
+    assert m['hf_repo'] == 'TheGarageDev/Minus-v0.3' and m['subfolder'] == 'rknn'
     import config
     if not os.environ.get('MINUS_D1_MODEL_DIR'):
         assert config.D1_MODEL_DIR == m['local_dir']
@@ -800,3 +801,9 @@ def test_dropin_matches_the_repo_unit():
     unit = (ROOT / 'minus.service').read_text()
     for line in ('KillMode=mixed', 'TimeoutStopSec=30'):
         assert line in unit and line in mu.UNIT_DROPIN
+
+
+def test_model_label_is_the_release_name():
+    import config
+    if not os.environ.get('MINUS_D1_MODEL_DIR'):
+        assert config.D1_MODEL_NAME == 'minus-v0.3' and config.D1_MODEL_LABEL == 'Minus v0.3'

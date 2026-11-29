@@ -7,7 +7,7 @@ Build with:
 
 Note: Models are external and must be present at runtime:
     - PaddleOCR models: models/paddleocr/ in this repository (or MINUS_OCR_MODEL_DIR)
-    - d1 model: /home/radxa/d1_models/d1-ads-320/ (models/d1_model.json)
+    - d1 model: /home/radxa/d1_models/minus-v0.3/ (models/d1_model.json)
 
 The executable expects these to be in their standard locations.
 """

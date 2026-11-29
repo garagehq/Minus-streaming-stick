@@ -35,7 +35,7 @@ class TestD1ModelPresent(unittest.TestCase):
 
     def test_no_dir(self):
         from d1_decider import model_present
-        self.assertFalse(model_present('/nonexistent/d1-ads-320'))
+        self.assertFalse(model_present('/nonexistent/minus-v0.3'))
 
     def test_minus_gates_on_the_model_not_an_axera_card(self):
         src = (ROOT / 'minus.py').read_text()

@@ -10,7 +10,7 @@ Minus is an HDMI passthrough device that detects and blocks advertisements in re
 
 **ML Pipeline (all on the RK3588's 3-core NPU):**
 - **PaddleOCR PP-OCRv6** on NPU core 0 (~180ms p50 / ~275ms p90 per frame) — detects text-based ad indicators, and reads an ad's own countdown to know how long to hold the block
-- **d1** (Liquid's d1-omni-600M fine-tuned for Minus, `d1-ads-320`) on NPU core 2 (~0.8s per decision at 320×320, one forward pass, no tokens generated) — is this frame an ad, and the screen state for autonomous mode
+- **d1** (model Minus v0.3, `minus-v0.3`: Liquid's d1-omni-600M fine-tuned for Minus) on NPU core 2 (~0.8s per decision at 320×320, one forward pass, no tokens generated) — is this frame an ad, and the screen state for autonomous mode
 - Both workers run in dedicated **subprocesses** (`src/ocr_worker.py`, `src/decider_worker.py`) with hard timeouts so a stuck NPU inference can never freeze the detection loop. The worker processes ship with warmup inferences, keepalive pings, and soft/hard timeout escalation.
 
 **Detection Methods:**

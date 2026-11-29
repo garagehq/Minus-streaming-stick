@@ -207,7 +207,7 @@ from drm import probe_drm_output
 from v4l2 import probe_v4l2_device
 from ustreamer_proc import kill_ustreamer
 import ustreamer_proc
-from config import MinusConfig, USTREAMER_PATH, OCR_MODEL_DIR, D1_MODEL_NAME, D1_MODEL_DIR
+from config import MinusConfig, USTREAMER_PATH, OCR_MODEL_DIR, D1_MODEL_LABEL, D1_MODEL_DIR
 from capture import UstreamerCapture
 from screenshots import ScreenshotManager
 from skip_detection import check_skip_opportunity, extract_ad_seconds_remaining
@@ -3558,7 +3558,7 @@ class Minus:
 
         vlm_loaded = False
         for attempt in range(1, 4):
-            logger.info(f"Loading the d1 model ({D1_MODEL_NAME})... attempt {attempt}/3")
+            logger.info(f"Loading the d1 model ({D1_MODEL_LABEL}, {D1_MODEL_DIR})... attempt {attempt}/3")
             try:
                 if self.vlm.load_model():
                     logger.info("d1 model loaded successfully")
@@ -3701,9 +3701,9 @@ class Minus:
         elif getattr(self, 'vlm_disabled', False):
             lines.append(('off', 'd1', 'disabled'))
         elif getattr(vlm, 'is_ready', False):
-            lines.append(('ok', 'd1', 'decision model  NPU'))
+            lines.append(('ok', 'd1', f"{D1_MODEL_LABEL}  NPU"))
         else:
-            lines.append(('wait', 'd1', 'loading the decision model'))
+            lines.append(('wait', 'd1', f"loading {D1_MODEL_LABEL}"))
 
         asr = getattr(self, 'asr', None)
         if asr is None:
