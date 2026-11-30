@@ -32,7 +32,7 @@ It needs the GitHub CLI (`gh`) logged in with push access.
    `hf_repo`, `subfolder`, `input_size`, a new `local_dir` (so the old model stays
    on disk until the new one is verified), and the files' `size` / `sha256`:
    ```json
-   {"name": "minus-v0.3", "hf_repo": "TheGarageDev/Minus-v0.3", "subfolder": "rknn",
+   {"name": "minus-v0.3", "hf_repo": "garagehq/Minus-v0.3", "subfolder": "rknn",
     "revision": "main", "local_dir": "/home/radxa/d1_models/minus-v0.3", "input_size": 320,
     "files": {"vision_fp16.rknn": {"size": 196169210, "sha256": "…"}, …}}
    ```

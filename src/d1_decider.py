@@ -1,6 +1,6 @@
 """d1: Minus's ad / screen-state decider on the RK3588's own NPU.
 
-The model is Minus v0.3 (huggingface.co/TheGarageDev/Minus-v0.3): Liquid's d1-omni-600M, fine-tuned on Minus's frames to answer two questions about a TV
+The model is Minus v0.3 (huggingface.co/garagehq/Minus-v0.3): Liquid's d1-omni-600M, fine-tuned on Minus's frames to answer two questions about a TV
 frame in one forward pass, with no generated tokens:
 
   - "Is this TV frame an advertisement?"                (yes / no)

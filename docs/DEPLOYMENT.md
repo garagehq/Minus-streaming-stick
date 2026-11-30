@@ -135,7 +135,7 @@ RK3588's NPU core 2 through `rknnlite`, the same runtime as OCR; there is nothin
 install. Minus runs without it, in OCR-only mode, but detection quality drops substantially.
 
 d1 is three RKNN graphs (~2.7 GB) in the `rknn/` folder of
-[TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3). `install.sh` downloads
+[garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3). `install.sh` downloads
 them; to do it by hand:
 
 ```bash

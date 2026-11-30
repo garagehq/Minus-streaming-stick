@@ -115,7 +115,7 @@ Minus uses three models, all on the RK3588's NPU (one core each), and they are d
 |---|---|---|
 | **PaddleOCR PP-OCRv6** (detection + recognition; PP-OCRv3 also ships as a rollback) | NPU core 0 | **In this repository**, at [`models/paddleocr/`](../models/paddleocr/). Nothing to download. |
 | **SenseVoice-small** (speech recognition) | NPU core 1 | Hugging Face (`happyme531/SenseVoiceSmall-RKNN2`), ~490 MB → `/home/radxa/asr_models/sensevoice-rknn/`. `install.sh` downloads it. |
-| **d1** (model Minus v0.3, `minus-v0.3`: d1-omni-600M fine-tuned for ads + screen state, 320×320, fp16) | NPU core 2 | Three RKNN graphs (~2.7 GB) → `/home/radxa/d1_models/minus-v0.3/`, pinned by sha256 in [`models/d1_model.json`](../models/d1_model.json). Downloaded from [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3) (`rknn/`) by `install.sh`. |
+| **d1** (model Minus v0.3, `minus-v0.3`: d1-omni-600M fine-tuned for ads + screen state, 320×320, fp16) | NPU core 2 | Three RKNN graphs (~2.7 GB) → `/home/radxa/d1_models/minus-v0.3/`, pinned by sha256 in [`models/d1_model.json`](../models/d1_model.json). Downloaded from [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3) (`rknn/`) by `install.sh`. |
 
 The OCR models are ~17 MB for both generations and ship with the code, so a fresh clone can read ad
 UI text immediately. See [`models/paddleocr/README.md`](../models/paddleocr/README.md)

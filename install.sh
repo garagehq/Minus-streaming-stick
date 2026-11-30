@@ -183,7 +183,7 @@ PYEOF
 )"
 step 5 "Installing the d1 model (${D1_FROM}, ~2.7 GB)..."
 # Which model and where it goes is models/d1_model.json (Minus v0.3:
-# https://huggingface.co/TheGarageDev/Minus-v0.3, rknn/); the same code
+# https://huggingface.co/garagehq/Minus-v0.3, rknn/); the same code
 # downloads model updates from Settings -> Minus Updates. Files already
 # present are verified by checksum, not downloaded again.
 mkdir -p /var/lib/minus

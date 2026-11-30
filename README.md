@@ -4,12 +4,12 @@
 
 [Slides From HOPE Talk](https://bit.ly/4hv295g)
 
-[Model: Minus v0.3 on Hugging Face](https://huggingface.co/TheGarageDev/Minus-v0.3)
+[Model: Minus v0.3 on Hugging Face](https://huggingface.co/garagehq/Minus-v0.3)
  
 
 Minus is an open-source HDMI box that sits between your streaming device and your TV. It watches the video feed, detects ads with ML models running locally on its own NPUs, then mutes and covers them until your show comes back. Instead of the ad you get something useful, like a Spanish vocabulary card.
 
-Nothing leaves your living room. There is no cloud service, no subscription, and no account. The OCR, the d1 decision model ([Minus v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3), which `install.sh` downloads for you), and the speech recognition all run on the device. The one exception is something you have to switch on yourself: you can choose to share anonymous snapshots of blocked ads to help train the next model. It's off by default; see [docs/PRIVACY.md](docs/PRIVACY.md).
+Nothing leaves your living room. There is no cloud service, no subscription, and no account. The OCR, the d1 decision model ([Minus v0.3](https://huggingface.co/garagehq/Minus-v0.3), which `install.sh` downloads for you), and the speech recognition all run on the device. The one exception is something you have to switch on yourself: you can choose to share anonymous snapshots of blocked ads to help train the next model. It's off by default; see [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ![Minus blocking an ad and showing a Spanish vocabulary card instead](docs/images/blocking-overlay.jpg)
 
@@ -47,7 +47,7 @@ When the votes say "ad", audio mutes immediately and the screen switches to an o
 
 ## The model
 
-The decision model is **Minus v0.3** ([TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3); "d1" in the logs and the web UI): [LiquidAI's d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M) fine-tuned on frames captured from real TV streams (the same data as the earlier minus-v0.2 vision-language model, plus 11k frames from the box's November footage). d1 is a decision model, not a chat model: it reads the frame and the question in one forward pass and scores the answers directly, with no tokens generated, so latency is constant. It answers two questions:
+The decision model is **Minus v0.3** ([garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3); "d1" in the logs and the web UI): [LiquidAI's d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M) fine-tuned on frames captured from real TV streams (the same data as the earlier minus-v0.2 vision-language model, plus 11k frames from the box's November footage). d1 is a decision model, not a chat model: it reads the frame and the question in one forward pass and scores the answers directly, with no tokens generated, so latency is constant. It answers two questions:
 
 - "Is this TV frame an advertisement?" (yes / no), for blocking.
 - "What state is this TV screen in?" (playing / paused / dialog / menu / screensaver), for autonomous mode.
@@ -71,7 +71,7 @@ The two models are distributed differently, which trips people up when setting u
 | Model | Runs on | Where it comes from |
 |---|---|---|
 | PaddleOCR PP-OCRv6 detection + recognition (default), plus PP-OCRv3 as a rollback | RK3588 NPU | **In this repository**, [`models/paddleocr/`](models/paddleocr/). ~17 MB for both generations, nothing to download. |
-| Minus v0.3 (d1: d1-omni-600M fine-tune) | RK3588 NPU core 2 | Three RKNN graphs (~2.7 GB) in `/home/radxa/d1_models/minus-v0.3/`. Which model, where, and the files' checksums are set in [`models/d1_model.json`](models/d1_model.json). Downloaded from [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3) (`rknn/`) by `install.sh` and Settings → Minus Updates, verified by checksum. |
+| Minus v0.3 (d1: d1-omni-600M fine-tune) | RK3588 NPU core 2 | Three RKNN graphs (~2.7 GB) in `/home/radxa/d1_models/minus-v0.3/`. Which model, where, and the files' checksums are set in [`models/d1_model.json`](models/d1_model.json). Downloaded from [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3) (`rknn/`) by `install.sh` and Settings → Minus Updates, verified by checksum. |
 
 OCR needs three files per generation, all present in the repo: a detection model that finds text regions, a recognition model that reads each region, and the character dictionary the output is decoded through. Each generation has its own dictionary, and the two are not interchangeable. `MINUS_OCR_MODEL_VERSION` picks one: `v6` (the default) or `v3`. The loader keeps each model paired with its own dictionary and thresholds, so they can't be mixed up. v6 was chosen on latency: 183ms p50 and 274ms p90 in production, and a tighter tail that keeps text-heavy ad frames under the hard timeout. A rotated-text classifier is also included, but Minus doesn't load it, since TV overlay text is never upside down. [`models/paddleocr/README.md`](models/paddleocr/README.md) has the details and checksums.
 
@@ -148,7 +148,7 @@ updates it with one button:
 - **ustreamer** — the `/home/radxa/ustreamer-garagehq` checkout against its
   branch; rebuilt when it changes.
 - **d1 model** (Minus v0.3) — the files in `/home/radxa/d1_models/minus-v0.3/` against
-  [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3) (`rknn/`), the repo
+  [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3) (`rknn/`), the repo
   [`models/d1_model.json`](models/d1_model.json) names. A new model arrives the same way as
   code: after the code update it is downloaded, checked and swapped in.
 
@@ -210,7 +210,7 @@ Minus auto-detects the connected HDMI output, resolution, DRM plane, and audio d
 
 - [Minus-chrome-extension](https://github.com/garagehq/Minus-chrome-extension): the same idea for your browser, as a Chrome extension.
 - [garagehq/ustreamer](https://github.com/garagehq/ustreamer): our ustreamer fork with RK3588 MPP hardware encoding, NV12/NV24/BGR24 capture, and the 60fps blocking-overlay compositor.
-- [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3): the decision model (Minus v0.3), fine-tuned from [LiquidAI d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M). [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2) is the previous model (a vision-language model for an Axera card), on Hugging Face.
+- [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3): the decision model (Minus v0.3), fine-tuned from [LiquidAI d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M).
 
 ## Support
 

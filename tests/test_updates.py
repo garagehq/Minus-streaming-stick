@@ -344,7 +344,7 @@ def test_switching_to_a_new_model_is_a_manifest_change(tmp_path, hf):
 def test_manifest_and_config_agree():
     m = json.loads((ROOT / 'models' / 'd1_model.json').read_text())
     assert m['name'] == 'minus-v0.3' and m['local_dir'].endswith('/minus-v0.3')
-    assert m['hf_repo'] == 'TheGarageDev/Minus-v0.3' and m['subfolder'] == 'rknn'
+    assert m['hf_repo'] == 'garagehq/Minus-v0.3' and m['subfolder'] == 'rknn'
     import config
     if not os.environ.get('MINUS_D1_MODEL_DIR'):
         assert config.D1_MODEL_DIR == m['local_dir']

@@ -1,7 +1,7 @@
 {
   "name": "minus-v0.3",
   "description": "Minus v0.3: d1-omni-600M fine-tuned for Minus (ad yes/no + 5-way screen state), 320x320 input, RKNN fp16 for the RK3588 NPU",
-  "hf_repo": "TheGarageDev/Minus-v0.3",
+  "hf_repo": "garagehq/Minus-v0.3",
   "subfolder": "rknn",
   "revision": "main",
   "local_dir": "/home/radxa/d1_models/minus-v0.3",

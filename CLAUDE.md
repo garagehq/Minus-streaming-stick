@@ -4,7 +4,7 @@
 
 HDMI passthrough with real-time ML-based ad detection and blocking, all on the RK3588's 3-core NPU (OCR core 0, ASR core 1, d1 core 2; no add-on accelerator):
 - **PaddleOCR PP-OCRv6** on RK3588 NPU (~180ms p50 / ~275ms p90 per frame, 1.5s hard timeout). PP-OCRv3 ships alongside as a rollback (`MINUS_OCR_MODEL_VERSION=v3`); each generation is bound to its own dictionary and DB thresholds in `src/config.py`.
-- **d1** (model **Minus v0.3**, `minus-v0.3`, [TheGarageDev/Minus-v0.3](https://huggingface.co/TheGarageDev/Minus-v0.3): Liquid's d1-omni-600M decision model fine-tuned for Minus) on RK3588 NPU core 2 — **one forward pass per question, ~0.8s per decision at 320×320** (3s soft / 4s hard timeout). Answers "is this an ad?" (`detect_ad`) and the autonomous-mode screen state (`query_image`). 98.6% on the 800-image holdout (minus-v0.2: 99.1%), screen-state check 93.8% (v0.2: 95.9%), 99.65% agreement on the Nov 2026 test set. Replaced minus-v0.2 (LFM2.5-VL-450M on an Axera AX-M1 card) on 2026-11-28; see *d1 Decision Model*. **"VLM" in Known Issues entries before 2026-11-28 means that Axera model**; internal names (`self.vlm`, `vlm_*` status keys and settings, blocking source `'vlm'`) were kept and now mean d1.
+- **d1** (model **Minus v0.3**, `minus-v0.3`, [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3): Liquid's d1-omni-600M decision model fine-tuned for Minus) on RK3588 NPU core 2 — **one forward pass per question, ~0.8s per decision at 320×320** (3s soft / 4s hard timeout). Answers "is this an ad?" (`detect_ad`) and the autonomous-mode screen state (`query_image`). 98.6% on the 800-image holdout (minus-v0.2: 99.1%), screen-state check 93.8% (v0.2: 95.9%), 99.65% agreement on the Nov 2026 test set. Replaced minus-v0.2 (LFM2.5-VL-450M on an Axera AX-M1 card) on 2026-11-28; see *d1 Decision Model*. **"VLM" in Known Issues entries before 2026-11-28 means that Axera model**; internal names (`self.vlm`, `vlm_*` status keys and settings, blocking source `'vlm'`) were kept and now mean d1.
 - **SenseVoice-small ASR on RK3588 NPU core 1** (since 2026-10-18; ~0.38s per 3s window, a window every 1s; Moonshine tiny-en on 3 CPU cores is the fallback). See [docs/ASR.md](docs/ASR.md) for the current decision rules (confirm, a calibrated veto against an unsure d1, the audio gate); the rest of this bullet describes the older Moonshine setup. Runs in a multiprocessing worker subprocess (mirrors the OCR/d1 worker pattern) for hard-timeout safety. **CONFIRM-ONLY** audio signal on top of OCR+VLM: decorates the block label (`+asr`) and does a gated mid-block rescue, but **never suppresses a block at start** (the old VETO was removed in 2026-05 — it was killing real ads VLM was sure about). Never fires blocking alone. Engine-selectable via `MINUS_ASR_ENGINE` (faster-whisper fallback for cool/idle hosts; on the thermally-throttled production box faster-whisper's fixed 30s encoder is ~3.3-5s/window — too slow, hence Moonshine which processes audio proportionally). Was whisper.cpp → faster-whisper → Moonshine. See [docs/ASR.md](docs/ASR.md) and *Moonshine ASR migration + decision-engine retune* under Known Issues.
 - **Spanish vocabulary practice** during ad blocks!
 
@@ -533,7 +533,7 @@ Unlike the old GStreamer approach (limited to ~4fps), the ustreamer blocking mod
 
 ## d1 Decision Model
 
-**d1** = the model **Minus v0.3** (`minus-v0.3`, Hugging Face `TheGarageDev/Minus-v0.3`, subfolder
+**d1** = the model **Minus v0.3** (`minus-v0.3`, Hugging Face `garagehq/Minus-v0.3`, subfolder
 `rknn/`): Liquid's **d1-omni-600M** fine-tuned for Minus, run as three fp16
 RKNN graphs on **RK3588 NPU core 2** (`src/d1_decider.py`). Chosen by `models/d1_model.json`
 (name, local dir, input size, the three files pinned by sha256); `config.D1_MODEL_NAME` is
@@ -570,7 +570,7 @@ Axera AX-M1 card) on 2026-11-28; nothing in Minus loads the Axera runtime any mo
   The worker sits at ~2.9 GB RSS, Minus at ~4.6 GB overall: an 8 GB board is the minimum.
 - **Missing files:** Minus starts d1 only if `d1_decider.model_present()`; otherwise d1 is
   reported off (boot screen "d1  no model files", webui "d1: Off") and Minus runs OCR-only.
-- **Published** as `TheGarageDev/Minus-v0.3` (public; `rknn/` = the three graphs the box
+- **Published** as `garagehq/Minus-v0.3` (public; `rknn/` = the three graphs the box
   downloads, plus the full transformers checkpoint, model card and `conversion/` scripts).
   `install.sh` / `tools/minus_update.py --install-model` / Settings → Minus Updates download
   `rknn/` into `/home/radxa/d1_models/minus-v0.3/` and verify it by sha256 (a hand-copied
