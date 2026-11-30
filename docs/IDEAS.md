@@ -1,6 +1,6 @@
 # Minus - Future Ideas & Use Cases
 
-A brainstorm of potential directions for leveraging Minus's unique position as an HDMI passthrough with dual NPUs, real-time video processing, and overlay capabilities.
+A brainstorm of potential directions for leveraging Minus's unique position as an HDMI passthrough with a 3-core NPU, real-time video processing, and overlay capabilities.
 
 ---
 

@@ -17,10 +17,11 @@ The device sits between a Fire TV and a display, detecting ads and replacing the
 
 ## Key Architecture Decisions
 
-### Why Dual NPUs?
+### Why three detectors on one NPU?
 - OCR is fast but only catches text-based ad indicators
-- VLM provides semantic understanding but is slower
-- Running both in parallel covers more ad types
+- d1 looks at the whole frame (semantic understanding) but is slower
+- ASR hears ad language when the picture is ambiguous
+- Each gets its own core of the RK3588's 3-core NPU, so they run in parallel with no add-on card
 - Weighted voting prevents false positives
 
 ### Why ustreamer Blocking Mode?

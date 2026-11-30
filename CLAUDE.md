@@ -2072,7 +2072,7 @@ This prevents false zombie detection when the audio thread is actually alive and
 - 60s cooldown prevents thrash.
 - `get_latency_stats()` exposes samples/P50/P95/max via `/api/health` under `subsystems.vlm.latency`.
 
-Axera telemetry (`axcl-smi info --temp / --npu / --cmm`) is wired into `/api/health` at `subsystems.vlm.axera` and exposed as Prometheus gauges `minus_axera_*` for alerting on temperature or memory pressure.
+Axera telemetry (`axcl-smi`, `subsystems.vlm.axera`, Prometheus `minus_axera_*`) was removed with the Axera card on 2026-11-28; the latency window and auto-recovery above now guard d1.
 
 **⚠️ Correction (Apr 2026):** The "NPU drift to degraded state" framing turned out to be wrong. Controlled experiments (removed 2026-11-28, in git history: `docs/VLM_NPU_DEGRADATION.md`) confirmed:
 - Latency is **deterministically image-dependent**, not a state that drifts in over time.

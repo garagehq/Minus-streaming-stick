@@ -2,7 +2,7 @@
 
 ## Overview
 
-Minus is an HDMI passthrough device that detects and blocks advertisements in real-time using dual NPU machine learning.
+Minus is an HDMI passthrough device that detects and blocks advertisements in real-time using machine learning on the RK3588's 3-core NPU (OCR, speech recognition and the d1 decision model, one core each; no add-on accelerator).
 
 ## Core Features
 
