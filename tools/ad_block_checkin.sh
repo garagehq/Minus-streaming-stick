@@ -50,13 +50,9 @@ esac
         || echo '(unavailable)'
     echo '```'
     echo
-    echo '### Axera NPU state (axcl-smi)'
+    echo '### RK3588 NPU load (core 0 OCR, core 1 ASR, core 2 d1)'
     echo '```'
-    {
-        axcl-smi info --temp 2>&1
-        axcl-smi info --npu  2>&1
-        axcl-smi info --cmm  2>&1
-    } | head -30
+    sudo -n cat /sys/kernel/debug/rknpu/load 2>&1 | head -5
     echo '```'
     echo
     echo "### Recent minus errors (last ${WINDOW_MIN}m)"

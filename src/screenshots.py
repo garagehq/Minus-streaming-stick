@@ -1,7 +1,7 @@
 """
 Screenshot management for Minus.
 
-Handles saving screenshots for ad detection and VLM training data collection.
+Handles saving screenshots for ad detection and d1 training data collection.
 Organizes screenshots into separate folders by type for easy training data preparation.
 
 Deduplication uses perceptual difference hashing (dHash):
@@ -52,7 +52,7 @@ class ScreenshotManager:
     Screenshots are organized into separate directories:
     - ads/         OCR-detected ads (for training ad detection)
     - non_ads/     User paused = false positives (for training non-ad detection)
-    - vlm_spastic/ VLM uncertainty cases (for analyzing VLM behavior)
+    - vlm_spastic/ d1 uncertainty cases (for analyzing d1 behavior)
     - static/      Static screen suppression (still frames with ad text)
     """
 
@@ -224,7 +224,7 @@ class ScreenshotManager:
 
     def save_non_ad_screenshot(self, frame):
         """
-        Save screenshot for VLM training (content that should NOT be classified as ads).
+        Save screenshot for d1 training (content that should NOT be classified as ads).
 
         Called when user pauses blocking, indicating a false positive.
         """
@@ -248,7 +248,7 @@ class ScreenshotManager:
 
     def save_static_ad_screenshot(self, frame):
         """
-        Save screenshot when static screen suppression kicks in (for VLM training).
+        Save screenshot when static screen suppression kicks in (for d1 training).
 
         These screenshots represent still/static ads that should NOT trigger blocking
         (e.g., paused video with ad overlay, YouTube landing page with sponsored content).
@@ -273,9 +273,9 @@ class ScreenshotManager:
 
     def save_vlm_spastic_screenshot(self, frame, consecutive_count):
         """
-        Save screenshot when VLM is "spastic" - detected ads 2-5 times then changed its mind.
+        Save screenshot when d1 is "spastic" - detected ads 2-5 times then changed its mind.
 
-        This captures potential false positive cases where VLM was uncertain.
+        This captures potential false positive cases where d1 was uncertain.
         """
         if not self._should_save(frame, 'vlm_spastic'):
             return

@@ -253,16 +253,16 @@ class FakeHF:
 
 @pytest.fixture
 def hf(monkeypatch):
-    files = {'axera/model.axmodel': b'weights-v1' * 100, 'axera/sub/layer.axmodel': b'layer' * 50,
-             'axera/tokenizer.json': b'{"t": 1}', 'other/ignored.bin': b'nope'}
-    srv = FakeHF('Org/Minus-v0.1', files)
+    files = {'rknn/model.rknn': b'weights-v1' * 100, 'rknn/sub/layer.rknn': b'layer' * 50,
+             'rknn/config.json': b'{"t": 1}', 'other/ignored.bin': b'nope'}
+    srv = FakeHF('Org/Minus-d1-v1', files)
     monkeypatch.setattr(updates, 'HF_ENDPOINT', srv.url)
     yield srv
     srv.close()
 
 
-def manifest(tmp_path, name='minus-v0.1', repo='Org/Minus-v0.1', dirname='minus-v0.1'):
-    return {'name': name, 'hf_repo': repo, 'subfolder': 'axera', 'revision': 'main',
+def manifest(tmp_path, name='d1-v1', repo='Org/Minus-d1-v1', dirname='d1-v1'):
+    return {'name': name, 'hf_repo': repo, 'subfolder': 'rknn', 'revision': 'main',
             'local_dir': str(tmp_path / 'models' / dirname)}
 
 
@@ -270,13 +270,13 @@ def test_model_not_installed_then_installed(tmp_path, hf):
     m = manifest(tmp_path)
     st = updates.check_model(m)
     assert st['error'] is None and st['installed'] is None and st['updatable'] is True
-    assert sorted(st['changed_files']) == ['model.axmodel', 'sub/layer.axmodel', 'tokenizer.json']
+    assert sorted(st['changed_files']) == ['config.json', 'model.rknn', 'sub/layer.rknn']
     updates.update_model(m, log=lambda *a: None)
     local = Path(m['local_dir'])
-    assert (local / 'model.axmodel').read_bytes() == b'weights-v1' * 100
+    assert (local / 'model.rknn').read_bytes() == b'weights-v1' * 100
     assert not (local / 'README.md').exists() and not (local / 'ignored.bin').exists()
     st = updates.check_model(m)
-    assert st['up_to_date'] is True and st['installed'] == 'minus-v0.1' and st['installed_commit'] == 'abc1234'
+    assert st['up_to_date'] is True and st['installed'] == 'd1-v1' and st['installed_commit'] == 'abc1234'
 
 
 def test_hand_installed_copy_is_adopted_once(tmp_path, hf):
@@ -284,8 +284,8 @@ def test_hand_installed_copy_is_adopted_once(tmp_path, hf):
     local = Path(m['local_dir'])
     (local / 'sub').mkdir(parents=True)
     for rel, data in hf.files.items():
-        if rel.startswith('axera/'):
-            (local / rel[len('axera/'):]).write_bytes(data)
+        if rel.startswith('rknn/'):
+            (local / rel[len('rknn/'):]).write_bytes(data)
     (local / 'eval.log').write_text('local extra')
     st = updates.check_model(m)
     assert st['up_to_date'] is True and (local / updates.MARKER_NAME).exists()
@@ -297,16 +297,16 @@ def test_only_changed_files_download_and_extras_survive(tmp_path, hf):
     updates.update_model(m, log=lambda *a: None)
     local = Path(m['local_dir'])
     (local / 'eval.log').write_text('keep me')
-    hf.files['axera/model.axmodel'] = b'weights-v2' * 100
+    hf.files['rknn/model.rknn'] = b'weights-v2' * 100
     hf.sha = 'def5678abc'
     hf.downloads.clear()
     st = updates.check_model(m)
-    assert st['up_to_date'] is False and st['changed_files'] == ['model.axmodel']
+    assert st['up_to_date'] is False and st['changed_files'] == ['model.rknn']
     updates.update_model(m, log=lambda *a: None)
-    assert hf.downloads == ['axera/model.axmodel']
-    assert (local / 'model.axmodel').read_bytes() == b'weights-v2' * 100
+    assert hf.downloads == ['rknn/model.rknn']
+    assert (local / 'model.rknn').read_bytes() == b'weights-v2' * 100
     assert (local / 'eval.log').read_text() == 'keep me'
-    assert (local.with_name(local.name + '.prev') / 'model.axmodel').read_bytes() == b'weights-v1' * 100
+    assert (local.with_name(local.name + '.prev') / 'model.rknn').read_bytes() == b'weights-v1' * 100
     assert updates.check_model(m)['up_to_date'] is True
 
 
@@ -320,39 +320,69 @@ def test_readme_change_on_hf_is_not_an_update(tmp_path, hf):
 def test_corrupt_download_is_rejected_and_old_model_kept(tmp_path, hf, monkeypatch):
     m = manifest(tmp_path)
     updates.update_model(m, log=lambda *a: None)
-    hf.files['axera/model.axmodel'] = b'weights-v2' * 100
+    hf.files['rknn/model.rknn'] = b'weights-v2' * 100
     remote = updates.hf_model_files(m)
-    remote[1]['model.axmodel']['sha256'] = '0' * 64          # what HF promises != what arrives
+    remote[1]['model.rknn']['sha256'] = '0' * 64          # what HF promises != what arrives
     with pytest.raises(RuntimeError, match='checksum'):
         updates.update_model(m, remote=remote, log=lambda *a: None)
-    assert (Path(m['local_dir']) / 'model.axmodel').read_bytes() == b'weights-v1' * 100
+    assert (Path(m['local_dir']) / 'model.rknn').read_bytes() == b'weights-v1' * 100
 
 
 def test_switching_to_a_new_model_is_a_manifest_change(tmp_path, hf):
-    """Minus v0.2 = models/vlm_model.json pointing elsewhere: the check sees the
+    """A new model = models/d1_model.json pointing elsewhere: the check sees the
     new model isn't installed, the update downloads it to its own dir."""
     v1 = manifest(tmp_path)
     updates.update_model(v1, log=lambda *a: None)
-    v2 = manifest(tmp_path, name='minus-v0.2', dirname='minus-v0.2')
+    v2 = manifest(tmp_path, name='d1-v2', dirname='d1-v2')
     st = updates.check_model(v2)
     assert st['installed'] is None and st['updatable'] is True
     updates.update_model(v2, log=lambda *a: None)
-    assert updates.check_model(v2)['installed'] == 'minus-v0.2'
+    assert updates.check_model(v2)['installed'] == 'd1-v2'
     assert Path(v1['local_dir']).exists()            # the old model stays put
 
 
 def test_manifest_and_config_agree():
-    m = json.loads((ROOT / 'models' / 'vlm_model.json').read_text())
-    assert m['hf_repo'] == 'TheGarageDev/Minus-v0.2' and m['subfolder'] == 'axera'
-    assert m['name'] == 'minus-v0.2' and m['local_dir'].endswith('/minus-v0.2')
+    m = json.loads((ROOT / 'models' / 'd1_model.json').read_text())
+    assert m['name'] == 'minus-v0.3' and m['local_dir'].endswith('/minus-v0.3')
+    assert m['hf_repo'] == 'garagehq/Minus-v0.3' and m['subfolder'] == 'rknn'
     import config
-    if not os.environ.get('MINUS_VLM_MODEL_DIR'):
-        assert config.VLM_MODEL_DIR == m['local_dir']
+    if not os.environ.get('MINUS_D1_MODEL_DIR'):
+        assert config.D1_MODEL_DIR == m['local_dir']
+    if not os.environ.get('MINUS_D1_INPUT_SIZE'):
+        assert config.D1_INPUT_SIZE == m['input_size']
 
 
 def test_env_overrides_the_manifest_dir(monkeypatch, tmp_path):
-    monkeypatch.setenv('MINUS_VLM_MODEL_DIR', str(tmp_path / 'x'))
+    monkeypatch.setenv('MINUS_D1_MODEL_DIR', str(tmp_path / 'x'))
     assert updates.load_manifest()['local_dir'] == str(tmp_path / 'x')
+
+
+def _unpublished(tmp_path, files):
+    import hashlib
+    return {'name': 'd1-test', 'hf_repo': None, 'subfolder': '', 'revision': 'main',
+            'local_dir': str(tmp_path / 'd1-test'),
+            'files': {rel: {'size': len(b), 'sha256': hashlib.sha256(b).hexdigest()}
+                      for rel, b in files.items()}}
+
+
+def test_unpublished_model_is_verified_locally_never_downloaded(tmp_path):
+    files = {'vision_fp16.rknn': b'v' * 100, 'decide_ad_fp16.rknn': b'a' * 50}
+    m = _unpublished(tmp_path, files)
+    st = updates.check_model(m)
+    assert st['error'] is None and st['installed'] is None
+    assert st['updatable'] is False and 'not published' in st['reason']
+    with pytest.raises(RuntimeError, match='not published'):
+        updates.update_model(m, log=lambda *a: None)
+    local = Path(m['local_dir'])
+    local.mkdir()
+    for rel, b in files.items():
+        (local / rel).write_bytes(b)
+    st = updates.check_model(m)
+    assert st['up_to_date'] is True and st['installed'] == 'd1-test' and st['updatable'] is False
+    (local / 'vision_fp16.rknn').write_bytes(b'x' * 100)          # same size, wrong bytes
+    (local / updates.MARKER_NAME).unlink()
+    st = updates.check_model(m)
+    assert st['up_to_date'] is False and st['changed_files'] == ['vision_fp16.rknn']
 
 
 # ------------------------------------------------------------- the updater run
@@ -624,7 +654,7 @@ def test_wait_healthy_needs_a_stable_process_and_the_vlm(monkeypatch, tmp_path):
     monkeypatch.setattr(mu, 'main_pid', lambda: next(pids))
     monkeypatch.setattr(mu, 'status_json', lambda: {'vlm_ready': clock[0] > 80})
     assert mu.wait_healthy(240, need_vlm=True) is True
-    assert clock[0] > 80                                          # waited for the VLM, not just the UI
+    assert clock[0] > 80                                          # waited for d1, not just the UI
     clock[0] = 0.0
     monkeypatch.setattr(mu, 'status_json', lambda: {'vlm_ready': False})
     assert mu.wait_healthy(240, need_vlm=True) is False          # model never loads -> roll back
@@ -771,3 +801,9 @@ def test_dropin_matches_the_repo_unit():
     unit = (ROOT / 'minus.service').read_text()
     for line in ('KillMode=mixed', 'TimeoutStopSec=30'):
         assert line in unit and line in mu.UNIT_DROPIN
+
+
+def test_model_label_is_the_release_name():
+    import config
+    if not os.environ.get('MINUS_D1_MODEL_DIR'):
+        assert config.D1_MODEL_NAME == 'minus-v0.3' and config.D1_MODEL_LABEL == 'Minus v0.3'

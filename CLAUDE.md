@@ -2,10 +2,10 @@
 
 ## Overview
 
-HDMI passthrough with real-time ML-based ad detection and blocking using dual NPUs (OCR + ASR on the RK3588 NPU, the VLM on the Axera NPU):
+HDMI passthrough with real-time ML-based ad detection and blocking, all on the RK3588's 3-core NPU (OCR core 0, ASR core 1, d1 core 2; no add-on accelerator):
 - **PaddleOCR PP-OCRv6** on RK3588 NPU (~180ms p50 / ~275ms p90 per frame, 1.5s hard timeout). PP-OCRv3 ships alongside as a rollback (`MINUS_OCR_MODEL_VERSION=v3`); each generation is bound to its own dictionary and DB thresholds in `src/config.py`.
-- **minus-v0.2** (fine-tuned LFM2.5-VL-450M, [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2)) on Axera LLM 8850 NPU — **prefill-only on 16 fused decoder layers, ~0.37s per frame deterministic** (1.5s soft / 2s hard timeout). 99.1% on the 800-image holdout measured on the NPU (minus-v0.1: 95.6%), screen-state check 95.9% (v0.1: always MENU). The LFM family replaced FastVLM-0.5B iter4 (May 2026), structurally simpler (no KV cache, no autoregressive decode for `detect_ad` OR autonomous-mode `query_image`, no ml_dtypes bfloat16 ceremony). Both inference paths share one model — no FastVLM dependency anymore. See *FastVLM iter4 → LFM2.5-VL Migration* under Known Issues.
-- **SenseVoice-small ASR on RK3588 NPU core 1** (since 2026-10-18; ~0.38s per 3s window, a window every 1s; Moonshine tiny-en on 3 CPU cores is the fallback). See [docs/ASR.md](docs/ASR.md) for the current decision rules (confirm, a calibrated veto against an unsure VLM, the audio gate); the rest of this bullet describes the older Moonshine setup. Runs in a multiprocessing worker subprocess (mirrors OCR/VLM worker pattern) for hard-timeout safety. **CONFIRM-ONLY** audio signal on top of OCR+VLM: decorates the block label (`+asr`) and does a gated mid-block rescue, but **never suppresses a block at start** (the old VETO was removed in 2026-05 — it was killing real ads VLM was sure about). Never fires blocking alone. Engine-selectable via `MINUS_ASR_ENGINE` (faster-whisper fallback for cool/idle hosts; on the thermally-throttled production box faster-whisper's fixed 30s encoder is ~3.3-5s/window — too slow, hence Moonshine which processes audio proportionally). Was whisper.cpp → faster-whisper → Moonshine. See [docs/ASR.md](docs/ASR.md) and *Moonshine ASR migration + decision-engine retune* under Known Issues.
+- **d1** (model **Minus v0.3**, `minus-v0.3`, [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3): Liquid's d1-omni-600M decision model fine-tuned for Minus) on RK3588 NPU core 2 — **one forward pass per question, ~0.8s per decision at 320×320** (3s soft / 4s hard timeout). Answers "is this an ad?" (`detect_ad`) and the autonomous-mode screen state (`query_image`). 98.6% on the 800-image holdout (minus-v0.2: 99.1%), screen-state check 93.8% (v0.2: 95.9%), 99.65% agreement on the Nov 2026 test set. Replaced minus-v0.2 (LFM2.5-VL-450M on an Axera AX-M1 card) on 2026-11-28; see *d1 Decision Model*. **"VLM" in Known Issues entries before 2026-11-28 means that Axera model**; internal names (`self.vlm`, `vlm_*` status keys and settings, blocking source `'vlm'`) were kept and now mean d1.
+- **SenseVoice-small ASR on RK3588 NPU core 1** (since 2026-10-18; ~0.38s per 3s window, a window every 1s; Moonshine tiny-en on 3 CPU cores is the fallback). See [docs/ASR.md](docs/ASR.md) for the current decision rules (confirm, a calibrated veto against an unsure d1, the audio gate); the rest of this bullet describes the older Moonshine setup. Runs in a multiprocessing worker subprocess (mirrors the OCR/d1 worker pattern) for hard-timeout safety. **CONFIRM-ONLY** audio signal on top of OCR+VLM: decorates the block label (`+asr`) and does a gated mid-block rescue, but **never suppresses a block at start** (the old VETO was removed in 2026-05 — it was killing real ads VLM was sure about). Never fires blocking alone. Engine-selectable via `MINUS_ASR_ENGINE` (faster-whisper fallback for cool/idle hosts; on the thermally-throttled production box faster-whisper's fixed 30s encoder is ~3.3-5s/window — too slow, hence Moonshine which processes audio proportionally). Was whisper.cpp → faster-whisper → Moonshine. See [docs/ASR.md](docs/ASR.md) and *Moonshine ASR migration + decision-engine retune* under Known Issues.
 - **Spanish vocabulary practice** during ad blocks!
 
 ## Documentation
@@ -19,8 +19,7 @@ HDMI passthrough with real-time ML-based ad detection and blocking using dual NP
 | [docs/DEBUG_GLITCHES.md](docs/DEBUG_GLITCHES.md) | Video glitch debugging notes |
 | [docs/FPS_DEBUGGING.md](docs/FPS_DEBUGGING.md) | FPS tracking and optimization |
 | [docs/AUDIO.md](docs/AUDIO.md) | Audio passthrough documentation |
-| [docs/ASR.md](docs/ASR.md) | ASR (SenseVoice on the RK3588 NPU since 2026-10-18; Moonshine CPU fallback): confirms blocks, vetoes VLM-alone blocks on show dialog, audio gate |
-| [docs/VLM_NPU_DEGRADATION.md](docs/VLM_NPU_DEGRADATION.md) | Investigation of "NPU degradation" — root cause is per-image output-length variance; fix is `max_new_tokens` cap |
+| [docs/ASR.md](docs/ASR.md) | ASR (SenseVoice on the RK3588 NPU since 2026-10-18; Moonshine CPU fallback): confirms blocks, vetoes d1-alone blocks on show dialog, audio gate |
 | [docs/IR_TRANSMITTER.md](docs/IR_TRANSMITTER.md) | IR transmitter for the REI 8K HDMI switch (PWM3 on pin 38) — wiring, NEC codes, API, troubleshooting |
 | [docs/IR_RECEIVER.md](docs/IR_RECEIVER.md) | IR receiver eval on pin 3 (`gpiochip4 11`) — bench-tested decode of NEC remotes, gotchas, sketch for a future `IRReceiver` module |
 | [docs/STATUS_LEDS.md](docs/STATUS_LEDS.md) | WS2812B status strip on SPI0 MOSI (pin 19) — wiring, state catalogue, API, encoding rationale |
@@ -48,11 +47,11 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
               ┌───────────────┴───────────────┐
               │                               │
      ┌────────┴────────┐           ┌──────────┴──────────┐
-     │   OCR Worker    │           │    VLM Worker       │
+     │   OCR Worker    │           │    d1 Worker        │
      │  ┌───────────┐  │           │  ┌───────────────┐  │
-     │  │ PaddleOCR │  │           │  │  LFM2.5-VL    │  │
-     │  │ RK3588 NPU│  │           │  │ Axera LLM 8850│  │
-     │  │ ~200ms    │  │           │  │ ~0.37s        │  │
+     │  │ PaddleOCR │  │           │  │ d1-omni-600M  │  │
+     │  │ NPU core 0│  │           │  │ NPU core 2    │  │
+     │  │ ~200ms    │  │           │  │ ~0.8s         │  │
      │  └───────────┘  │           │  └───────────────┘  │
      └────────┬────────┘           └──────────┬──────────┘
               │                               │
@@ -70,7 +69,7 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 - No X11 required - uses DRM/KMS directly via kmssink
 - **Auto-detects HDMI output, resolution, and DRM plane** at startup
 - Works with both 4K and 1080p displays (uses display's preferred resolution)
-- Both ML workers run concurrently on separate NPUs
+- The OCR, ASR and d1 workers run concurrently, one per NPU core (no contention measured)
 - Display runs independently at 30fps without any stutter
 
 ## Key Files
@@ -83,9 +82,9 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `src/audio.py` | GStreamer audio passthrough with mute control |
 | `src/ocr.py` | PaddleOCR on RKNN NPU, keyword detection |
 | `src/ocr_worker.py` | Process-based OCR with hard timeout, warmup, and keepalive |
-| `src/vlm.py` | LFM2.5-VL-450M on Axera NPU — prefill-only `detect_ad` (argmax YES/NO logits) + prefill-only `query_image` (first-token class logit) |
-| `src/vlm_worker.py` | Process-based VLM with hard timeout, warmup, and keepalive |
-| `src/autonomous_mode.py` | Autonomous mode - VLM-guided YouTube playback |
+| `src/d1_decider.py` | d1 on RK3588 NPU core 2 (`D1Manager`) — `detect_ad` (P(yes) over yes/no) + `query_image` (top screen class); numpy preprocessing matching d1's; `model_present()` |
+| `src/decider_worker.py` | Process-based d1 (`DeciderProcess`) with hard timeout, warmup, and keepalive |
+| `src/autonomous_mode.py` | Autonomous mode - d1-guided YouTube playback |
 | `src/health.py` | Unified health monitor for all subsystems |
 | `src/webui.py` | Flask web UI for remote monitoring/control |
 | `src/fire_tv.py` | Fire TV ADB remote control for ad skipping |
@@ -105,7 +104,7 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `src/capture.py` | UstreamerCapture class for snapshot capture |
 | `src/screenshots.py` | ScreenshotManager with dHash dedup + blank rejection |
 | `src/contribute.py` | **Opt-in, default-off** anonymous ad-snapshot contribution (same ingest server + dataset as the Chrome extension). Frames from blocked ads only, 10-min local cool-down, a user pause retracts that ad's frames, opt-out deletes the queue. See docs/PRIVACY.md |
-| `src/updates.py` | Release checks (Settings → Minus Updates): code vs GitHub release / upstream branch, ustreamer, VLM model vs Hugging Face (`models/vlm_model.json`) |
+| `src/updates.py` | Release checks (Settings → Minus Updates): code vs GitHub release / upstream branch, ustreamer, d1 model vs the checksums pinned in `models/d1_model.json` (vs Hugging Face once it names a repo) |
 | `tools/minus_update.py` | The updater behind "Update now" and `install.sh` step 5 (`--install-model`): two phases (new code handles the model), restart, rollback |
 | `src/boot_screen.py` | Boot splash hand-off (`release_plymouth`) and the animated INITIALIZING / bouncing NO SIGNAL screens (NV12 frames built with numpy, pushed to an appsrc) |
 | `tools/render_screens.py` | Renders the screen art (`assets/screens/minus/`, layout.json) from the bundled fonts (`assets/fonts/`) |
@@ -133,8 +132,8 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `stop.sh` | Graceful shutdown script |
 | `minus.service` | systemd service file |
 | `screenshots/ads/` | OCR-detected ads (for training) |
-| `screenshots/non_ads/` | User paused = false positives (for training). For VLM-only blocks, the saved frame is the *VLM-triggering frame* (cached on each `is_ad=True` verdict) rather than the current frame at pause time. |
-| `screenshots/vlm_spastic/` | VLM uncertainty cases (for analysis) |
+| `screenshots/non_ads/` | User paused = false positives (for training). For d1-only blocks, the saved frame is the *d1-triggering frame* (cached on each `is_ad=True` verdict) rather than the current frame at pause time. |
+| `screenshots/vlm_spastic/` | d1 uncertainty cases (ad 2-5 times, then not; for analysis) |
 | `screenshots/static/` | Static screen suppression (still frames) |
 
 ## Running
@@ -198,7 +197,10 @@ sudo systemctl start minus
 ```bash
 # Paths (override defaults for different installations)
 MINUS_USTREAMER_PATH=/path/to/ustreamer     # Default: /home/radxa/ustreamer-patched
-MINUS_VLM_MODEL_DIR=/path/to/vlm/models     # Default: local_dir in models/vlm_model.json (/home/radxa/axera_models/minus-v0.2)
+MINUS_D1_MODEL_DIR=/path/to/d1/model        # Default: local_dir in models/d1_model.json (/home/radxa/d1_models/minus-v0.3)
+MINUS_D1_INPUT_SIZE=320                      # Default: input_size in models/d1_model.json; must match the graphs
+MINUS_D1_AD_THRESHOLD=0.5                    # P(ad) above which detect_ad says yes
+MINUS_D1_NPU_CORE=NPU_CORE_2                 # RKNNLite core mask name
 MINUS_OCR_MODEL_DIR=/path/to/ocr/models     # Default: models/paddleocr/ in the repo
                                             # (falls back to /home/radxa/rknn-llm/.../paddleocr)
 
@@ -208,7 +210,7 @@ MINUS_ANIMATION_END=0.25         # Unblocking animation duration (seconds)
 MINUS_FRAME_STALE_THRESHOLD=5.0  # Health check frame freshness (seconds)
 MINUS_DYNAMIC_COOLDOWN=0.5       # Wait after screen becomes dynamic (seconds)
 MINUS_SCENE_CHANGE_THRESHOLD=0.01  # Frame difference threshold for scene change
-MINUS_VLM_ALONE_THRESHOLD=5      # Consecutive VLM detections needed to trigger alone
+MINUS_VLM_ALONE_THRESHOLD=5      # Consecutive d1 detections needed to trigger alone
 ```
 
 ## Performance
@@ -222,9 +224,9 @@ MINUS_VLM_ALONE_THRESHOLD=5      # Consecutive VLM detections needed to trigger 
 | Audio mute/unmute | **INSTANT** (volume element mute property) |
 | ustreamer MJPEG stream | **~60fps** (MPP hardware encoding at 4K) |
 | OCR latency | **100-200ms** capture + **~180ms p50 / ~275ms p90** inference (PP-OCRv6) |
-| VLM latency | **~0.37s per frame deterministic** (LFM2.5-VL fused-prefill; vision ~185ms + 16 fused layers ~185ms; no decode) |
-| VLM model load | **~9-11s** (17 axengine sessions + 256MB embeds mmap + 4 warmup inferences + keepalive thread) |
-| Snapshot capture | **~100ms** (4K JPEG fetch ~85ms + 1/4-scale DCT decode ~17ms); OCR+VLM share a 0.2s limiter, OCR reads the screen every ~0.5s |
+| d1 latency | **~0.8s per decision, near-constant** (320×320: vision ~320ms + decision graph ~450ms; same with OCR and ASR busy) |
+| d1 model load | **~10-20s** (3 RKNN graphs, 2.7 GB, + 4 warmup inferences) |
+| Snapshot capture | **~100ms** (4K JPEG fetch ~85ms + 1/4-scale DCT decode ~17ms); OCR+d1 share a 0.2s limiter, OCR reads the screen every ~0.5s |
 | OCR image size | 960x540 (downscaled from 4K for speed) |
 | ustreamer quality | 80% JPEG (MPP encoder) |
 | Animation start | **0.3s** (fast blocking response) |
@@ -529,139 +531,82 @@ Unlike the old GStreamer approach (limited to ~4fps), the ustreamer blocking mod
 - Keeps only last 50 screenshots by default
 - Configurable via `--max-screenshots`
 
-## VLM Model
+## d1 Decision Model
 
-**minus-v0.2** (fine-tuned LFM2.5-VL-450M, [TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2))
-on Axera LLM 8850 NPU (fused-layer prefill, no decode). The model is chosen by
-`models/vlm_model.json`; `config.VLM_MODEL_NAME` is the model directory's name (used in logs and the
-loading overlay). See *minus-v0.2* below for what changed from minus-v0.1.
-- `detect_ad()` is **prefill-only**: vision encoder (~185ms) → 16 fused
-  decoder layers (~185ms) → post (LM head) → last-token vocab logits.
-  Decision is `argmax of max(YES_logits) vs max(NO_logits)` over the 4
-  spelling variants each (`Yes`/`yes`/` Yes`/` yes` etc.). Calibrated on
-  an 800-image holdout, measured on the NPU: **minus-v0.2 99.1% accuracy, 99.8% ad-recall, 98.5%
-  non-ad-recall** (minus-v0.1: 95.6% / 93.8% / 97.5%).
-  Also exposes a softmax-normalized `p_yes_norm` over the {YES,NO}
-  subspace for an optional tunable threshold via env
-  `MINUS_VLM_AD_THRESHOLD` (default `0.5` ≡ argmax; gain from tuning is
-  small since argmax is already at 99%).
-- `query_image()` is **also prefill-only** — autonomous-mode screen
-  classification (`PLAYING / PAUSED / DIALOG / MENU / SCREENSAVER`)
-  uses the same prefill loop and looks up the first-token logit for
-  each class (max over no-leading-space and leading-space spellings),
-  returns the class with the highest logit. The `max_new_tokens`
-  parameter is kept for API compatibility but **ignored** — there is
-  no decode loop and per-layer decode axmodels are not shipped with
-  this v2 build (only `post_d.axmodel`). Latency ~370ms, same as
-  `detect_ad`.
-- **~0.37s** deterministic inference (vision ~185ms + prefill ~185ms;
-  the descriptive-paragraph latency pathology that plagued the 1.5B
-  is structurally impossible — both inference paths are fixed-length
-  prefill, no decode).
-- **~9-11s** model load: 17 axengine sessions (1 vision + 16 fused
-  layers + 1 post) + 256MB embed.npy mmap + tokenizer.json. Faster
-  than FastVLM iter4's ~14s.
-- Uses Python axengine + `PreTrainedTokenizerFast` (no transformers
-  AutoTokenizer / CLIPImageProcessor / ml_dtypes — those FastVLM
-  dependencies are gone).
-- Vision preprocessing: direct bilinear resize to 512×512, normalize
-  `(x/255 - 0.5)/0.5`, patchify into `(1, 1024, 768)` for the vision
-  encoder. DO NOT substitute FastVLM's `expand2square` + CLIPImageProcessor —
-  the fine-tune was on this exact preprocessing.
-- The classification prompt MUST stay byte-exact (LFM chat template
-  with BOS + IM_START + system + IM_END):
-  `"Is this an advertisement? Answer Yes or No."` with system
-  `"You are a helpful multimodal assistant by Liquid AI."`. Likewise
-  for the screen prompt — see the comment block on `SCREEN_QUERY_PROMPT`
-  in `src/autonomous_mode.py`.
-- `confidence` returned by `detect_ad` is `p_yes_norm` if ad else
-  `1 - p_yes_norm`, feeding the existing confidence-weighted sliding
-  window directly.
+**d1** = the model **Minus v0.3** (`minus-v0.3`, Hugging Face `garagehq/Minus-v0.3`, subfolder
+`rknn/`): Liquid's **d1-omni-600M** fine-tuned for Minus, run as three fp16
+RKNN graphs on **RK3588 NPU core 2** (`src/d1_decider.py`). Chosen by `models/d1_model.json`
+(name, local dir, input size, the three files pinned by sha256); `config.D1_MODEL_NAME` is
+the directory's name, `minus-v0.3` (logs, loading overlay). "d1" stays the engine's name in logs,
+the web UI and blocking labels (as "VLM" was for v0.1/v0.2). Replaced minus-v0.2 (LFM2.5-VL-450M on an
+Axera AX-M1 card) on 2026-11-28; nothing in Minus loads the Axera runtime any more.
 
-**Process-based architecture (`src/vlm_worker.py`):**
-- VLM runs in a separate process for hard timeout capability
-- Uses 'spawn' multiprocessing method to avoid "can only join a child process" errors from axengine
+- **What d1 is.** A decision model, not a chat model: an LFM2.5-encoder trunk (bidirectional)
+  reads the SigLIP2 vision prefix and a fixed question, and a small decision head scores the
+  answer options. No tokens are generated, so latency is near-constant.
+- **Two questions, baked into the graphs** (the question text, mask and RoPE are constants):
+  `decide_ad_fp16.rknn` → logits `(no, yes)`; `decide_screen_fp16.rknn` → logits over
+  `PLAYING / PAUSED / DIALOG / MENU / SCREENSAVER`. `vision_fp16.rknn` runs once per call and
+  feeds either. Each decision graph carries its own copy of the trunk (1.1 / 1.4 GB).
+- `detect_ad(path)` → `(is_ad, "Yes (p=…)", elapsed, confidence)`: `p_yes = softmax(logits)[1]`,
+  `is_ad = p_yes > MINUS_D1_AD_THRESHOLD` (0.5); confidence is `p_yes` or `1 - p_yes`, feeding
+  the confidence-weighted sliding window directly.
+- `query_image(path, prompt)` → `(class, elapsed)`: argmax over the five screen classes. The
+  prompt is ignored (d1's screen question is fixed in the graph); `SCREEN_QUERY_PROMPT` is
+  only logged.
+- **Preprocessing** (`d1_decider.patches`, matches d1's own for a square frame): squash the
+  frame to 320×320 (bilinear, no aspect correction: the fine-tune was on squashed frames),
+  scale to [-1, 1], cut into 16×16 patches in (row, column, channel) order → `(1, 400, 768)`.
+- **Accuracy** (PyTorch; NPU gives the same yes/no on 40/40 frames, max p difference 0.04):
+  800-image holdout **98.6%** (v0.2 99.1%), screen check **93.8%** on 193 frames (v0.2 95.9%),
+  Nov 2026 test set (3,185 frames where box label and v0.2 agree) **99.65%**. Other builds:
+  256×256 98.4% at 0.55s, 384×384 98.75% at 1.5s, 512×512 98.9% at 2.7s.
+- **Latency** on core 2: vision ~320ms + decision ~450ms = **~0.8s**, unchanged with OCR (core 0)
+  and ASR (core 1) busy. Splitting one call over 3 cores gave nothing; plain int8 broke the
+  decision graph.
+- **Memory:** the NPU has no RAM of its own, so the weights (2.7 GB) are host RAM, mapped for
+  the NPU (shows as RssShmem). rknnlite also keeps each `.rknn` file in `RKNNLite.rknn_data`
+  after `init_runtime`; `load_model` drops it (2.7 GB of duplicate RAM; outputs bit-identical).
+  The worker sits at ~2.9 GB RSS, Minus at ~4.6 GB overall: an 8 GB board is the minimum.
+- **Missing files:** Minus starts d1 only if `d1_decider.model_present()`; otherwise d1 is
+  reported off (boot screen "d1  no model files", webui "d1: Off") and Minus runs OCR-only.
+- **Published** as `garagehq/Minus-v0.3` (public; `rknn/` = the three graphs the box
+  downloads, plus the full transformers checkpoint, model card and `conversion/` scripts).
+  `install.sh` / `tools/minus_update.py --install-model` / Settings → Minus Updates download
+  `rknn/` into `/home/radxa/d1_models/minus-v0.3/` and verify it by sha256 (a hand-copied
+  install is hashed once, then the `.minus_model.json` marker is trusted). Keep anything but
+  the three graphs out of `rknn/`: every file there is part of the model the box installs.
+- Training, export and conversion live in the training repo (`/mnt/sandbox-ssd/d1-ads/` on the
+  Thor: `train_d1_ads.py`, `export_d1_onnx.py`, `to_rknn.py`; rknn-toolkit2 2.3.2, target rk3588, fp16).
+
+On-disk layout:
+```
+/home/radxa/d1_models/minus-v0.3/
+├── vision_fp16.rknn          # (1, 400, 768) patches → (1, 100, 1024) vision prefix   196 MB
+├── decide_ad_fp16.rknn       # prefix → (no, yes) logits                              1.1 GB
+└── decide_screen_fp16.rknn   # prefix → 5 screen-class logits                         1.4 GB
+```
+
+**Process-based architecture (`src/decider_worker.py`, `DeciderProcess`):**
+- d1 runs in a separate process for hard timeout capability ('spawn' start method)
 - **Soft/Hard timeout strategy** to avoid unnecessary restarts:
-  - Soft timeout (1.5s): Returns immediately with "TIMEOUT", but worker keeps running
-  - Hard timeout (2.0s): Only kills worker if inference is truly stuck
+  - Soft timeout (3.0s): Returns immediately with "TIMEOUT", but worker keeps running
+  - Hard timeout (4.0s): Only kills worker if inference is truly stuck
   - Restart threshold: 3 consecutive soft timeouts trigger a hard kill
   - Late responses are drained on next request and counters reset
 - 4 warmup inferences at startup with varied content (noise, gradients, edges, mixed)
-- Keepalive thread runs dummy inference every 20s during idle to prevent NPU cold-start
-- Worker process loads model once (~9-11s for LFM2), processes requests via Queue
-
-**Two inference modes (both prefill-only on the same model):**
-- `detect_ad(image_path)` → `(is_ad, response_text, elapsed, confidence)` — ad/not-ad classification via `argmax(max(YES_logits), max(NO_logits))` (with optional `MINUS_VLM_AD_THRESHOLD` on `p_yes_norm`). ~370ms deterministic.
-- `query_image(image_path, prompt, max_new_tokens=8)` → `(response_text, elapsed)` — autonomous-mode screen classification. Same prefill, but the last-position logits are looked up at the FIRST-TOKEN of each of `PLAYING / PAUSED / DIALOG / MENU / SCREENSAVER` (max over no-leading-space and leading-space variants), argmax over the 5 classes returns the class name. `max_new_tokens` ignored. **Hard 320-token prefill window:** the full tokenised prompt (chat template + 256 image tokens + question) MUST stay ≤320 tokens — the axmodels were compiled for `PREFILL_LEN=320` and the prompt is right-padded; overflow silently truncates the `[IM_START] assistant\n` suffix → garbage last-position logits. `load_model()` fails loud if either cached prompt overflows; `query_image` returns `"PROMPT_TOO_LONG"` for on-the-fly oversized prompts. The current screen prompt tokenises to 312 — 8 tokens of headroom; do not lengthen `SCREEN_QUERY_PROMPT` without re-measuring.
-
-Both modes share the same model. Concurrent callers (detection loop calling `detect_ad`, autonomous mode calling `query_image`) are serialized by `VLMProcess._call_lock` so they cannot cross responses on the shared queue or race on the timeout / latency state. See *VLMProcess Cross-Thread Race* under Known Issues for the full rationale.
-
-On-disk layout (identical for minus-v0.1 and minus-v0.2; the updater keeps the previous model as `<dir>.prev`):
-```
-/home/radxa/axera_models/minus-v0.2/
-├── vision_encoder_512.axmodel              # Vision encoder (input "pixel_values")
-├── fused_models/
-│   ├── l{0,1,3,4,6,7,9,11,13,15}_conv_fused.axmodel   # 10× conv layers
-│   └── l{2,5,8,10,12,14}_attn_fused.axmodel           # 6× attn layers
-├── decode_models/
-│   └── post_d.axmodel                      # Post/LM-head (no per-layer decode models shipped)
-├── embed.npy                               # Embedding table (FP32, mmap'd, 256MB)
-└── tokenizer.json                          # PreTrainedTokenizerFast format
-```
-
-**Why LFM2.5-VL instead of FastVLM-0.5B iter4?** (benchmarks in `/home/radxa/axera_models/BENCHMARKS.md`)
-| Aspect | LFM2.5-VL fused-v2 | FastVLM-0.5B iter4 |
-|--------|--------------------|---------------------|
-| Inference time | **~0.37s deterministic** | ~0.44s |
-| Holdout accuracy / ad-rec / non-ad-rec | **97.0% / 94.8% / 99.2%** | 94.75% / 94.25% / 95.25% |
-| Decoder architecture | 16 fused-layer axmodels (10 conv + 6 attn) | 24 separate p128 layers + KV cache |
-| KV-cache management | **none — no decode loop** | required (max_seq_len=1023 hard constraint) |
-| Custom utils dir / bfloat16 | **none** | `LlavaConfig`/`InferManager`/`expand2square` + ml_dtypes |
-| Image tokens | 256 (16×16 grid) | 64 (8×8 grid) |
-| `query_image` (autonomous mode) | **same model, prefill-only logit lookup** | decode-based, ~1.0s, p128-limited |
-| Prefill window | 320 (axmodel-locked) | 128 (p128 single-chunk) |
-| Parameters | 0.45B | 0.5B |
-
-Non-ad-recall jumped from 95.25% → 99.2% — the iter4 home-screen false-positive class is essentially eliminated at the model level. `query_image` no longer needs decode infrastructure, so there is no longer a separate FastVLM model loaded for autonomous mode — one model serves both paths.
-
-### minus-v0.2 (Oct 2026)
-
-Drop-in replacement for minus-v0.1 (same files, prompts, token ids, 320-token window, latency). Numbers measured on
-the box's NPU, v0.1 → v0.2: 800-image holdout 95.6% → **99.1%** (25 → 1 missed ads, 10 → 6 false positives); 328
-frames v0.1 got wrong or flip-flopped on 83.2% → **95.1%**; screen-state check (193 hand-labeled frames) 13.5% →
-**95.9%**. What changed:
-
-- **Trained on the box's input.** `_encode_image` squashes the frame to 512×512; every earlier model was trained on
-  aspect-correct resizes and lost ~2.5 points to that mismatch (v0.1's server copy: 99.1% on normal input, 96.5% squashed).
-- **New data:** 19,133 frames the box saved 2026-10-07 → 10-26, labels checked by two models plus a visual review.
-  `vlm_spastic/` frames were again mostly show content (342 of 440 kept), not ads.
-- **A trained screen-state head.** v0.1 answered MENU to every `query_image` (29,974 / 29,979 on a box), so autonomous
-  mode ran on its OCR guards. v0.2 returns real PLAYING / PAUSED / DIALOG / MENU / SCREENSAVER answers; the existing
-  guards (audio-flowing vetoes for PAUSED / SCREENSAVER, the player-overlay MENU veto, the ECP screensaver check) still
-  apply. On the 135 playing frames of the test set it never returned an action-taking class.
-- **Axera build keeps the residual stream in FP32** (both residual adds + attention score/mask add per layer, on top
-  of the RMSNorm chains). With only the RMSNorms in FP32, rounding in the residual stream added up over 16 layers and
-  cost the screen check 17 points on the NPU. Conversion scripts: the model repo's `conversion/` folder.
+- Keepalive inference every 20s during idle to prevent NPU cold-start
+- Concurrent callers (detection loop calling `detect_ad`, autonomous mode calling
+  `query_image`) are serialized by `DeciderProcess._call_lock` so they cannot cross
+  responses on the shared queue. See *VLMProcess Cross-Thread Race* under Known Issues.
 
 ### Latency-based auto-recovery
 
-The Axera NPU can drift into a degraded state (observed: ~15–18s inference with descriptive responses instead of the structured short answer) that outlasts simple worker restarts. This is **not thermal** — temps are similar (~70°C) when healthy and when slow. Most likely accumulated NPU memory or axengine context state.
-
-`VLMProcess` keeps a rolling window of the last 10 successful inference latencies. After each success it computes P95 and triggers recovery if `P95 > 3.0s`:
-
-| Step | Trigger | Action |
-|------|---------|--------|
-| 1 | P95 > 3.0s, no recovery in last 60s | `restart()` — kill worker + 2s NPU-release + start |
-| 2 | Still degraded within 180s of step 1 | **Deep restart** — kill + 8s release + start |
-
-60s cooldown prevents thrashing. Latency window and recoveries surface on `/api/health` at `subsystems.vlm.latency` and as Prometheus gauge `minus_axera_temperature_celsius` / `minus_axera_npu_usage_percent` / `minus_axera_cmm_used_kib`.
-
-Query axcl directly for live telemetry:
-```bash
-axcl-smi info --temp   # milli-°C, divide by 1000
-axcl-smi info --npu    # utilization %
-axcl-smi info --cmm    # CMM memory used / total
-```
+`DeciderProcess` keeps a rolling window of the last 10 successful latencies and, if
+`P95 > 3.0s` (~4× d1's healthy 0.8s), restarts the worker; if it is still slow within 180s,
+a deep restart (8s NPU-release backoff). 60s cooldown prevents thrashing. The window and
+recoveries surface on `/api/health` at `subsystems.vlm.latency`. (Built for the Axera VLM's
+"NPU drift" to 15s; d1 has not shown it.) NPU load per core: `sudo cat /sys/kernel/debug/rknpu/load`.
 
 ## Dependencies
 
@@ -697,12 +642,8 @@ pip3 install --break-system-packages \
 
 **Note:** The `rknnlite` package is provided by Rockchip and may need to be installed from their SDK or a custom repository. On the Radxa board with NPU support, it may already be pre-installed.
 
-**Axera NPU (for VLM):**
-The LFM2.5-VL-450M model runs on the Axera LLM 8850 NPU. Required Python packages:
-```bash
-pip3 install --break-system-packages axengine
-```
-The `axengine` package requires the Axera AXCL runtime to be installed - see the Axera documentation. LFM2.5-VL does **not** need `transformers` or `ml_dtypes` (it uses `PreTrainedTokenizerFast` direct from `tokenizer.json` and FP32 throughout) — those were FastVLM-era dependencies.
+**d1 on the same NPU:** d1 needs nothing beyond `rknnlite` (2.3.x, the RKNN runtime 2.3.0+) and
+numpy/Pillow. No Axera runtime, `axengine`, `transformers` or tokenizer.
 
 ## Troubleshooting
 
@@ -712,10 +653,10 @@ fuser -k /dev/video0  # Kill processes using device
 pkill -9 ustreamer    # Kill orphaned ustreamer
 ```
 
-**VLM not loading:**
-- Check Axera card: `axcl_smi`
-- Verify model files exist in `/home/radxa/axera_models/minus-v0.2/` (the `local_dir` in `models/vlm_model.json`)
-- Ensure Python dependencies: `pip3 show axengine`
+**d1 not loading:**
+- Verify the three graphs exist in `/home/radxa/d1_models/minus-v0.3/` (the `local_dir` in `models/d1_model.json`) and match it: `sudo python3 tools/minus_update.py --install-model`
+- `grep -E "\[d1\]|Decider" /tmp/minus.log` for the load error
+- Free RAM: d1 maps ~2.7 GB of host memory for the NPU
 
 **OCR not detecting:**
 - Test snapshot: `curl http://localhost:9090/snapshot -o test.jpg`
@@ -1545,8 +1486,8 @@ The service:
 - Keep commit messages clean and professional - just the message, no AI attribution
 
 - Do NOT create v2, v3, v4 files - update existing files directly
-- VLM uses Python axengine for inference (not pexpect/C++ binary)
-- Both NPUs run in parallel without resource contention
+- d1 uses rknnlite (Python) on NPU core 2, not a C++ binary
+- OCR, ASR and d1 run in parallel, one NPU core each, without measurable contention
 - No X11 required - pure DRM/KMS display
 - Color correction via GStreamer videobalance (not V4L2 controls)
 - Health monitor runs every 5 seconds in background thread
@@ -1579,7 +1520,7 @@ python3 tests/test_modules.py                  # 300+ unit tests
 python3 tests/test_autonomous_mode.py          # Autonomous mode tests
 python3 tests/test_recent_features.py          # Recent feature tests
 python3 tests/test_block_decision_engine.py    # Blocking state-machine regressions
-python3 tests/test_vlm_decision_sim_lfm2.py    # Monte-Carlo sliding-window eval (LFM2.5-VL; --sweep to retune; no NPU)
+python3 tests/test_vlm_decision_sim_lfm2.py    # Monte-Carlo sliding-window eval (bootstrapped from LFM2.5-VL holdout scores, which d1's resemble; --sweep to retune; no NPU)
 python3 tests/test_vlm_iter4_parity.py         # HISTORICAL: iter4 logit parity vs 800-img holdout — kept for reference, iter4 model no longer shipped
 python3 tests/test_vlm_decision_sim.py         # HISTORICAL: iter4-bootstrapped sim, superseded by test_vlm_decision_sim_lfm2.py
 python3 tests/test_review_ui.py                # Playwright UI tests (requires chromium)
@@ -1654,13 +1595,12 @@ production values.
 | `src/overlay.py` | TestOverlay | NotificationOverlay, positions, show/hide |
 | `src/health.py` | TestHealth | HealthMonitor, HealthStatus, HDMI detection |
 | `src/fire_tv.py` | TestFireTV | Controller, key codes, device detection |
-| `src/vlm.py` | TestVLM | VLMManager, response parsing, 4-tuple returns |
 | `src/ocr.py` | TestOCR | Keywords, exclusions, terminal detection |
 | `src/webui.py` | TestWebUI, TestWebUIExtended | Flask routes, all API endpoints |
 | `src/ad_blocker.py` | TestAdBlocker, TestAdBlockerExtended | Blocking modes, color controls, animations |
 | `src/audio.py` | TestAudio, TestAudioExtended | A/V sync, pipeline controls, mute/unmute |
 | `src/fire_tv.py` | TestFireTV, TestFireTVExtended | Connection, commands, device discovery |
-| `src/vlm.py` | TestVLM, TestVLMExtended | Response parsing, confidence detection |
+| `src/d1_decider.py` | tests/test_d1_decider.py, tests/test_d1_absent.py | Patch layout, detect_ad / query_image contract, core 2, manifest, missing files |
 | `src/ocr.py` | TestOCR, TestOCRExtended | Keywords, exclusions, terminal detection |
 | `src/skip_detection.py` | TestSkipDetection, TestSkipDetectionExtended | Pattern matching, countdown parsing |
 | `src/screenshots.py` | TestScreenshots, TestScreenshotsExtended | Deduplication, categories, truncation |
@@ -1678,7 +1618,6 @@ production values.
 | Concurrency | TestConcurrency | Thread safety, locks |
 | Vocabulary | TestVocabulary, TestVocabularyContent | Format, content, duplicates |
 | API Responses | TestAPIResponseFormats | Consistent response structure |
-| `src/vlm.py` | TestVLMQueryImage | Custom prompt queries, error paths |
 | `src/ocr.py` | TestOCRResilience | NPU failure handling, graceful degradation |
 | `src/screenshots.py` | TestScreenshotDedup | dHash, blank rejection, rate limiting, per-category |
 | Memory | TestMemoryManagement | Hash buffer caps, resource cleanup |
@@ -1716,6 +1655,20 @@ The codebase has been refactored from monolithic files into smaller, focused mod
 - Clear separation of concerns
 
 ## Known Issues / Fixed
+
+### Axera VLM replaced by d1 on the RK3588 NPU (Nov 2026)
+
+minus-v0.2 (LFM2.5-VL-450M) needed a ~$150 Axera AX-M1 M.2 card. d1-omni-600M fine-tuned on the same
+data (plus 11k November frames) runs on the board's own NPU core 2 at 0.8s per decision, within 0.5
+points of v0.2 on the 800-image holdout (98.6% vs 99.1%). Tested before the switch: 4,430 frames of
+shadow mode next to the live pipeline (98.8% agreement with Minus; the disagreements were timing at ad
+starts and silent sponsored end cards that "No Blocking Without Sound" skips), then live as the decider
+in autonomous mode (384×384 from 2026-11-28 09:00, 320×320 from 13:10 ET: 6,000+ decisions, 0 timeouts).
+On the November test frames where d1 and v0.2 disagreed, OCR caught all 27 ads d1 missed. `src/vlm.py`,
+the AX-M1 card check and the axcl-smi telemetry are gone; internal `vlm_*` names stayed (they now mean
+d1). Open: screen state is d1's weakest number (93.8% vs 95.9%; more PAUSED / DIALOG / SCREENSAVER
+labels would help), and pressing skip during YouTube's "Skip in" countdown pauses the video (seen live;
+autonomous mode recovered it).
 
 ### GStreamer Video Path Overlay (Historical - FIXED)
 
@@ -1888,7 +1841,7 @@ Tailscale enrollment) stay on that branch.
 - **VLM off without the AX-M1 card**: `axera_card_present()` checks for a
   PCI address bound to `ax_pcie_dev_host` before creating the VLM (the driver
   loads with or without the card, and each start spent ~25 s retrying); the
-  web UI shows "VLM: Off". `tests/test_axera_absent.py`.
+  web UI shows "VLM: Off". `tests/test_axera_absent.py` (now `tests/test_d1_absent.py`: d1 is off when its model files are missing).
 - **ustreamer fork** (`garagehq/ustreamer`, asr-first -> master): bind without
   `AI_ADDRCONFIG` (no picture on a box booted with IPv6 but no IPv4 address),
   `--desired-fps` paced on a fixed schedule (30 asked = 30.4 fps, was 20.4),
@@ -2121,7 +2074,7 @@ This prevents false zombie detection when the audio thread is actually alive and
 
 Axera telemetry (`axcl-smi info --temp / --npu / --cmm`) is wired into `/api/health` at `subsystems.vlm.axera` and exposed as Prometheus gauges `minus_axera_*` for alerting on temperature or memory pressure.
 
-**⚠️ Correction (Apr 2026):** The "NPU drift to degraded state" framing turned out to be wrong. Controlled experiments (`docs/VLM_NPU_DEGRADATION.md`) confirmed:
+**⚠️ Correction (Apr 2026):** The "NPU drift to degraded state" framing turned out to be wrong. Controlled experiments (removed 2026-11-28, in git history: `docs/VLM_NPU_DEGRADATION.md`) confirmed:
 - Latency is **deterministically image-dependent**, not a state that drifts in over time.
 - Per-token decode rate is constant (~0.23 s/tok); the slow inferences are slow because the model generates 30–60 tokens of descriptive response instead of 1–3 tokens of `Yes.`/`No.`.
 - The NPU, axcl driver, and Axera firmware are all healthy throughout. `axcl-smi reboot` and `rmmod` + `modprobe` of the host modules do **not** change behavior on the same image.
@@ -2396,7 +2349,7 @@ an entire failure class:
 - Latency **~0.33s deterministic** (p95 0.34s) vs the 1.5B's ~0.9–1.1s
   with a 10–15s descriptive-paragraph tail. `detect_ad` has **no decode
   loop**, so that pathology (the whole reason for `max_new_tokens` caps +
-  aggressive auto-recovery in `docs/VLM_NPU_DEGRADATION.md`) is now
+  aggressive auto-recovery in `docs/VLM_NPU_DEGRADATION.md`, removed 2026-11-28) is now
   *structurally impossible*. `query_image` (autonomous mode) is
   unchanged — still decode-based, still capped.
 - The threshold is tunable post-hoc from logged `p_yes_norm` without

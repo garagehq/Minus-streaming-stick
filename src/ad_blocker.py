@@ -132,7 +132,7 @@ class DRMAdBlocker:
         self._total_ads_blocked = 0
         # Top-right OCR trigger snippet, e.g. `(Ad) 0:30 left`. Populated when
         # OCR fires the block; rendered only while debug overlay is enabled.
-        # Skipped/cleared for VLM-only blocks. OCR reads /snapshot/raw which
+        # Skipped/cleared for d1-only blocks. OCR reads /snapshot/raw which
         # excludes the blocking composite, so this can't recurse.
         self._ocr_trigger_text = ""
 
@@ -809,7 +809,7 @@ class DRMAdBlocker:
         With the TV off kmssink still takes every frame: souphttpsrc +
         mppjpegdec keep decoding 4K for a screen nobody has (~80% of a core
         plus the VPU), which held minus at 78-84 C all night against ~65 C
-        with no display. Blocking, OCR and VLM don't need this pipeline
+        with no display. Blocking, OCR and d1 don't need this pipeline
         (they read ustreamer). start() rebuilds it -- with the DPMS reinit --
         when a TV is connected again.
         """
@@ -1806,7 +1806,7 @@ class DRMAdBlocker:
 
         ``raw`` is either a (matched_keyword, snippet_text) tuple, an already-
         formatted string, or empty. We wrap the matched substring in parens
-        within the snippet, e.g. ``(Ad) 0:30 left``. For VLM-only blocks or
+        within the snippet, e.g. ``(Ad) 0:30 left``. For d1-only blocks or
         if no trigger is provided, returns ''.
         """
         if not raw or source in ('vlm', 'vlm+asr'):
@@ -1858,13 +1858,13 @@ class DRMAdBlocker:
         elif source == 'ocr+asr':
             header = "[ BLOCKING // OCR+ASR ]"
         elif source == 'vlm':
-            header = "[ BLOCKING // VLM ]"
+            header = "[ BLOCKING // D1 ]"
         elif source == 'vlm+asr':
-            header = "[ BLOCKING // VLM+ASR ]"
+            header = "[ BLOCKING // D1+ASR ]"
         elif source == 'both':
-            header = "[ BLOCKING // OCR+VLM ]"
+            header = "[ BLOCKING // OCR+D1 ]"
         elif source == 'both+asr':
-            header = "[ BLOCKING // OCR+VLM+ASR ]"
+            header = "[ BLOCKING // OCR+D1+ASR ]"
         else:
             header = "[ BLOCKING ]"
 
@@ -2444,7 +2444,7 @@ class DRMAdBlocker:
             # of GStreamer display pipeline (for TV output via DRM)
 
             # Update the snippet only if the caller gave us something fresh, OR if
-            # this is now a VLM-only block (which has no OCR snippet). Otherwise
+            # this is now a d1-only block (which has no OCR snippet). Otherwise
             # keep whatever set the block — OCR text often disappears mid-block as
             # the timer ticks past the model's confidence cutoff and we don't want
             # the top-right slot to flicker on/off.
@@ -2468,7 +2468,7 @@ class DRMAdBlocker:
             if self.is_visible and self._animation_direction != 'end':
                 if self.current_source != source:
                     self.current_source = source
-                    # Update overlay text to reflect new source (e.g., OCR -> OCR+VLM)
+                    # Update overlay text to reflect new source (e.g., OCR -> OCR+d1)
                     self._blocking_api_call('/blocking/set', {
                         'text_vocab': self._get_blocking_text(source),
                         'text_ocr': self._render_ocr_text(),

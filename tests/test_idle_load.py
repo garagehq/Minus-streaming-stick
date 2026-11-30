@@ -8,12 +8,12 @@ Minus's workload by almost nothing:
   - HDMI-RX captures 60fps of 4K whether the picture moves or not, so
     ustreamer encodes (46% CPU) and GStreamer decodes (58%+12% CPU)
     continuously.
-  - The scene-change "skip" avoids OCR/VLM *inference* but NOT the capture
+  - The scene-change "skip" avoids OCR/d1 *inference* but NOT the capture
     that precedes it: both loops call frame_capture.capture() (4K JPEG over
     HTTP + imdecode + resize) every iteration, then slept only 0.1s (OCR) /
-    0.5s (VLM) before doing it again.
+    0.5s (d1) before doing it again.
   - Measured during static-suppressed periods, OCR still ran on 85% of
-    cycles and VLM on 70%.
+    cycles and d1 on 70%.
 
 Covered here:
  1. _idle_backoff_sleep: geometric backoff of the inter-capture sleep once

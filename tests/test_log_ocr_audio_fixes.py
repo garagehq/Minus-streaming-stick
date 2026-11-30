@@ -163,73 +163,7 @@ class TestHDMIOutputGate(unittest.TestCase):
 
 
 # =========================================================================
-# 2b. VLM per-inference double logging
-# =========================================================================
-
-class TestVLMVerboseGate(unittest.TestCase):
-    """detect_ad() logged twice at INFO — once in the worker, once in the
-    parent detection loop — which was 61% of the entire journal (23,579 +
-    23,575 lines over 10.4h). The parent line already carries verdict,
-    latency, confidence and the same p_yes; only the raw logits were
-    unique, so the worker line defaults to DEBUG behind MINUS_VLM_VERBOSE."""
-
-    def _reload(self, verbose):
-        import importlib
-        env = {'MINUS_VLM_VERBOSE': '1'} if verbose else {}
-        with patch.dict('os.environ', env, clear=False):
-            if not verbose:
-                import os as _os
-                _os.environ.pop('MINUS_VLM_VERBOSE', None)
-            import vlm
-            return importlib.reload(vlm)
-
-    def test_default_is_debug(self):
-        mod = self._reload(verbose=False)
-        self.assertFalse(mod.VLM_VERBOSE_LOG)
-
-    def test_env_flag_enables_info(self):
-        mod = self._reload(verbose=True)
-        self.assertTrue(mod.VLM_VERBOSE_LOG)
-
-    def test_detect_line_level_follows_flag(self):
-        """The demoted call must use logger.log(level, ...) so the flag
-        actually controls the emitted level."""
-        source = (ROOT / 'src' / 'vlm.py').read_text()
-        # rindex: skip the module-level explanatory comment, find the call
-        idx = source.rindex('f"VLM(LFM2): ')
-        window = source[max(0, idx - 300):idx]
-        self.assertIn('logging.INFO if VLM_VERBOSE_LOG else logging.DEBUG', window)
-        self.assertNotIn('logger.info(', window.split('logger.log(')[-1])
-
-    def test_screen_query_line_also_gated(self):
-        """query_image is duplicated the same way — autonomous_mode logs
-        "[AutonomousMode] VLM screen query (0.3s): MENU" for every call — so
-        it rides the same flag. Its unique content (per-class score margins)
-        comes back with MINUS_VLM_VERBOSE=1."""
-        source = (ROOT / 'src' / 'vlm.py').read_text()
-        idx = source.rindex('f"VLM(LFM2) query: ')
-        window = source[max(0, idx - 400):idx]
-        self.assertIn('logging.INFO if VLM_VERBOSE_LOG else logging.DEBUG', window)
-
-    def test_no_unconditional_info_vlm_inference_logs(self):
-        """Neither per-inference worker line may be logger.info() outright."""
-        source = (ROOT / 'src' / 'vlm.py').read_text()
-        for marker in ('f"VLM(LFM2): ', 'f"VLM(LFM2) query: '):
-            idx = source.rindex(marker)
-            window = source[max(0, idx - 400):idx]
-            call = window[window.rindex('logger.'):]
-            self.assertTrue(call.startswith('logger.log('),
-                            f"{marker.strip()} should use gated logger.log()")
-
-    def tearDown(self):
-        import importlib, os as _os
-        _os.environ.pop('MINUS_VLM_VERBOSE', None)
-        import vlm
-        importlib.reload(vlm)
-
-
-# =========================================================================
-# 3. Thermal throttle guard needs temperature corroboration
+# 2b. d1 per-inference double logging
 # =========================================================================
 
 class TestThrottleTemperatureFloor(unittest.TestCase):

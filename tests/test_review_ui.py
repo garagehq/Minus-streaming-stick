@@ -70,7 +70,7 @@ def swipe_card(page, direction='right', distance=150):
 def open_review_modal(page, category_index=0):
     """Open the review modal for a category by clicking the review button.
 
-    Waits on selectors rather than fixed sleeps: on a loaded box (OCR/VLM
+    Waits on selectors rather than fixed sleeps: on a loaded box (OCR/d1
     inference running) the Screenshots tab can take >800ms to render, and a
     fixed sleep made every test using this helper flaky.
     """
@@ -240,7 +240,7 @@ class TestReviewModalDesktop(unittest.TestCase):
         counter_after_swipe = self.page.query_selector('#review-counter').inner_text()
 
         # Undo. The undo server call is queued behind the swipe's POST, so
-        # under load (e.g. VLM model loading) it can take >600ms — poll for
+        # under load (e.g. d1 model loading) it can take >600ms — poll for
         # the counter change instead of a fixed sleep.
         self.page.click('.review-undo-btn')
         counter_after_undo = counter_after_swipe
@@ -264,7 +264,7 @@ class TestReviewModalDesktop(unittest.TestCase):
         self.page.wait_for_timeout(400)
 
     def test_all_review_buttons_present(self):
-        """4 review buttons exist (Ads, Non-Ads, VLM Spastic, Static)."""
+        """4 review buttons exist (Ads, Non-Ads, d1 Spastic, Static)."""
         self.page.click('text=Screenshots')
         self.page.wait_for_timeout(800)
         review_btns = self.page.query_selector_all('.review-btn')

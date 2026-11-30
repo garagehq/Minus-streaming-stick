@@ -6,9 +6,12 @@ MARISOL is an AI assistant persona that helps maintain and develop the Minus pro
 
 ## Project Summary
 
-**Minus** is an HDMI passthrough device that blocks ads in real-time using dual NPU machine learning:
-- **Primary NPU**: RK3588 running PaddleOCR PP-OCRv6 for text detection (~200ms)
-- **Secondary NPU**: Axera LLM 8850 running minus-v0.2 (fine-tuned LFM2.5-VL-450M, fused-prefill, no decode) for visual analysis (~0.37s)
+**Minus** is an HDMI passthrough device that blocks ads in real-time using machine learning on the RK3588's 3-core NPU:
+- **Core 0**: PaddleOCR PP-OCRv6 for text detection (~200ms)
+- **Core 1**: SenseVoice speech recognition (ad language)
+- **Core 2**: d1 (Liquid's d1-omni-600M fine-tuned for Minus) for visual ad / screen-state decisions (~0.8s)
+
+No add-on accelerator; the Axera AX-M1 card and its VLM were retired on 2026-11-28.
 
 The device sits between a Fire TV and a display, detecting ads and replacing them with a Spanish vocabulary practice overlay.
 
@@ -143,10 +146,10 @@ python3 tests/test_modules.py  # 242+ tests
 - Restart video: `curl -X POST http://localhost/api/video/restart`
 - Check FPS in logs
 
-**VLM not responding:**
-- Check Axera card: `axcl_smi`
-- VLM may degrade to OCR-only after 5 failures
-- Restart service to reload VLM
+**d1 not responding:**
+- Check the model files: `sudo python3 tools/minus_update.py --install-model`
+- d1 may degrade to OCR-only after 5 failures
+- Restart service to reload d1
 
 **Fire TV disconnected:**
 - Check status: `curl http://localhost/api/firetv/status`

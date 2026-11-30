@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 5-hour monitoring session for Minus ad detection.
-Logs stats every 10 minutes and tracks VLM/OCR detections.
+Logs stats every 10 minutes and tracks d1/OCR detections.
 """
 
 import os
@@ -40,8 +40,8 @@ def parse_log_line(line):
     if ts_match:
         result['timestamp'] = ts_match.group(1)
 
-    # VLM detection
-    vlm_match = re.search(r'VLM #(\d+): ([\d.]+)s \[(AD|NO-AD)\] "([^"]*)"', line)
+    # d1 detection
+    vlm_match = re.search(r'd1 #(\d+): ([\d.]+)s \[(AD|NO-AD)\] "([^"]*)"', line)
     if vlm_match:
         result['type'] = 'vlm'
         result['latency'] = float(vlm_match.group(2))
@@ -50,7 +50,7 @@ def parse_log_line(line):
         return result
 
     # OCR detection with blocking
-    ocr_block_match = re.search(r'OCR #(\d+): cap=(\d+)ms ocr=(\d+)ms \[BLOCKING (OCR|VLM|OCR\+VLM)\] - (.+)', line)
+    ocr_block_match = re.search(r'OCR #(\d+): cap=(\d+)ms ocr=(\d+)ms \[BLOCKING (OCR|d1|OCR\+d1)\] - (.+)', line)
     if ocr_block_match:
         result['type'] = 'ocr'
         result['latency'] = (int(ocr_block_match.group(2)) + int(ocr_block_match.group(3))) / 1000.0
@@ -127,7 +127,7 @@ def analyze_interval(lines):
         'ocr_latencies': [],
         'blocking_events': [],
         'home_screen_suppressions': 0,
-        'false_positive_candidates': [],  # VLM said ad but OCR didn't
+        'false_positive_candidates': [],  # d1 said ad but OCR didn't
     }
 
     last_vlm_ad = False
@@ -187,10 +187,10 @@ def format_stats_report(stats, interval_num, interval_start, interval_end):
     report = []
     report.append(f"\n## Check-in #{interval_num} ({interval_start.strftime('%H:%M')} - {interval_end.strftime('%H:%M')})\n")
 
-    # VLM stats
+    # d1 stats
     vlm_ad_rate = (stats['vlm_ads'] / stats['vlm_total'] * 100) if stats['vlm_total'] > 0 else 0
     vlm_avg_latency = sum(stats['vlm_latencies']) / len(stats['vlm_latencies']) if stats['vlm_latencies'] else 0
-    report.append(f"### VLM Stats")
+    report.append(f"### d1 Stats")
     report.append(f"- Total inferences: {stats['vlm_total']}")
     report.append(f"- Ads detected: {stats['vlm_ads']} ({vlm_ad_rate:.1f}%)")
     report.append(f"- No-ads: {stats['vlm_no_ads']}")
@@ -292,7 +292,7 @@ def run_monitoring_session():
                 cumulative['total_blocking_time'] += event.get('duration', 0)
 
         # Print summary
-        print(f"   VLM: {stats['vlm_ads']}/{stats['vlm_total']} ads")
+        print(f"   d1: {stats['vlm_ads']}/{stats['vlm_total']} ads")
         print(f"   OCR: {stats['ocr_ads']}/{stats['ocr_total']} ads")
         print(f"   Blocking events: {len([e for e in stats['blocking_events'] if e['action'] == 'started'])}")
 
@@ -314,7 +314,7 @@ def run_monitoring_session():
 
     # Final summary
     print(f"\n🏁 Monitoring session complete!")
-    print(f"   Total VLM ads: {cumulative['total_vlm_ads']}/{cumulative['total_vlm_inferences']}")
+    print(f"   Total d1 ads: {cumulative['total_vlm_ads']}/{cumulative['total_vlm_inferences']}")
     print(f"   Total OCR ads: {cumulative['total_ocr_ads']}/{cumulative['total_ocr_scans']}")
     print(f"   Total blocking events: {cumulative['total_blocking_events']}")
     print(f"   Total blocking time: {cumulative['total_blocking_time']:.1f}s")
@@ -322,10 +322,10 @@ def run_monitoring_session():
     # Write final summary to report
     with open(REPORT_FILE, 'a') as f:
         f.write("\n---\n\n## Session Summary\n\n")
-        f.write(f"- **Total VLM Inferences:** {cumulative['total_vlm_inferences']}\n")
-        f.write(f"- **Total VLM Ads Detected:** {cumulative['total_vlm_ads']}\n")
+        f.write(f"- **Total d1 Inferences:** {cumulative['total_vlm_inferences']}\n")
+        f.write(f"- **Total d1 Ads Detected:** {cumulative['total_vlm_ads']}\n")
         vlm_rate = (cumulative['total_vlm_ads'] / cumulative['total_vlm_inferences'] * 100) if cumulative['total_vlm_inferences'] > 0 else 0
-        f.write(f"- **VLM Ad Rate:** {vlm_rate:.1f}%\n")
+        f.write(f"- **d1 Ad Rate:** {vlm_rate:.1f}%\n")
         f.write(f"- **Total OCR Scans:** {cumulative['total_ocr_scans']}\n")
         f.write(f"- **Total OCR Ads Detected:** {cumulative['total_ocr_ads']}\n")
         ocr_rate = (cumulative['total_ocr_ads'] / cumulative['total_ocr_scans'] * 100) if cumulative['total_ocr_scans'] > 0 else 0

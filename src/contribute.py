@@ -9,7 +9,7 @@ explicitly turned it on in the web UI (Settings -> Help improve Minus).
 What a sample is
 ----------------
 A downscaled PNG of a TV frame that Minus BLOCKED as an ad, plus:
-  p_ad     the VLM's ad probability for that frame (null if only OCR fired)
+  p_ad     d1's ad probability for that frame (null if only OCR fired)
   verdict  always "ad" (only blocked frames are offered)
   host     always "tv" (there is no URL on an HDMI input)
   w, h     the image size as sent

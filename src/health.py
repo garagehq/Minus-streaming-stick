@@ -6,7 +6,7 @@ Unified watchdog that monitors all subsystems and triggers recovery actions.
 Features:
 - HDMI signal monitoring (detects unplug/replug)
 - ustreamer health (frame freshness, not just PID)
-- VLM/OCR health monitoring
+- d1/OCR health monitoring
 - Memory/disk usage monitoring
 - Automatic recovery actions
 """
@@ -503,9 +503,9 @@ class HealthMonitor:
 
         self._check_audio_unmute()
 
-        # VLM health
+        # d1 health
         if status.vlm_consecutive_timeouts >= self.vlm_timeout_threshold:
-            logger.warning(f"[HealthMonitor] VLM failing ({status.vlm_consecutive_timeouts} consecutive timeouts)")
+            logger.warning(f"[HealthMonitor] d1 failing ({status.vlm_consecutive_timeouts} consecutive timeouts)")
             if self._on_vlm_failure:
                 self._on_vlm_failure()
 
@@ -1208,7 +1208,7 @@ class HealthMonitor:
         self._on_video_pipeline_stall = callback
 
     def on_vlm_failure(self, callback: Callable):
-        """Set callback for VLM failure."""
+        """Set callback for d1 failure."""
         self._on_vlm_failure = callback
 
     def on_memory_critical(self, callback: Callable):

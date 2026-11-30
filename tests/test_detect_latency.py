@@ -74,7 +74,7 @@ class TestSendToPhone(unittest.TestCase):
 
 
 class TestVLMCorroboratesOCR(unittest.TestCase):
-    """An OCR keyword fast-fires when VLM's latest verdict is a confident AD."""
+    """An OCR keyword fast-fires when d1's latest verdict is a confident AD."""
 
     def _m(self, hist):
         from minus import Minus

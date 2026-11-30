@@ -459,12 +459,12 @@ class TestScheduleManagement(unittest.TestCase):
 
 
 # =============================================================================
-# VLM Screen Classification Tests
+# d1 Screen Classification Tests
 # =============================================================================
 
 
 class TestDetermineAction(unittest.TestCase):
-    """Tests for _determine_action() VLM response parsing."""
+    """Tests for _determine_action() d1 response parsing."""
 
     def setUp(self):
         self.mode = _make_mode()
@@ -1198,7 +1198,7 @@ class TestThreadManagement(unittest.TestCase):
 
 
 class TestScreenQueryPrompt(unittest.TestCase):
-    """Verify the VLM prompt constant."""
+    """Verify d1 prompt constant."""
 
     def test_prompt_exists(self):
         self.assertIsInstance(AutonomousMode.SCREEN_QUERY_PROMPT, str)
@@ -1450,7 +1450,7 @@ class TestAutonomousModeStaticDetection(unittest.TestCase):
             roku.send_command.return_value = True
             mode.set_device_controller(roku, 'roku')
 
-            # Simulate VLM returning PAUSED
+            # Simulate d1 returning PAUSED
             mode._vlm = MagicMock()
             mode._vlm.is_ready = True
             mode._query_screen = MagicMock(return_value="PAUSED")
@@ -2025,7 +2025,7 @@ class TestRokuHomeOCRGuards(unittest.TestCase):
 
 
 class TestDialogDismissAudioGuard(unittest.TestCase):
-    """DIALOG→back must be vetoed while audio flows: VLM misreads playing
+    """DIALOG→back must be vetoed while audio flows: d1 misreads playing
     frames as DIALOG and back EXITS the video (observed live 2026-07-02,
     twice, each costing a ~3-min watchdog recovery)."""
 
@@ -2135,7 +2135,7 @@ class TestScreensaverLaunchGuards(unittest.TestCase):
 
     def test_roku_ecp_youtube_active_vetoes_launch(self):
         """No audio (quiet dark scene) but ECP says YouTube active with no
-        screensaver — VLM misread a dark frame; don't wake+relaunch."""
+        screensaver — d1 misread a dark frame; don't wake+relaunch."""
         mode, controller = self._screensaver_mode()
         try:
             mode._is_audio_flowing = MagicMock(return_value=False)
@@ -2566,8 +2566,8 @@ class TestShortsTVLayout(unittest.TestCase):
 class TestMusicDriftReachability(unittest.TestCase):
     """Regression: music mode played a podcast for hours without steering.
 
-    _check_music_drift() was only called in the VLM-says-PLAYING branch, but
-    on this Fire TV VLM returned MENU 1668x and DIALOG 814x and PLAYING
+    _check_music_drift() was only called in d1-says-PLAYING branch, but
+    on this Fire TV d1 returned MENU 1668x and DIALOG 814x and PLAYING
     ZERO times over 24h — every playing cycle exits early at the audio veto.
     So the drift check ran 0 times against 1602 audio vetoes. It now also
     runs on the audio-veto paths, which are the authoritative

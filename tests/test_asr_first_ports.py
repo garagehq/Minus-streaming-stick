@@ -58,10 +58,10 @@ def test_fire_tv_is_awake_parses_dumpsys():
     assert c.is_awake() is None
 
 
-# --- VLM worker: fail fast on an early exit (f668e32) -----------------------
+# --- d1 worker: fail fast on an early exit (f668e32) -----------------------
 
 def test_vlm_start_fails_fast_when_worker_dies():
-    import vlm_worker
+    import decider_worker as vlm_worker
     src = Path(vlm_worker.__file__).read_text()
     body = src[src.index('Waiting for model to load'):src.index('def kill(self)')]
     assert 'self.process.is_alive()' in body and 'time.monotonic()' in body

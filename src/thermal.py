@@ -9,7 +9,7 @@ steady lower rate.
 This module detects the throttled state and drives "thermal degraded" mode:
 - display capped to a stable 30fps (frame gate in ad_blocker)
 - blocking decision engine made stickier (longer min block duration, more
-  consecutive no-ad frames to unblock) so slower OCR/VLM cadence under
+  consecutive no-ad frames to unblock) so slower OCR/d1 cadence under
   throttle doesn't flip-flop the overlay
 
 Detection is primarily the kernel's own verdict: a `cpufreq-*` cooling

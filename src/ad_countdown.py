@@ -19,7 +19,7 @@ It is a HINT, never a command. The countdown can be misread, can refer to
 a skip button rather than the ad, can be frozen by a pause, and pods chain
 one ad into the next. So everything here is advisory: it can ask the
 engine to hold a little longer or to release a little sooner, and every
-existing safeguard (max duration, frozen-stream detection, VLM dissent)
+existing safeguard (max duration, frozen-stream detection, d1 dissent)
 still runs on top.
 
 Pause is the important failure mode. If the viewer pauses mid-ad the
@@ -165,7 +165,7 @@ _SKIP_INTRO_RE = re.compile(r's[k]?[i1lI]p[\s|:·,.\-]{0,4}[i1lI]ntro')
 # holding after the label was last read, since the deadline refreshes on every
 # frame the label appears.
 #
-# Kept SHORT on purpose. The clock is a combination signal alongside OCR, VLM
+# Kept SHORT on purpose. The clock is a combination signal alongside OCR, d1
 # and ASR, never a definite flag, so when it is guessing it should guess small:
 # some platforms run 5-second ads, and holding 10s on one of those pins the
 # overlay over content that has already come back. Under-holding just means the

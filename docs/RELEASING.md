@@ -20,22 +20,26 @@ tools/release.sh v0.2.0
 
 It then creates an annotated tag, pushes it, and publishes a GitHub release marked
 **Latest**. The notes are GitHub's generated notes since the previous release
-(merged PRs + contributors), with a line naming the vision model from
-[`models/vlm_model.json`](../models/vlm_model.json) and how to update a box.
+(merged PRs + contributors), with a line naming the d1 model from
+[`models/d1_model.json`](../models/d1_model.json) and how to update a box.
 It needs the GitHub CLI (`gh`) logged in with push access.
 
-## Shipping a new vision model (e.g. Minus v0.2)
+## Shipping a new d1 model
 
-1. Upload the model to Hugging Face (for the Axera build, an `axera/` folder like
-   [TheGarageDev/Minus-v0.1](https://huggingface.co/TheGarageDev/Minus-v0.1)).
-2. Point [`models/vlm_model.json`](../models/vlm_model.json) at it: `name`,
-   `hf_repo`, `subfolder`, and a new `local_dir` (so the old model stays on disk
-   until the new one is verified):
+1. Upload the three RKNN graphs (`vision_fp16.rknn`, `decide_ad_fp16.rknn`,
+   `decide_screen_fp16.rknn`) to Hugging Face, in a subfolder such as `rknn/`.
+2. Point [`models/d1_model.json`](../models/d1_model.json) at it: `name`,
+   `hf_repo`, `subfolder`, `input_size`, a new `local_dir` (so the old model stays
+   on disk until the new one is verified), and the files' `size` / `sha256`:
    ```json
-   {"name": "minus-v0.2", "hf_repo": "TheGarageDev/Minus-v0.2", "subfolder": "axera",
-    "revision": "main", "local_dir": "/home/radxa/axera_models/minus-v0.2"}
+   {"name": "minus-v0.3", "hf_repo": "garagehq/Minus-v0.3", "subfolder": "rknn",
+    "revision": "main", "local_dir": "/home/radxa/d1_models/minus-v0.3", "input_size": 320,
+    "files": {"vision_fp16.rknn": {"size": 196169210, "sha256": "…"}, …}}
    ```
-   plus whatever code changes the new model needs (prompt, token ids, input size).
+   (That is the current manifest: Minus v0.3. The next model is `Minus-v0.4` with
+   `local_dir` `/home/radxa/d1_models/minus-v0.4`. A manifest with `"hf_repo": null`
+   never downloads; boxes only verify a copied-in model.)
+   Plus whatever code changes the new model needs (input size, question order).
 3. Merge to `main` and cut a release.
 
 On each box, "Update now" pulls the code first, then runs the rest of the update

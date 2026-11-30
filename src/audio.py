@@ -53,6 +53,15 @@ logger = logging.getLogger(__name__)
 GST_STATE_CHANGE_TIMEOUT = 5 * Gst.SECOND  # 5 seconds
 
 
+def hdmiin_card_present() -> bool:
+    """True when /proc/asound/cards names an HDMI-RX ('hdmiin') card."""
+    try:
+        with open('/proc/asound/cards', 'r') as f:
+            return 'hdmiin' in f.read().lower()
+    except OSError:
+        return False
+
+
 def detect_hdmi_capture_device() -> str:
     """
     Auto-detect the HDMI capture device by scanning ALSA cards.
@@ -122,11 +131,20 @@ class AudioPassthrough:
         self.capture_device = capture_device
         self.playback_device = playback_device
         self.asr_tap = asr_tap
-        self._capture_device_candidates = self.HDMI_CAPTURE_DEVICES.copy()
-        # Move the auto-detected/specified device to front of candidates list
-        if capture_device in self._capture_device_candidates:
-            self._capture_device_candidates.remove(capture_device)
-        self._capture_device_candidates.insert(0, capture_device)
+        if hdmiin_card_present():
+            # The card named 'hdmiin' IS the HDMI input; every other card is an
+            # HDMI output or the analog es8316 codec. Falling back to one of
+            # those "works" but records silence forever: minus, 2026-11-28, the
+            # HDMI-in pipeline missed PLAYING by a moment after a restart (the
+            # source was re-syncing), start() moved on to hw:3,0 (es8316), and
+            # every block was then held back by No Blocking Without Sound.
+            self._capture_device_candidates = [capture_device]
+        else:
+            self._capture_device_candidates = self.HDMI_CAPTURE_DEVICES.copy()
+            # Move the auto-detected/specified device to front of candidates list
+            if capture_device in self._capture_device_candidates:
+                self._capture_device_candidates.remove(capture_device)
+            self._capture_device_candidates.insert(0, capture_device)
         self.pipeline = None
         self.volume = None
         self.bus = None
@@ -964,11 +982,16 @@ class AudioPassthrough:
         Tries all candidate capture devices until one works.
         """
         with self._lock:
-            # Try each candidate device until one works
+            # Try each candidate device until one works. With a single
+            # (known HDMI-in) candidate, give it a few rounds: right after a
+            # restart the source can take several seconds to send audio again.
             devices_tried = []
-            for candidate in self._capture_device_candidates:
-                if candidate in devices_tried:
+            rounds = 4 if len(self._capture_device_candidates) == 1 else 1
+            for candidate in self._capture_device_candidates * rounds:
+                if candidate in devices_tried and rounds == 1:
                     continue
+                if candidate in devices_tried:
+                    time.sleep(2.0)
                 devices_tried.append(candidate)
 
                 # Update capture device and reinitialize pipeline

@@ -3,17 +3,17 @@ ASR-based ad-content confirmation/veto via faster-whisper.
 
 Role in the detection stack:
   OCR  → reads text *on the screen*           — authoritative for blocking
-  VLM  → classifies the *visual frame*        — primary AD/NO-AD signal
-  ASR  → reads marketing-language *in speech* — confirms or vetoes VLM
+  d1  → classifies the *visual frame*        — primary AD/NO-AD signal
+  ASR  → reads marketing-language *in speech* — confirms or vetoes d1
 
 ASR is intentionally NOT a primary trigger. It only:
-  (1) CONFIRMS a VLM-alone block when marketing keywords are heard
+  (1) CONFIRMS a d1-alone block when marketing keywords are heard
       (becomes blocking_source "vlm+asr" — higher confidence label).
-  (2) VETOES a VLM-alone block start, OR force-stops an active VLM-only
+  (2) VETOES a d1-alone block start, OR force-stops an active d1-only
       block, when the audio is clearly show dialog with no marketing
       language (zero marker hits over the rolling window).
   (3) Returns "unknown" when it has no signal yet (cold start, music-only,
-      whisper hallucinations on silence). "unknown" lets VLM fire normally
+      whisper hallucinations on silence). "unknown" lets d1 fire normally
       — we never let an ASR outage prevent legitimate blocking.
 
 The OCR-driven paths (`blocking_source` "ocr" / "both") are NOT consulted
@@ -23,7 +23,7 @@ Engine: faster-whisper tiny.en (CTranslate2 int8). See
 docs/ASR.md for the benchmark that drove this choice — 25% faster than
 whisper.cpp at the same 10/10 corpus accuracy with cleaner transcripts.
 
-Safety architecture (matches OCR/VLM worker pattern):
+Safety architecture (matches OCR/d1 worker pattern):
   - Audio comes from a parallel `tee` branch on the existing
     AudioPassthrough GStreamer pipeline (see AudioASRTap in src/audio.py).
     The tap is leaky so a slow ASR can never backpressure the audio
@@ -105,11 +105,11 @@ class ASRManager:
       enabled              → settable; False short-circuits verdict to 'unknown'
 
     Thread safety: `_history`, `last_*` attributes are guarded by `_lock`.
-    `verdict()` is safe to call from the OCR/VLM decision loop hot path
+    `verdict()` is safe to call from the OCR/d1 decision loop hot path
     (single lock acquisition, O(window-size) iteration, no I/O).
     """
 
-    # Rolling history window. Chosen to match the VLM sliding-window
+    # Rolling history window. Chosen to match d1 sliding-window
     # cadence — 8s is "the last few iterations" so a single noisy hit
     # doesn't carry forever, and a streak of cleanness over 4+ seconds
     # provides enough evidence to veto.
@@ -351,12 +351,12 @@ class ASRManager:
     def verdict(self, window_s: float = None) -> str:
         """Three-state output: 'confirm' / 'veto' / 'unknown'.
 
-        Used by Minus._update_blocking_state for the VLM-alone start
+        Used by Minus._update_blocking_state for d1-alone start
         gate and the mid-block force-stop. See the module-level docstring
         for the role contract.
 
         Decision rule:
-          - disabled or not running        → 'unknown' (never blocks VLM)
+          - disabled or not running        → 'unknown' (never blocks d1)
           - any marker hits in window      → 'confirm' (marketing heard)
           - no hits AND ≥1 inference with
             transcribed speech in window   → 'veto'   (show audio, not ad)
@@ -368,7 +368,7 @@ class ASRManager:
         with self._lock:
             # window_s: only inferences that finished this recently. The
             # start veto uses a short one so the audio it judges is the
-            # audio of what VLM is looking at, not the video before it: an
+            # audio of what d1 is looking at, not the video before it: an
             # 8 s window still held the previous music video's lyrics when a
             # Zepbound ad began and vetoed it (minus, 2026-10-19 09:28 UTC).
             cutoff = now - (window_s if window_s else self.HISTORY_WINDOW_S)

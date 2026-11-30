@@ -8,15 +8,15 @@ Minus is an HDMI passthrough device that detects and blocks advertisements in re
 
 ### Ad Detection
 
-**Dual-NPU ML Pipeline:**
-- **PaddleOCR PP-OCRv6** on RK3588 NPU (~180ms p50 / ~275ms p90 per frame) — detects text-based ad indicators, and reads an ad's own countdown to know how long to hold the block
-- **[minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2)** (fine-tuned LFM2.5-VL-450M) on Axera LLM 8850 NPU (~0.37s per frame, prefill-only on 16 fused decoder layers, no decode loop) — visual content analysis
-- Both workers run in dedicated **subprocesses** (`src/ocr_worker.py`, `src/vlm_worker.py`) with hard timeouts so a stuck NPU inference can never freeze the detection loop. The worker processes ship with warmup inferences, keepalive pings, and soft/hard timeout escalation.
+**ML Pipeline (all on the RK3588's 3-core NPU):**
+- **PaddleOCR PP-OCRv6** on NPU core 0 (~180ms p50 / ~275ms p90 per frame) — detects text-based ad indicators, and reads an ad's own countdown to know how long to hold the block
+- **d1** (model Minus v0.3, `minus-v0.3`: Liquid's d1-omni-600M fine-tuned for Minus) on NPU core 2 (~0.8s per decision at 320×320, one forward pass, no tokens generated) — is this frame an ad, and the screen state for autonomous mode
+- Both workers run in dedicated **subprocesses** (`src/ocr_worker.py`, `src/decider_worker.py`) with hard timeouts so a stuck NPU inference can never freeze the detection loop. The worker processes ship with warmup inferences, keepalive pings, and soft/hard timeout escalation.
 
 **Detection Methods:**
 - OCR keyword matching (Skip, Ad, Advertisement, timestamp patterns, etc.)
 - OCR self-overlay exclusions: Minus' own on-screen notifications (e.g. "Ad skipping enabled") are excluded from ad detection so the system does not self-trigger
-- VLM scene understanding with confidence scoring, `max_new_tokens` cap to keep short-answer prompts short (the root cause of long inference latency was descriptive responses, not NPU pathology — see `docs/VLM_NPU_DEGRADATION.md`)
+- d1 frame classification with a confidence (P(ad)) feeding the sliding window
 - Weighted voting with anti-waffle protection
 - Home screen detection to prevent false positives (with `AD_ONLY_KEYWORDS` guard to avoid home-screen triggers during ads that also contain "Shorts"/"Search" text)
 - Transition frame detection for smoother blocking
@@ -37,7 +37,7 @@ Minus is an HDMI passthrough device that detects and blocks advertisements in re
 - Configurable preview window, debug overlay, and greyscale-preview flag (all toggleable in the web UI Settings tab)
 
 **Block-duration falloff:**
-Minimum block time starts at 3.0s for the first ad in a sequence and shrinks by 0.5s on each consecutive ad (3.0 → 2.5 → 2.0 → 1.5 → 1.0s). Floor is 1.5s when OCR+VLM both agree, 1.0s when OCR is alone. Counter resets after 30s without a block. The goal: unblock as soon as the ad actually ends instead of holding a fixed 3-4s every time. Can be disabled from Settings → Blocking Optimizations.
+Minimum block time starts at 3.0s for the first ad in a sequence and shrinks by 0.5s on each consecutive ad (3.0 → 2.5 → 2.0 → 1.5 → 1.0s). Floor is 1.5s when OCR+d1 both agree, 1.0s when OCR is alone. Counter resets after 30s without a block. The goal: unblock as soon as the ad actually ends instead of holding a fixed 3-4s every time. Can be disabled from Settings → Blocking Optimizations.
 
 **HDMI reconnect grace period:**
 For 90 seconds after the TV reconnects (detected by the health monitor), ad blocking is suppressed so the user can navigate menus without overlays jumping in. Toggleable from Settings → Blocking Optimizations.
@@ -51,7 +51,7 @@ The blocking overlay rolls a single *replacement mode* at the start of each ad b
 The overlay also gets:
 - **Pixelated pre-ad background** — heavy pixelation + 60% darken of the screen as it looked ~6s before the ad. Gives context without competing for attention. Falls back to a dark radial gradient when the snapshot buffer is empty (e.g. within the first seconds after a restart).
 - **Ad countdown bar** — when OCR reads "Ad 0:30" or "Ad 10", a `[###...] 12s` bar drains in real time so the user sees how long is left.
-- **Only block when there's sound** (`block_requires_audio`), for VLM-alone detections: no VLM-alone block starts after 3 s of silence and one ends after 10 s — menus, banners and pauses are silent and fool the VLM. Ads OCR can read block regardless. ASR (SenseVoice on NPU core 1) confirms, and vetoes a VLM-alone block when VLM is under 95%. See docs/ASR.md.
+- **Only block when there's sound** (`block_requires_audio`), for d1-alone detections: no d1-alone block starts after 3 s of silence and one ends after 10 s — menus, banners and pauses are silent and fool d1. Ads OCR can read block regardless. ASR (SenseVoice on NPU core 1) confirms, and vetoes a d1-alone block when d1 is under 95%. See docs/ASR.md.
 - **Audio-reactive visualizer** — a short ASCII ramp bar (`' .,-;+ox*#@'`) driven by RMS of the alsasrc capture in `src/audio.py`. Bounded 16-sample deque — no memory growth over a 24h run.
 - **Rotating Spanish word color** — 10-color YUV palette cycled per rotation.
 
@@ -98,13 +98,13 @@ The overlay also gets:
 
 ### Autonomous Mode
 
-**VLM-guided YouTube playback** — keeps content rolling overnight so OCR/VLM keep generating training data.
+**d1-guided YouTube playback** — keeps content rolling overnight so OCR/d1 keep generating training data.
 
 - Device-agnostic: runs against any of the streaming controllers above
 - Configurable schedule (start/end hours, or 24/7 mode)
-- VLM screen-state classification every 2 minutes (`PLAYING` / `PAUSED` / `DIALOG` / `MENU` / `SCREENSAVER`)
-- OCR screen-state pre-check before VLM: explicit keyword lists for login screens, home/browse rows, ad banners (`AD_ONLY_KEYWORDS`), and a "signed-out" fallback. OCR is cheaper and more accurate on static UI chrome than VLM.
-- Roku-specific active-app query via ECP — more reliable than VLM for "YouTube closed" or "Roku City screensaver on top of YouTube"
+- d1 screen-state classification every 2 minutes (`PLAYING` / `PAUSED` / `DIALOG` / `MENU` / `SCREENSAVER`)
+- OCR screen-state pre-check before d1: explicit keyword lists for login screens, home/browse rows, ad banners (`AD_ONLY_KEYWORDS`), and a "signed-out" fallback. OCR is cheaper and more accurate on static UI chrome than d1.
+- Roku-specific active-app query via ECP — more reliable than d1 for "YouTube closed" or "Roku City screensaver on top of YouTube"
 - Pause detection combines dHash frame comparison with audio state:
   - Static frames + audio flowing = music stream, NOT paused (no action)
   - Static frames + no audio + pipeline healthy = truly paused (send play)
@@ -153,19 +153,19 @@ The overlay also gets:
 - Video pipeline watchdog
 - Audio pipeline watchdog with **ALSA zombie detection**: if the GStreamer audio pipeline thread dies but the ALSA device still reports RUNNING, we detect via `/proc/asound` owner-TID check and restart. The detector understands that `owner_pid` is a thread ID, not a process ID.
 - Memory monitoring with cleanup
-- VLM rolling P95 latency check: if P95 of the last 10 inferences exceeds 3s, we restart the worker. If a second trigger follows quickly, we escalate to a deep restart with a longer NPU-release backoff.
-- VLM degradation to OCR-only mode after consecutive hard timeouts
+- d1 rolling P95 latency check: if P95 of the last 10 inferences exceeds 3s, we restart the worker. If a second trigger follows quickly, we escalate to a deep restart with a longer NPU-release backoff.
+- d1 degradation to OCR-only mode after consecutive hard timeouts
 
 **Graceful Degradation:**
 - OCR init: 3 retries with 2s delay, continues without OCR if all fail
-- VLM model load: 3 retries with 5s delay, continues without VLM if all fail
-- OCR + VLM status badges in web UI (Ready/Disabled/Failed)
+- d1 model load: 3 retries with 5s delay, continues without d1 if all fail
+- OCR + d1 status badges in web UI (Ready/Disabled/Failed)
 - System continues running with whatever subsystems loaded
 
 **Status Tracking:**
 - FPS monitoring (logged every 60s)
 - Full status logged every 5 minutes
-- Startup grace period for VLM loading
+- Startup grace period for d1 loading
 
 ## Spanish Vocabulary Practice
 
@@ -186,12 +186,12 @@ The overlay also gets:
 
 **Training Data:**
 - `screenshots/ads/` - OCR-detected ads
-- `screenshots/non_ads/` - User paused (false positives). For **VLM-only blocks**, saves the VLM-triggering frame (cached on each `is_ad=True` verdict) rather than the current frame — see *User-Feedback Cooldown* below.
-- `screenshots/vlm_spastic/` - VLM uncertainty cases
+- `screenshots/non_ads/` - User paused (false positives). For **d1-only blocks**, saves d1-triggering frame (cached on each `is_ad=True` verdict) rather than the current frame — see *User-Feedback Cooldown* below.
+- `screenshots/vlm_spastic/` - d1 uncertainty cases
 - `screenshots/static/` - Static screen suppression
 
-**User-Feedback Cooldown (VLM-only blocks):**
-Pausing ad-blocking during a VLM-only block tells Minus the VLM misclassified the frame. Response: save the VLM-triggering frame to `non_ads/` and put VLM inference on a **5-min cooldown** so the same content can't immediately re-trigger if the user resumes early. OCR keeps running. Only fires when `blocking_source == "vlm"` strictly — `"ocr"` and `"both"` blocks use the existing save-current-frame behaviour. Status exposed at `/api/status` as `vlm_user_paused` + `vlm_user_pause_remaining`.
+**User-Feedback Cooldown (d1-only blocks):**
+Pausing ad-blocking during a d1-only block tells Minus d1 misclassified the frame. Response: save d1-triggering frame to `non_ads/` and put d1 inference on a **5-min cooldown** so the same content can't immediately re-trigger if the user resumes early. OCR keeps running. Only fires when `blocking_source == "vlm"` strictly — `"ocr"` and `"both"` blocks use the existing save-current-frame behaviour. Status exposed at `/api/status` as `vlm_user_paused` + `vlm_user_pause_remaining`.
 
 **Quality Filtering (all categories):**
 - dHash perceptual deduplication (hamming distance < 10 bits = ~85% similar)
@@ -203,7 +203,7 @@ Pausing ad-blocking during a VLM-only block tells Minus the VLM misclassified th
 
 **Review System (Tinder-style):**
 - Swipe-based screenshot classification in web UI
-- Per-category review buttons (Ads, Non-Ads, VLM Spastic, Static)
+- Per-category review buttons (Ads, Non-Ads, d1 Spastic, Static)
 - Swipe right = approve/classify as ad, swipe left = reclassify/not ad
 - 3-card visual stack with fly-out animations
 - Progress tracking (oldest unreviewed first)
@@ -214,7 +214,7 @@ Pausing ad-blocking during a VLM-only block tells Minus the VLM misclassified th
 
 Off by default. Settings → **Help Improve Minus** turns it on, after a consent dialog. The API refuses to enable it without `{"consent": true}`. It's the TV twin of the Chrome extension's "Contribute anonymous ad snapshots" and uses the same ingest server and dataset. Full details are in [PRIVACY.md](PRIVACY.md); the code is in `src/contribute.py`.
 - Only frames **blocked as ads**: up to 3 per ad, ≥ 8 s apart, dHash near-duplicates skipped, downscaled to 960 px
-- Payload = the extension's schema: `key` (random per frame), `img`, `p_ad` (VLM probability or null), `verdict: "ad"`, `host: "tv"`, `w`, `h`, `engine: "minus-tv/vlm|ocr"`. No device, network, app, time, text or audio data
+- Payload = the extension's schema: `key` (random per frame), `img`, `p_ad` (d1 probability or null), `verdict: "ad"`, `host: "tv"`, `w`, `h`, `engine: "minus-tv/vlm|ocr"`. No device, network, app, time, text or audio data
 - 10-minute local cool-down. **Pausing blocking during that ad (or ≤ 60 s after it ends) deletes its queued frames**
 - Turning it off deletes the queue (`~/.minus_contrib_queue/`). The queue is capped at 200 frames / 7 days. Uploads back off from 20 s up to 6 h when the server is unreachable and never touch detection
 - Setting `contribute_snapshots` in `~/.minus_system_settings.json`; env `MINUS_INGEST_URL` / `MINUS_INGEST_KEY` / `MINUS_CONTRIB_QUEUE_DIR`
@@ -223,8 +223,8 @@ Off by default. Settings → **Help Improve Minus** turns it on, after a consent
 Settings → **Minus Updates** (`src/updates.py`, `tools/minus_update.py`):
 - **Minus code** — on a `v*` release tag: compared with the latest GitHub release; from source: `git fetch` + commits behind the branch's upstream (a branch with no upstream is info-only)
 - **ustreamer** — its checkout against its upstream branch; rebuilt (`make WITH_MPP=1`) on update
-- **VLM model** — `models/vlm_model.json` names the Hugging Face repo/subfolder/local dir; installed files are compared with HF by sha256 (README edits on HF aren't updates). A new model (e.g. Minus v0.2) is a manifest change: the code update brings the manifest, phase 2 of the updater (running the NEW code) downloads it
-- **Update now** — detached systemd unit; fast-forward only, refuses local changes; downloads to a staging dir, verifies, swaps (old model kept as `<dir>.prev`); restarts Minus and waits up to `MINUS_UPDATE_HEALTH_S` (240 s) for the web UI to answer, the same process to stay up `MINUS_UPDATE_STABLE_S` (30 s) and — if it was loaded before — the VLM to load again; otherwise rolls back code, ustreamer binary and model and restarts again. Phase 2 runs as a child of phase 1, so a new updater that can't start is rolled back by the old one. One run at a time (`flock` on `update_status.lock`); a run whose updater is gone shows as `interrupted`. Python requirement changes install with `pip --user` as the checkout owner (the service's PYTHONPATH puts that site first); they aren't reverted on rollback
+- **d1 model** — `models/d1_model.json` names the local dir and pins the files by sha256 (and, once published, the Hugging Face repo/subfolder); installed files are compared by sha256 (README edits on HF aren't updates). With no `hf_repo` the check only verifies the installed copy. A new model is a manifest change: the code update brings the manifest, phase 2 of the updater (running the NEW code) downloads it
+- **Update now** — detached systemd unit; fast-forward only, refuses local changes; downloads to a staging dir, verifies, swaps (old model kept as `<dir>.prev`); restarts Minus and waits up to `MINUS_UPDATE_HEALTH_S` (240 s) for the web UI to answer, the same process to stay up `MINUS_UPDATE_STABLE_S` (30 s) and — if it was loaded before — d1 to load again; otherwise rolls back code, ustreamer binary and model and restarts again. Phase 2 runs as a child of phase 1, so a new updater that can't start is rolled back by the old one. One run at a time (`flock` on `update_status.lock`); a run whose updater is gone shows as `interrupted`. Python requirement changes install with `pip --user` as the checkout owner (the service's PYTHONPATH puts that site first); they aren't reverted on rollback
 - git (and the ustreamer build) run as the checkout's owner — the root service switches uid/gid for the subprocess (no PAM session), so it uses the owner's GitHub SSH key and files stay owned by them
 - First check 5 min after startup (`MINUS_UPDATE_FIRST_CHECK_S`), cached 1 h (`MINUS_UPDATE_CHECK_INTERVAL_S`); never updates without the button
 - `install.sh` step 13 and `tools/minus_update.py --install-model` install the model from the same manifest

@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.join(ROOT, 'src'))
 import cv2  # noqa: E402
 
 from ocr_worker import OCRProcess  # noqa: E402  - real production OCR
-from vlm_worker import VLMProcess  # noqa: E402  - real production VLM
+from decider_worker import DeciderProcess  # noqa: E402  - real production VLM
 
 
 # ---------------------------------------------------------------------------
@@ -267,7 +267,7 @@ class Harness:
         self.engine = DecisionEngine(params)
         self.ocr = OCRProcess()
         self.use_real_vlm = use_real_vlm
-        self.vlm = VLMProcess() if use_real_vlm else None
+        self.vlm = DeciderProcess() if use_real_vlm else None
         # control
         self.overlay_text = None
         self.overlay_lock = threading.Lock()

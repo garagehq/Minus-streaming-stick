@@ -1,0 +1,14 @@
+{
+  "name": "minus-v0.3",
+  "description": "Minus v0.3: d1-omni-600M fine-tuned for Minus (ad yes/no + 5-way screen state), 320x320 input, RKNN fp16 for the RK3588 NPU",
+  "hf_repo": "garagehq/Minus-v0.3",
+  "subfolder": "rknn",
+  "revision": "main",
+  "local_dir": "/home/radxa/d1_models/minus-v0.3",
+  "input_size": 320,
+  "files": {
+    "vision_fp16.rknn": {"size": 196169210, "sha256": "b8f38fe0a8b87caf9d64f525565fc95ae42da309c6d80e34c58af6a8346f52ee"},
+    "decide_ad_fp16.rknn": {"size": 1100105838, "sha256": "c07219c7bedd0b4f96c2ab6720583af8fc1e4c0e503dce0737b47562e7ffd500"},
+    "decide_screen_fp16.rknn": {"size": 1416963310, "sha256": "5cfa3cbf24cb369c4060549c7f51e365882a00dc7fa40fbfc95eb677a3f25bce"}
+  }
+}

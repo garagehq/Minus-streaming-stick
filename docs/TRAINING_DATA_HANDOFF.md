@@ -4,6 +4,12 @@ A brief for the agent that takes over: pull the ad / non-ad training data that
 the `minus` box has collected, clean the labels, fine-tune the next version of
 the ad classifier, and get it back onto the box. Written 2026-10-26, updated 2026-10-30.
 
+> **Update 2026-11-28: the box no longer runs a VLM.** The decider is now **d1**, model **Minus v0.3** (`garagehq/Minus-v0.3`,
+> d1-omni-600M fine-tuned on this data plus 11k November frames, RKNN on the RK3588 NPU core 2;
+> see `CLAUDE.md` → *d1 Decision Model*). The data-pulling and labelling parts of this brief still
+> apply; the Axera / LFM2.5-VL build and drop-in requirements below are historical. d1's training,
+> export and RKNN conversion are in the training repo (`/mnt/sandbox-ssd/d1-ads/` on the Thor).
+
 ## TL;DR
 
 - **The current model is `minus-v0.2`** (shipped 2026-10-29, `TheGarageDev/Minus-v0.2`). It was **already trained on the box's frames from 2026-10-07 → 10-26** (19,133 frames; labels checked by two models plus a visual review). Don't re-pull or re-label that set: the cleaned copy is on the training machine (see *Where the training happens*).

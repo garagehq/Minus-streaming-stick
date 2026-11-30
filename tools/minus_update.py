@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply available updates to a Minus box: code, ustreamer, VLM model. Then restart.
+"""Apply available updates to a Minus box: code, ustreamer, d1 model. Then restart.
 
 Started by Settings -> Updates -> "Update now" (src/updates.py UpdateChecker.
 start_update), as a separate systemd unit so restarting Minus doesn't kill it.
@@ -11,10 +11,10 @@ Phase 1 (the code that is installed now):
   2. Minus: fast-forward (or move to the newer release tag); reinstall Python
      requirements if requirements.txt changed.
   then re-executes itself, so phase 2 runs the NEW code — a code update that
-  moves to a new model (models/vlm_model.json) is acted on by the code that
+  moves to a new model (models/d1_model.json) is acted on by the code that
   knows about it.
 Phase 2 (the updated code):
-  3. VLM model: download changed files to a staging dir, verify, swap (old copy
+  3. d1 model: download changed files to a staging dir, verify, swap (old copy
      kept as <dir>.prev).
   4. Restart Minus (installing the new ustreamer binary while it is stopped) and
      wait for the web UI to answer. If it doesn't within MINUS_UPDATE_HEALTH_S,
@@ -22,7 +22,7 @@ Phase 2 (the updated code):
 
 Usage: minus_update.py [--status-file PATH] [--dry-run]
        minus_update.py --install-model     (install.sh: fetch the model in
-                                            models/vlm_model.json if it isn't
+                                            models/d1_model.json if it isn't
                                             installed; no restart)
 """
 import argparse
@@ -135,7 +135,7 @@ def main_pid():
 
 def wait_healthy(timeout_s, need_vlm=False):
     """True once Minus is really back: the web UI answers, then the same process
-    stays up for STABLE_S, and — if the vision model was loaded before the
+    stays up for STABLE_S, and — if the d1 model was loaded before the
     update — it is loaded again (a model that fails to load leaves the UI up but
     the box OCR-only). False on timeout, or as soon as systemd gives up on the
     unit (a crash loop: no point waiting the full timeout)."""
@@ -174,7 +174,7 @@ def web_ok():
 
 
 def vlm_must_come_back():
-    """Was the vision model loaded before the update (and will it load on a
+    """Was the d1 model loaded before the update (and will it load on a
     restart without waiting for an HDMI signal)? Then it must be loaded after."""
     st = status_json() or {}
     if not st.get('vlm_ready'):
@@ -263,7 +263,7 @@ def phase2(run):
     rollback = run.state.setdefault('rollback', {})
     model = updates.check_model()
     if model.get('updatable'):
-        run.log(f"VLM model: {model.get('installed') or 'not installed'} -> {model['model']} "
+        run.log(f"d1 model: {model.get('installed') or 'not installed'} -> {model['model']} "
                 f"({len(model['changed_files'])} files, {model['download_bytes'] / 1e6:.0f} MB)")
         try:
             updates.update_model(log=run.log)
@@ -272,7 +272,7 @@ def phase2(run):
             undo(run, f'model download failed: {e}', restart=False)
             return
     elif model.get('error'):
-        run.log(f"VLM model: check failed ({model['error']}) — leaving it as it is")
+        run.log(f"d1 model: check failed ({model['error']}) — leaving it as it is")
 
     ensure_unit_dropin(log=run.log)
     run.log(f'Restarting {SERVICE}...')
@@ -300,7 +300,7 @@ def phase2(run):
     if service_failed():
         why = 'it kept crashing'
     elif web_ok() and run.state.get('vlm_must_come_back'):
-        why = 'the vision model did not load'
+        why = 'the d1 model did not load'
     else:
         why = f'it did not come up and stay up within {HEALTH_S:.0f} s'
 
@@ -356,15 +356,18 @@ def acquire_lock(path):
 
 
 def install_model():
-    """Download/verify the VLM model named in models/vlm_model.json. 0 = ready."""
+    """Download/verify the d1 model named in models/d1_model.json. 0 = ready."""
     st = updates.check_model()
     if st.get('error'):
-        print(f"VLM model: check failed: {st['error']}")
+        print(f"d1 model: check failed: {st['error']}")
         return 1
     if st.get('up_to_date'):
-        print(f"VLM model {st['model']} already installed at {st['path']}")
+        print(f"d1 model {st['model']} already installed at {st['path']}")
         return 0
-    print(f"VLM model {st['model']}: downloading {len(st['changed_files'])} files "
+    if not st.get('hf_repo'):
+        print(f"d1 model {st['model']}: {st.get('reason') or 'not installed'}")
+        return 1
+    print(f"d1 model {st['model']}: downloading {len(st['changed_files'])} files "
           f"({st['download_bytes'] / 1e6:.0f} MB) from huggingface.co/{st['hf_repo']} ...")
     updates.update_model(log=print)
     return 0 if updates.check_model().get('up_to_date') else 1

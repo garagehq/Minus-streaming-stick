@@ -9,8 +9,8 @@
 # Refuses unless: the version looks like vMAJOR.MINOR.PATCH and is higher than
 # every existing v* tag; you're on the release branch with no local changes and
 # exactly at origin/<branch>; every Python file compiles. Needs `gh` logged in.
-# Release notes = GitHub's generated notes since the previous release + the VLM
-# model named in models/vlm_model.json. See docs/RELEASING.md.
+# Release notes = GitHub's generated notes since the previous release + d1
+# model named in models/d1_model.json. See docs/RELEASING.md.
 set -euo pipefail
 
 VERSION="${1:-}"
@@ -67,13 +67,16 @@ sys.exit(1 if bad else 0)
 EOF
 
 MODEL_LINE=""
-if [ -f models/vlm_model.json ]; then
+if [ -f models/d1_model.json ]; then
     MODEL_LINE="$(python3 - <<'PYEOF'
 import json
-m = json.load(open('models/vlm_model.json'))
+m = json.load(open('models/d1_model.json'))
 sub = m.get('subfolder') or '/'
-print(f"**Vision model:** {m['name']} (https://huggingface.co/{m['hf_repo']}, `{sub}`) - "
-      "boxes download it automatically from Settings -> Minus Updates.")
+if m.get('hf_repo'):
+    print(f"**d1 model:** {m['name']} (https://huggingface.co/{m['hf_repo']}, `{sub}`) - "
+          "boxes download it automatically from Settings -> Minus Updates.")
+else:
+    print(f"**d1 model:** {m['name']} - not published for download yet; copy it to `{m['local_dir']}`.")
 PYEOF
 )"
 fi

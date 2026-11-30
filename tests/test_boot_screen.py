@@ -146,7 +146,7 @@ class TestNoSignalScreen(unittest.TestCase):
 
 class TestInitializingScreen(unittest.TestCase):
 
-    LINES = [('ok', 'HDMI input', '3840x2160 @ 30  NV12'), ('wait', 'VLM', 'loading')]
+    LINES = [('ok', 'HDMI input', '3840x2160 @ 30  NV12'), ('wait', 'd1', 'loading')]
 
     def test_lines_redrawn_only_when_they_change(self):
         s = bs.InitializingScreen(clock=lambda: 0.0)

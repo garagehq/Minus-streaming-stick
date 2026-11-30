@@ -5,7 +5,7 @@ End-to-end tests for features landed in the last two development sprints.
 These cover behaviour added after `tests/test_modules.py` and
 `tests/test_autonomous_mode.py` were last expanded:
 
-- Process-based VLM worker: soft/hard timeout, call-serialization lock,
+- Process-based d1 worker: soft/hard timeout, call-serialization lock,
   P95 latency auto-recovery, deep-restart escalation.
 - OCR exclusion list: Minus' own on-screen overlays must not self-trigger
   ad detection.
@@ -32,18 +32,18 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 # =============================================================================
-# VLMProcess auto-recovery and latency tracking
+# DeciderProcess auto-recovery and latency tracking
 # =============================================================================
 
 
 class TestVLMProcessAutoRecovery(unittest.TestCase):
-    """VLMProcess tracks rolling latency and escalates restarts when
+    """DeciderProcess tracks rolling latency and escalates restarts when
     per-image variance drags P95 above the trigger threshold. These tests
     exercise that pure-Python logic without booting the actual NPU."""
 
     def setUp(self):
-        from vlm_worker import VLMProcess
-        self.vp = VLMProcess()
+        from decider_worker import DeciderProcess
+        self.vp = DeciderProcess()
 
     def test_record_latency_ignores_non_numeric(self):
         self.vp._record_latency("nope")
@@ -137,8 +137,8 @@ class TestVLMProcessCallLock(unittest.TestCase):
     thread cannot cross responses."""
 
     def test_call_lock_exists(self):
-        from vlm_worker import VLMProcess
-        vp = VLMProcess()
+        from decider_worker import DeciderProcess
+        vp = DeciderProcess()
         # Using a non-reentrant Lock is load-bearing: if this is ever
         # swapped for RLock, the guarantee that cross-thread races are
         # serialized at the queue boundary gets weaker.
@@ -149,15 +149,15 @@ class TestVLMProcessCallLock(unittest.TestCase):
 
     def test_detect_ad_acquires_lock(self):
         """detect_ad's implementation calls _detect_ad_locked inside the lock."""
-        from vlm_worker import VLMProcess
-        vp = VLMProcess()
+        from decider_worker import DeciderProcess
+        vp = DeciderProcess()
         with patch.object(vp, '_detect_ad_locked', return_value=(False, "No.", 0.5, 0.9)) as m:
             vp.detect_ad("/tmp/fake.jpg")
             m.assert_called_once_with("/tmp/fake.jpg")
 
     def test_query_image_acquires_lock(self):
-        from vlm_worker import VLMProcess
-        vp = VLMProcess()
+        from decider_worker import DeciderProcess
+        vp = DeciderProcess()
         with patch.object(vp, '_query_image_locked', return_value=("PLAYING", 0.9)) as m:
             vp.query_image("/tmp/fake.jpg", "what is this", max_new_tokens=12)
             m.assert_called_once_with("/tmp/fake.jpg", "what is this", 12)
@@ -166,10 +166,10 @@ class TestVLMProcessCallLock(unittest.TestCase):
         """Stress test: two threads calling detect_ad and query_image should
         each complete atomically. The mocked locked variants record their
         overlap — we assert zero overlap."""
-        from vlm_worker import VLMProcess
+        from decider_worker import DeciderProcess
         import threading
 
-        vp = VLMProcess()
+        vp = DeciderProcess()
 
         in_flight = {'detect': 0, 'query': 0, 'violation': 0}
         lock = threading.Lock()
@@ -631,7 +631,7 @@ def _make_min_stub():
 
 
 class TestBlockingDurationFalloff(unittest.TestCase):
-    """3.0 -> 2.5 -> 2.0 -> 1.5 -> 1.0 on consecutive ads, 1.5s floor for OCR+VLM."""
+    """3.0 -> 2.5 -> 2.0 -> 1.5 -> 1.0 on consecutive ads, 1.5s floor for OCR+d1."""
 
     def setUp(self):
         self.m = _make_min_stub()
@@ -1401,14 +1401,14 @@ class TestOfflineImportHygiene(unittest.TestCase):
 
 
 # =============================================================================
-# VLM false-positive feedback loop (user pauses during VLM-only block)
+# d1 false-positive feedback loop (user pauses during d1-only block)
 # =============================================================================
 
 
 class TestVLMFalsePositiveFeedback(unittest.TestCase):
-    """When the user pauses during a VLM-only block, treat it as
+    """When the user pauses during a d1-only block, treat it as
     explicit misclassification feedback. See VLM_FALSE_POSITIVE_COOLDOWN
-    in minus.py and the "Autonomous Mode VLM-Misclassification Traps"
+    in minus.py and the "Autonomous Mode d1-Misclassification Traps"
     entry in CLAUDE.md for the motivation."""
 
     def _make_minus(self):
@@ -1471,12 +1471,12 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         self.assertGreaterEqual(m.vlm_paused_until - before, 300.0 - 0.5)
         self.assertLessEqual(m.vlm_paused_until - after, 300.0 + 0.5)
         # Note: blocking_paused_until uses the caller-provided 60s — they're
-        # independent. The 5-min cooldown is a VLM-only signal that
+        # independent. The 5-min cooldown is a d1-only signal that
         # outlives the general pause if the user resumes early.
         self.assertGreater(m.vlm_paused_until, m.blocking_paused_until)
 
     def test_vlm_only_block_pause_clears_vlm_state(self):
-        """Cooldown must reset VLM bookkeeping so post-cooldown evaluation
+        """Cooldown must reset d1 bookkeeping so post-cooldown evaluation
         starts fresh — otherwise a stale sliding window could re-trigger
         immediately at cooldown end."""
         m = self._make_minus()
@@ -1495,28 +1495,28 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
 
     def test_ocr_only_block_pause_uses_current_frame(self):
         """blocking_source='ocr' → existing behaviour: save the current
-        frame and do NOT start a VLM cooldown."""
+        frame and do NOT start a d1 cooldown."""
         m = self._make_minus()
         m.ad_detected = True
         m.blocking_source = "ocr"
-        m.last_vlm_ad_frame = b'STALE-VLM-FRAME'
+        m.last_vlm_ad_frame = b'STALE-d1-FRAME'
 
         m.pause_blocking(60)
 
         # Saved the current frame from frame_capture, not last_vlm_ad_frame
         m.frame_capture.capture.assert_called_once()
         saved_frame = m.screenshot_manager.save_non_ad_screenshot.call_args[0][0]
-        self.assertNotEqual(saved_frame, b'STALE-VLM-FRAME')
-        # No VLM cooldown started
+        self.assertNotEqual(saved_frame, b'STALE-d1-FRAME')
+        # No d1 cooldown started
         self.assertEqual(m.vlm_paused_until, 0.0)
 
     def test_both_source_block_pause_uses_current_frame(self):
-        """blocking_source='both' (OCR + VLM agreed) → not a VLM-alone
+        """blocking_source='both' (OCR + d1 agreed) → not a d1-alone
         misclassification. Use the existing current-frame path."""
         m = self._make_minus()
         m.ad_detected = True
         m.blocking_source = "both"
-        m.last_vlm_ad_frame = b'STALE-VLM-FRAME'
+        m.last_vlm_ad_frame = b'STALE-d1-FRAME'
 
         m.pause_blocking(60)
 
@@ -1553,7 +1553,7 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         self.assertLessEqual(m.get_vlm_pause_remaining(), 120)
 
     def test_fallback_to_current_frame_when_trigger_missing(self):
-        """If a VLM-only block somehow fires without ever caching a
+        """If a d1-only block somehow fires without ever caching a
         trigger frame (shouldn't happen in practice — defensive), fall
         back to the current frame so we still get *some* training
         sample."""

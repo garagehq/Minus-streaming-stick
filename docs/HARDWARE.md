@@ -12,14 +12,13 @@ from the development unit, which is noted as such.
 
 | Part | What to buy | Approx. | Why this part |
 |---|---|---|---|
-| Single-board computer | [Radxa ROCK 5B+](https://radxa.com/products/rock5/5bp/) (full-size HDMI in) or [ROCK 5B](https://radxa.com/products/rock5/5b/) (micro-HDMI in), **8 GB RAM recommended, 4 GB minimum** | $130 - $190 | The RK3588 is the only affordable SoC with a **4K@60 HDMI receiver** (`rk_hdmirx`), plus the VPU that encodes 4K JPEG in hardware and the NPU that runs OCR. The HDMI input is the non-negotiable part: boards without it cannot do passthrough. |
-| AI accelerator | [Radxa AICore AX-M1](https://radxa.com/products/aicore/ax-m1/) (Axera AX8850, 24 TOPS INT8, 4 or 8 GB LPDDR4X, M.2 2280 M-key, ≤ 8 W) | ~$150 | Runs minus-v0.2, the 450M vision-language model, at ~370 ms per frame. The RK3588's own NPU is already busy with OCR and is not fast enough for the VLM on top of it. |
+| Single-board computer | [Radxa ROCK 5B+](https://radxa.com/products/rock5/5bp/) (full-size HDMI in) or [ROCK 5B](https://radxa.com/products/rock5/5b/) (micro-HDMI in), **8 GB RAM minimum, 16 GB comfortable** | $130 - $190 | The RK3588 is the only affordable SoC with a **4K@60 HDMI receiver** (`rk_hdmirx`), plus the VPU that encodes 4K JPEG in hardware and the 3-core NPU that runs all three detectors (OCR, ASR and the d1 decision model). The HDMI input is the non-negotiable part: boards without it cannot do passthrough. |
 | Storage | 64 GB+ eMMC module or [A2-rated microSD](https://www.amazon.com/s?k=64GB+A2+microSD+card) | $15 - $30 | The OS, plus screenshots collected for training. The dev unit runs a 64 GB card. |
-| Power supply | USB-C **PD** adapter, 30 W or better: [Radxa Power PD 30W](https://radxa.com/products/accessories/power-pd-30w/) is a safe default, or any [30 W+ USB-C PD supply](https://www.amazon.com/s?k=30W+USB-C+PD+power+adapter) | ~$20 | The board plus the accelerator draw real current under 4K passthrough. A 5 V/2 A phone charger will brown out and cause random pipeline restarts. |
+| Power supply | USB-C **PD** adapter, 30 W or better: [Radxa Power PD 30W](https://radxa.com/products/accessories/power-pd-30w/) is a safe default, or any [30 W+ USB-C PD supply](https://www.amazon.com/s?k=30W+USB-C+PD+power+adapter) | ~$20 | The board draws real current under 4K passthrough with the NPU busy. A 5 V/2 A phone charger will brown out and cause random pipeline restarts. |
 | Cooling | Heatsink **and** fan: [Radxa Heatsink 6240B](https://radxa.com/products/accessories/heatsink-6240b/) (get **V2.0** for the 5B+; V1.0's fins interfere with it), or a 40 mm fan on the PWM header | $10 - $25 | Not optional. Measured on the dev unit: sustained 4K60 passthrough sits at **80 - 85 °C with the fan at full**, which is where the SoC starts thermal-throttling. Minus has a [thermal governor](../src/thermal.py) that drops to 30 fps when this happens, but passive cooling alone will throttle constantly. |
 | HDMI cables | 2x [certified High Speed / 18 Gbps](https://www.amazon.com/s?k=certified+high+speed+HDMI+cable+18Gbps+4K60), as short as practical | $10 | Source → Minus in, Minus out → TV. Marginal cables show up as "No Signal" at 4K60; Minus can fall back to YCbCr 4:2:0 to halve the bandwidth, but a good cable is better. |
 
-Rough total: **$350 - $450** depending on RAM, storage and where you buy.
+Rough total: **$200 - $300** depending on RAM, storage and where you buy. No add-on AI accelerator is needed.
 
 ### Optional
 
@@ -33,28 +32,21 @@ Rough total: **$350 - $450** depending on RAM, storage and where you buy.
 
 ### Notes on choosing parts
 
-**RAM: 4 GB works, 8 GB is the comfortable choice.** Measured on the dev unit
-shortly after a restart: the main process plus the OCR and VLM worker
-subprocesses total roughly **1.2 GB resident**, and ustreamer adds ~140 MB. A
-known glibc allocator behaviour lets that climb toward ~1.7 GB between HDMI
-signal-loss events (see the arena note in [CLAUDE.md](../CLAUDE.md)), so 4 GB
-leaves little headroom for anything else on the box. The accelerator has its
-own memory and does not consume host RAM for the model.
+**RAM: 8 GB minimum, 16 GB comfortable.** The RK3588's NPU has no memory of
+its own, so the d1 decision model's weights live in host RAM. Measured on the dev
+unit (16 GB) with everything running: the d1 worker holds **2.9 GB** (2.7 GB of
+NPU-mapped weights for its three graphs), the ASR worker ~1.1 GB, OCR ~0.25 GB and
+the main process ~0.4 GB, about **4.6 GB** for Minus in all, plus ~140 MB for
+ustreamer. A known glibc allocator behaviour can add a few hundred MB between
+HDMI signal-loss events (see the arena note in [CLAUDE.md](../CLAUDE.md)). A 4 GB
+board cannot hold d1; 8 GB works with ~3 GB to spare.
 
-**AX-M1: 4 GB or 8 GB.** The VLM is the only thing Minus runs on the card, and it
-needs well under 1 GB of it. Measured on the dev unit (8 GB card, `axcl-smi`):
-minus-v0.2 uses **563 MiB** of the card's NPU memory (CMM) and the card's own OS
-~180 MiB, out of 7,040 MiB CMM + 945 MiB system. A 4 GB card has several times
-that, so either works; the dev unit happens to have the 8 GB one.
-
-**M.2 slots.** The AX-M1 is M.2 2280 M-key. The ROCK 5B+ has **two** M-key
-slots (PCIe 3.0 x2 each), so the accelerator and an NVMe SSD can coexist. The
-ROCK 5B has **one**, so on that board the accelerator takes the only M.2 slot
-and you boot from eMMC or microSD.
+**M.2 slots.** Minus needs none. The ROCK 5B+ has two M-key slots (PCIe 3.0 x2
+each) and the ROCK 5B one, free for an NVMe SSD if you want one.
 
 **ROCK 5B vs ROCK 5B+.** Both carry the RK3588 with the 4K@60 HDMI receiver, so
 both work. The 5B+ uses a full-size HDMI input connector instead of micro-HDMI,
-adds the second M.2 slot, 2.5 GbE and onboard eMMC. The development unit is a
+adds a second M.2 slot, 2.5 GbE and onboard eMMC. The development unit is a
 ROCK 5B+ with 16 GB.
 
 **The 2.5 GbE Realtek NIC (5B+).** It needs the out-of-tree `r8125-dkms`
@@ -106,60 +98,44 @@ deliberately, never unattended. See "Automatic security updates" in the
 
 ### Third-party runtimes
 
-Two pieces come from outside Debian and Radxa:
+One piece of the stack is Rockchip's rather than Debian's:
 
-**Axera AXCL host driver** (for the AX-M1). Installed on the dev unit as
-`axclhost` 3.6.6 from the M5Stack APT repository:
-
-```
-deb [signed-by=/etc/apt/keyrings/StackFlow.gpg] https://repo.llm.m5stack.com/m5stack-apt-repo axclhost main
-```
-
-Verify the card is present and healthy with `lspci | grep -i axera` (expect
-`1f4b:0650`) and `axcl-smi info`. The Python binding is `axengine` (0.1.3 here),
-installed with `pip3 install --break-system-packages axengine`.
-
-**RKNN runtime** (for OCR). `rknpu2-rk3588` 2.3.0 from Radxa's
-`rk3588-bookworm` repository, with `rknnlite` 2.3.0 on the Python side. Both
-are already present on a current Radxa image.
-
-If the VLM fails to load with a message about `libaxcl_*.so`, see the broken
-symlink entry in [CLAUDE.md](../CLAUDE.md); it is a known packaging issue with
-a one-line fix.
+**RKNN runtime** (for OCR, ASR and d1). `rknpu2-rk3588` 2.3.0 from Radxa's
+`rk3588-bookworm` repository, with `rknn-toolkit-lite2` (`rknnlite`) 2.3.x on the
+Python side. Both are already present on a current Radxa image. d1 is converted
+with rknn-toolkit2 2.3.2; the runtime must be 2.3.0 or newer.
 
 ---
 
 ## Models
 
-Minus uses two models, and they are distributed differently.
+Minus uses three models, all on the RK3588's NPU (one core each), and they are distributed differently.
 
 | Model | Where it runs | Where it comes from |
 |---|---|---|
-| **PaddleOCR PP-OCRv6** (detection + recognition; PP-OCRv3 also ships as a rollback) | RK3588 NPU | **In this repository**, at [`models/paddleocr/`](../models/paddleocr/). Nothing to download. |
-| **minus-v0.2** (450M vision-language ad classifier) | Axera AX-M1 | [Hugging Face: TheGarageDev/Minus-v0.2](https://huggingface.co/TheGarageDev/Minus-v0.2), the compiled [`axera/`](https://huggingface.co/TheGarageDev/Minus-v0.2/tree/main/axera) folder (~740 MB) → `/home/radxa/axera_models/minus-v0.2/`. `install.sh` downloads it. |
+| **PaddleOCR PP-OCRv6** (detection + recognition; PP-OCRv3 also ships as a rollback) | NPU core 0 | **In this repository**, at [`models/paddleocr/`](../models/paddleocr/). Nothing to download. |
+| **SenseVoice-small** (speech recognition) | NPU core 1 | Hugging Face (`happyme531/SenseVoiceSmall-RKNN2`), ~490 MB → `/home/radxa/asr_models/sensevoice-rknn/`. `install.sh` downloads it. |
+| **d1** (model Minus v0.3, `minus-v0.3`: d1-omni-600M fine-tuned for ads + screen state, 320×320, fp16) | NPU core 2 | Three RKNN graphs (~2.7 GB) → `/home/radxa/d1_models/minus-v0.3/`, pinned by sha256 in [`models/d1_model.json`](../models/d1_model.json). Downloaded from [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3) (`rknn/`) by `install.sh`. |
 
 The OCR models are ~17 MB for both generations and ship with the code, so a fresh clone can read ad
 UI text immediately. See [`models/paddleocr/README.md`](../models/paddleocr/README.md)
-for what each file does, checksums, and how to re-convert them. The VLM is
-~300 MB and is downloaded separately.
+for what each file does, checksums, and how to re-convert them.
 
-Both locations can be overridden: `MINUS_OCR_MODEL_DIR` and
-`MINUS_VLM_MODEL_DIR`.
+The locations can be overridden: `MINUS_OCR_MODEL_DIR`, `MINUS_D1_MODEL_DIR` (and
+`MINUS_D1_INPUT_SIZE` for a d1 built at another input size).
 
 ---
 
 ## Assembly and first boot
 
 1. Fit the heatsink and fan to the board before anything else.
-2. Seat the AX-M1 in an M.2 M-key slot and screw it down. On the ROCK 5B+, either slot works.
-3. Flash the Radxa Debian 12 image to eMMC or microSD, boot, and finish the usual first-boot setup.
-4. Confirm the hardware is seen:
+2. Flash the Radxa Debian 12 image to eMMC or microSD, boot, and finish the usual first-boot setup.
+3. Confirm the hardware is seen:
    ```bash
    v4l2-ctl -d /dev/video0 --info      # expect "rk_hdmirx"
-   lspci | grep -i axera               # expect 1f4b:0650
-   axcl-smi info                       # accelerator temperature and memory
+   ls -l /dev/dri/by-path/ | grep npu  # expect fdab0000.npu-render (OCR, ASR and d1 run here)
    ```
-5. Connect the source device to the HDMI **input** and the TV to the HDMI **output**, then follow [DEPLOYMENT.md](DEPLOYMENT.md).
+4. Connect the source device to the HDMI **input** and the TV to the HDMI **output**, then follow [DEPLOYMENT.md](DEPLOYMENT.md).
 
 If `/dev/video0` does not exist, you are almost certainly on a mainline kernel;
 see the BSP section above. If it exists but reports no signal, check that the

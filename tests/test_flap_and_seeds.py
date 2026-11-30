@@ -134,7 +134,7 @@ class TestStopFloorIsFlat(unittest.TestCase):
     this content loses its ad text for 7-9s at a stretch -- longer than the 9s
     ceiling could cover, so the floor could never win that race.
 
-    One accessor is kept so the OCR stop path and the VLM deferral cannot
+    One accessor is kept so the OCR stop path and d1 deferral cannot
     drift apart.
     """
 

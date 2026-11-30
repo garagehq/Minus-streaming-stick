@@ -258,7 +258,7 @@ minus/
 │   ├── ad_blocker.py     # Video pipeline + mute integration
 │   ├── audio.py          # NEW: Audio passthrough pipeline
 │   ├── ocr.py            # OCR detection
-│   └── vlm.py            # VLM detection
+│   └── d1_decider.py     # d1 detection
 ```
 
 ## References

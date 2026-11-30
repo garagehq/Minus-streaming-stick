@@ -16,7 +16,7 @@
 | **Secondary Background** | `#0a0a0a` | Nested elements, inputs |
 | **Matrix Green** | `#00ff41` | Primary accent, success states, active elements |
 | **Danger Red** | `#ff0040` | Blocking state, errors, destructive actions |
-| **Purple** | `#a855f7` | VLM indicators, vocabulary highlights |
+| **Purple** | `#a855f7` | d1 indicators, vocabulary highlights |
 | **Warning Yellow** | `#ffcc00` | Paused state, warnings |
 | **Text Primary** | `#e0e0e0` | Main text |
 | **Text Secondary** | `#707070` | Labels, secondary info |
@@ -33,7 +33,7 @@
 | **Secondary Background** | `#ffffff` | Nested elements, inputs |
 | **Accent Green** | `#00aa2e` | Primary accent (darker for readability) |
 | **Danger Red** | `#cc0033` | Blocking state, errors |
-| **Purple** | `#9333ea` | VLM indicators, vocabulary highlights |
+| **Purple** | `#9333ea` | d1 indicators, vocabulary highlights |
 | **Warning Yellow** | `#cc9900` | Paused state, warnings |
 | **Text Primary** | `#1a1a1a` | Main text (dark) |
 | **Text Secondary** | `#666666` | Labels, secondary info |
@@ -254,7 +254,7 @@ red glow; a blinking Matrix Green (`#00ff41`) block cursor. Art is rendered by
 | Normal/Monitoring | Green `#00ff41` | None |
 | Blocking | Red `#ff0040` | `rgba(255, 0, 64, 0.1)` |
 | Paused | Yellow `#ffcc00` | `rgba(255, 204, 0, 0.05)` |
-| VLM Active | Purple `#a855f7` | `rgba(168, 85, 247, 0.1)` |
+| d1 Active | Purple `#a855f7` | `rgba(168, 85, 247, 0.1)` |
 | Error | Red `#ff0040` | None |
 | Loading | Green (pulsing) | None |
 
@@ -264,7 +264,7 @@ red glow; a blinking Matrix Green (`#00ff41`) block cursor. Art is rendered by
 | Normal/Monitoring | Green `#00aa2e` | None |
 | Blocking | Red `#cc0033` | `rgba(204, 0, 51, 0.1)` |
 | Paused | Yellow `#cc9900` | `rgba(204, 153, 0, 0.05)` |
-| VLM Active | Purple `#9333ea` | `rgba(147, 51, 234, 0.1)` |
+| d1 Active | Purple `#9333ea` | `rgba(147, 51, 234, 0.1)` |
 | Error | Red `#cc0033` | None |
 | Loading | Green (pulsing) | None |
 

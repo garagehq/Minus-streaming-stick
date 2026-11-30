@@ -23,7 +23,7 @@ It is advisory, never a command:
     specific failure the user called out, so a frozen clock never holds and
     silent audio independently overrides it.
 
-Every existing safeguard (max duration, frozen-stream, VLM dissent) still
+Every existing safeguard (max duration, frozen-stream, d1 dissent) still
 runs on top.
 """
 
@@ -486,10 +486,10 @@ class TestEngineIntegration(unittest.TestCase):
 
 
 class TestVetoAppliesToEverySource(unittest.TestCase):
-    """The clock must outrank VLM too, not just OCR.
+    """The clock must outrank d1 too, not just OCR.
 
     Observed live: an ad flapped through 6 blocks in 27 seconds and every one
-    ended "stopped by BOTH" -- VLM was ending them. A veto living only inside
+    ended "stopped by BOTH" -- d1 was ending them. A veto living only inside
     _ocr_says_stop never got a vote on those, so it has to sit above the
     per-source branches in _update_blocking_state.
     """
@@ -510,7 +510,7 @@ class TestVetoAppliesToEverySource(unittest.TestCase):
         veto = body.index('_ad_clock_says_playing')
         branch = body.index('should_stop = vlm_says_stop')
         self.assertLess(veto, branch,
-                        'the veto must precede the VLM/OCR/both branches')
+                        'the veto must precede d1/OCR/both branches')
 
 
 class TestScenario(unittest.TestCase):
@@ -659,7 +659,7 @@ class TestAssumedGateLength(unittest.TestCase):
         """Some platforms run 5-second ads. Guessing longer than that pins the
         overlay over content that has already come back, and the clock is a
         combination signal, never a definite flag -- when it is guessing it
-        should guess small and let OCR/VLM/ASR decide."""
+        should guess small and let OCR/d1/ASR decide."""
         self.assertLessEqual(SKIP_LABEL_ASSUMED_S, 5)
 
     def test_assumption_is_still_long_enough_to_be_worth_having(self):

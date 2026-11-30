@@ -248,7 +248,7 @@ class PaddleOCR:
         'ad skipping enabled', 'ad skipping', 'adskipping',
         'ad detection active', 'ad detection actiue',  # Status overlay (OCR misreads V as U)
         'addetection', 'detection active', 'detection actiue',
-        'vlm ready', 'vlmready', 'ulmready',  # VLM status (OCR misreads V as U)
+        'vlm ready', 'vlmready', 'ulmready',  # d1 status (OCR misreads V as U)
         'ocr ready', 'ocrready',  # OCR status
         'ready',  # Generic status word (too common to be an ad indicator)
     ]

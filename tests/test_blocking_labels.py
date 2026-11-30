@@ -1,10 +1,10 @@
 """The per-frame log tag names every signal behind the active block, ASR included.
 
 Reported 2026-10-29: the `OCR #N: ... [BLOCKING ...]` tag (the log line people
-watch) only ever said OCR or OCR+VLM. It was built from the OCR and VLM flags
+watch) only ever said OCR or OCR+d1. It was built from the OCR and d1 flags
 alone, while ASR confirmed blocks dozens of times a day (the overlay header and
-"ASR confirmed active block -> OCR+VLM+ASR" did show it). It now uses the same
-OCR / VLM / ASR parts as the overlay label.
+"ASR confirmed active block -> OCR+d1+ASR" did show it). It now uses the same
+OCR / d1 / ASR parts as the overlay label.
 """
 import os
 import sys
@@ -36,17 +36,17 @@ class TestOcrLogBlockingTag(unittest.TestCase):
 
     def test_without_asr_unchanged(self):
         self.assertEqual(_m(ocr=True)._ocr_log_blocking_tag(), " [BLOCKING OCR]")
-        self.assertEqual(_m(vlm=True)._ocr_log_blocking_tag(), " [BLOCKING VLM]")
-        self.assertEqual(_m(ocr=True, vlm=True)._ocr_log_blocking_tag(), " [BLOCKING OCR+VLM]")
+        self.assertEqual(_m(vlm=True)._ocr_log_blocking_tag(), " [BLOCKING d1]")
+        self.assertEqual(_m(ocr=True, vlm=True)._ocr_log_blocking_tag(), " [BLOCKING OCR+d1]")
 
     def test_asr_confirmed_is_named(self):
         self.assertEqual(_m(ocr=True, asr=True)._ocr_log_blocking_tag(), " [BLOCKING OCR+ASR]")
-        self.assertEqual(_m(vlm=True, asr=True)._ocr_log_blocking_tag(), " [BLOCKING VLM+ASR]")
+        self.assertEqual(_m(vlm=True, asr=True)._ocr_log_blocking_tag(), " [BLOCKING d1+ASR]")
         self.assertEqual(_m(ocr=True, vlm=True, asr=True)._ocr_log_blocking_tag(),
-                         " [BLOCKING OCR+VLM+ASR]")
+                         " [BLOCKING OCR+d1+ASR]")
 
     def test_held_block_with_only_asr(self):
-        # OCR/VLM can drop out mid-block while the block is held; ASR still backs it.
+        # OCR/d1 can drop out mid-block while the block is held; ASR still backs it.
         self.assertEqual(_m(asr=True)._ocr_log_blocking_tag(), " [BLOCKING ASR]")
 
 

@@ -317,7 +317,7 @@ Expected failure patterns:
 
 ## Future work
 
-- More fine-grained per-LED meanings (OCR / VLM / audio / HDMI / wifi /
+- More fine-grained per-LED meanings (OCR / d1 / audio / HDMI / wifi /
   autonomous occupy individual LEDs instead of one global state).
 - Brief flash effects on detection events (one-shot pulse on top of
   the steady state).
