@@ -1073,6 +1073,7 @@ class TestActivationDeactivation(unittest.TestCase):
 
     @patch.object(AutonomousMode, "_launch_youtube", return_value=True)
     def test_activate_sets_state(self, mock_launch):
+        self.mode._device_controller.is_connected.return_value = True
         self.mode._activate()
         self.assertTrue(self.mode._active)
         self.assertIsNotNone(self.mode.stats.session_start)
@@ -1080,6 +1081,7 @@ class TestActivationDeactivation(unittest.TestCase):
 
     @patch.object(AutonomousMode, "_launch_youtube", return_value=True)
     def test_activate_idempotent(self, mock_launch):
+        self.mode._device_controller.is_connected.return_value = True
         self.mode._activate()
         self.mode._activate()
         mock_launch.assert_called_once()
