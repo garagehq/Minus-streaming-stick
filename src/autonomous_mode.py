@@ -50,6 +50,10 @@ DEVICE_TYPE_GOOGLE_TV = 'google_tv'
 CHECK_INTERVAL = 15.0              # Base check interval
 KEEPALIVE_INTERVAL_PLAYING = 20.0  # When video is playing, check every 20s (catches unexpected exits)
 KEEPALIVE_INTERVAL_NAV = 10.0      # On navigation screens (home/login), check every 10s
+# A session can start before the streaming device's connection is up (at boot
+# the Fire TV connects ~1 s after the session starts). The YouTube launch then
+# waits for it, polling this often instead of every CHECK_INTERVAL.
+LAUNCH_PENDING_POLL = 1.0
 # How often to retry waking a source that has powered its HDMI output down.
 # Long enough that a device which simply takes a while to come back is not
 # hammered, short enough that a night is not lost to a sleeping stick.
@@ -243,6 +247,8 @@ class AutonomousMode:
         # has to get out of the way. See _display_in_use().
         self._display_in_use_predicate = None
         self._display_suppressed = False
+        # YouTube launch owed to a session that started before the device connected
+        self._launch_pending = False
         # True when the HDMI INPUT is carrying a picture. When it is not, the
         # source device has powered its output down and every frame-based
         # check below is looking at nothing. See _wake_sleeping_source().
@@ -897,7 +903,12 @@ class AutonomousMode:
                     # Deactivate (manual override yields only to the display)
                     self._deactivate()
 
-                if self._active:
+                if self._active and self._launch_if_pending():
+                    # Just launched: let it load before the keepalive looks at it
+                    last_keepalive = time.time()
+                    on_nav_screen = True
+
+                if self._active and not self._launch_pending:
                     # Adaptive keepalive: shorter on nav screens, longer when playing
                     keepalive_interval = KEEPALIVE_INTERVAL_NAV if on_nav_screen else KEEPALIVE_INTERVAL_PLAYING
 
@@ -918,8 +929,8 @@ class AutonomousMode:
                 logger.error(f"[AutonomousMode] Loop error: {e}")
                 self.stats.errors += 1
 
-            # Wait for next check
-            self._stop_event.wait(CHECK_INTERVAL)
+            # Wait for next check (soon, while a launch waits for the device)
+            self._stop_event.wait(LAUNCH_PENDING_POLL if self._launch_pending else CHECK_INTERVAL)
 
         logger.info("[AutonomousMode] Monitoring thread stopped")
 
@@ -938,7 +949,14 @@ class AutonomousMode:
             self._log_event("Session STARTED")
 
         # Slow operations OUTSIDE lock to prevent blocking API calls
-        self._launch_youtube()
+        if self._device_connected():
+            self._launch_youtube()
+        else:
+            # Not an error: at boot the session starts before the device's
+            # connection is up. The loop launches as soon as it connects.
+            self._launch_pending = True
+            logger.info(f"[AutonomousMode] {self._device_type or 'Device'} not connected yet — "
+                        "will launch YouTube as soon as it connects")
 
         # Notify status change (also outside lock)
         if self._on_status_change:
@@ -964,6 +982,7 @@ class AutonomousMode:
             return False
 
         self._active = False
+        self._launch_pending = False
         self.stats.session_end = datetime.now(ET)
 
         duration = self.stats._get_duration_minutes()
@@ -1062,6 +1081,22 @@ class AutonomousMode:
 
         # Unknown state - do nothing to avoid disruption
         return "none"
+
+    def _device_connected(self) -> bool:
+        try:
+            return bool(self._device_controller and self._device_controller.is_connected())
+        except Exception as e:
+            logger.debug(f"[AutonomousMode] device connection check failed: {e}")
+            return False
+
+    def _launch_if_pending(self) -> bool:
+        """Do the YouTube launch a session start had to defer. True if it ran."""
+        if not self._launch_pending or not self._device_connected():
+            return False
+        self._launch_pending = False
+        logger.info("[AutonomousMode] Device connected — launching YouTube for this session")
+        self._launch_youtube()
+        return True
 
     def _launch_youtube(self) -> bool:
         """Launch YouTube app on the connected streaming device."""
