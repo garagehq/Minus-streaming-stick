@@ -447,12 +447,10 @@ class Minus:
         self.last_vlm_ad_frame_time = 0.0
 
         # d1 stability system - sliding window approach to prevent waffling
-        # These gates were tuned (sim sweeps in tests/test_vlm_decision_sim*.py)
-        # for the earlier Axera VLM, whose per-frame separation d1 matches:
-        # d1-omni-600M at 320x320 scores 98.6 % on the 800-image holdout
-        # (d1 99.1 %), clean video p_ad ~0.001-0.01, confident ads ~0.97-0.99.
-        # Kept unchanged for d1 and validated live on minus (2026-11-28,
-        # autonomous mode: no stuck blocks, no mid-show d1-only phantoms).
+        # d1-omni-600M at 320x320: 98.6 % on the 800-image holdout, clean
+        # video p_ad ~0.001-0.01, confident ads ~0.97-0.99. Validated live on
+        # minus (2026-11-28, autonomous mode: no stuck blocks, no mid-show
+        # d1-only phantoms).
         # At min_dec=3 / 0.70+0.10 hysteresis = 0.80 effective, a phantom
         # needs 3 consecutive non-ad frames called ads (~1e-6 per window at
         # ~1 % per-frame FP). Roll back to 5 / 0.80 if mid-show d1-only false

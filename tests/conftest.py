@@ -26,7 +26,7 @@ def _replaced_clocks():
 def pytest_collection_finish(session):
     """Importing a test module must not rewrite the global `time` module.
 
-    tests/test_vlm_decision_sim.py once did `H.time.time = ...` at import (H.time
+    a since-removed simulation test once did `H.time.time = ...` at import (H.time
     is the real time module), which froze time.time() for the whole run: 23
     unrelated tests failed, only on a Minus box where that module loads. Patch
     a module's own reference (or use unittest.mock) instead.

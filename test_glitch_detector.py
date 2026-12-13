@@ -122,26 +122,6 @@ class StabilityMonitor:
         except:
             return None
 
-    def get_axera_usage(self):
-        """Get Axera NPU usage via axcl_smi."""
-        try:
-            result = subprocess.run(
-                ['axcl_smi', '-q'],
-                capture_output=True, text=True, timeout=2
-            )
-            if result.returncode == 0:
-                # Parse NPU utilization from output
-                for line in result.stdout.split('\n'):
-                    if 'NPU' in line and '%' in line:
-                        # Extract percentage
-                        parts = line.split()
-                        for p in parts:
-                            if '%' in p:
-                                return p.replace('%', '')
-            return None
-        except:
-            return None
-
     def get_ustreamer_stats(self):
         """Get ustreamer streaming stats."""
         try:

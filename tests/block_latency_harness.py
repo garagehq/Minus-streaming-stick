@@ -50,14 +50,11 @@ PARAMS = {
     # OCR
     'OCR_INTERVAL_S': 0.5,         # how often the OCR worker is invoked
     'OCR_STOP_THRESHOLD': 3,       # 4 -> 2 -> 3; see minus.py for the flap data
-    # VLM — retuned for FastVLM-0.5B iter4 (validated in
-    # tests/harness_iter4_retune_ab.py: VLM-only detect 6.11s->2.11s,
-    # 0 false-pos, 0 phantom re-blocks). iter4 inference is ~0.33s vs the
-    # 1.5B's ~1s, so the production VLM loop's real cadence is ~1s, not ~2s.
-    'VLM_INTERVAL_S': 1.0,         # was 2.0 — models iter4 real loop cadence
-    'vlm_history_window': 8.0,     # was 45.0 — kills stale-content-vote dilution
-    'vlm_min_decisions': 3,        # LFM2 retune 5→3 — LFM2's ~4× lower per-frame FP rate vs iter4 makes the iter4-era hardening unnecessary
-    'vlm_start_agreement': 0.70,   # LFM2 retune 0.80→0.70 (+0.10 hyst = 0.80 eff). See minus.py comment block for math.
+    # d1 (mirrors minus.py; d1 answers in ~0.8 s, so ~1 decision/s)
+    'VLM_INTERVAL_S': 1.0,
+    'vlm_history_window': 8.0,     # a long window kept stale content votes
+    'vlm_min_decisions': 3,
+    'vlm_start_agreement': 0.70,   # +0.10 hysteresis = 0.80 effective
     'vlm_stop_agreement': 0.75,
     'vlm_hysteresis_boost': 0.10,
     'vlm_start_threshold_cap': 0.95,
