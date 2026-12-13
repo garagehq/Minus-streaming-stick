@@ -77,3 +77,38 @@ def probe_v4l2_device(device: str) -> dict:
         logger.warning(f"Error probing {device}: {e}")
 
     return result
+
+
+# VIDIOC_QUERY_DV_TIMINGS = _IOR('V', 99, struct v4l2_dv_timings); the struct
+# is 132 bytes: __u32 type, then struct v4l2_bt_timings (__u32 width, height,
+# ...) in a 128-byte union.
+_VIDIOC_QUERY_DV_TIMINGS = 0x80845663
+_DV_TIMINGS_SIZE = 132
+
+
+def query_dv_resolution(device: str):
+    """(width, height) the HDMI receiver is locked to, or None for no signal.
+
+    One ioctl, no subprocess: cheap enough to poll twice a second while the
+    source is asleep. Opening the node next to ustreamer is fine (v4l2-ctl
+    does the same). Errors other than "no lock / no link" raise OSError so
+    the caller can tell "no signal" from "couldn't ask".
+    """
+    import errno
+    import fcntl
+    import os
+    import struct
+
+    fd = os.open(device, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        buf = bytearray(_DV_TIMINGS_SIZE)
+        try:
+            fcntl.ioctl(fd, _VIDIOC_QUERY_DV_TIMINGS, buf, True)
+        except OSError as e:
+            if e.errno in (errno.ENOLCK, errno.ENOLINK, errno.ERANGE):
+                return None
+            raise
+        width, height = struct.unpack_from('<II', buf, 4)
+        return (width, height) if width and height else None
+    finally:
+        os.close(fd)

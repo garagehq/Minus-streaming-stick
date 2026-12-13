@@ -90,6 +90,18 @@ class HealthMonitor:
 
         self._monitor_thread = None
         self._stop_event = threading.Event()
+        # Wakes the monitor loop before its next 5 s tick (the signal watcher
+        # sets it the moment the receiver locks to a waking source).
+        self._wake_event = threading.Event()
+        self._signal_watch_thread = None
+        # While the signal is lost the receiver is polled this often (one
+        # ioctl). ustreamer alone took ~10 s to see a woken Fire TV, and the
+        # 5 s loop added up to 5 more (minus, 2026-12-13: input locked at
+        # +3.5 s, INITIALIZING at +21 s).
+        self.SIGNAL_WATCH_INTERVAL_S = float(os.environ.get('MINUS_SIGNAL_WATCH_INTERVAL', '0.5'))
+        self._last_restore_time = 0.0
+        # Until then a restore needs ustreamer's word again (flap guard below)
+        self._receiver_restore_ok_after = 0.0
         self._start_time = time.time()
         self._last_hdmi_signal = None  # None = first check not done yet (avoids false "signal lost" on startup)
         # Planned ustreamer restarts (e.g. the thermal capture-rate switch): the
@@ -160,14 +172,24 @@ class HealthMonitor:
             name="HealthMonitor"
         )
         self._monitor_thread.start()
+        self._signal_watch_thread = threading.Thread(
+            target=self._signal_watch_loop,
+            daemon=True,
+            name="HDMISignalWatch"
+        )
+        self._signal_watch_thread.start()
         logger.info("[HealthMonitor] Started")
 
     def stop(self):
         """Stop the health monitor thread."""
         self._stop_event.set()
+        self._wake_event.set()
         if self._monitor_thread:
             self._monitor_thread.join(timeout=2.0)
             self._monitor_thread = None
+        if self._signal_watch_thread:
+            self._signal_watch_thread.join(timeout=2.0)
+            self._signal_watch_thread = None
         logger.info("[HealthMonitor] Stopped")
 
     def get_status(self) -> HealthStatus:
@@ -227,9 +249,42 @@ class HealthMonitor:
             except Exception as e:
                 logger.debug(f"[HealthMonitor] ustreamer log trim failed: {e}")
 
-            self._stop_event.wait(self.check_interval)
+            self._wake_event.wait(self.check_interval)
+            self._wake_event.clear()
 
         logger.debug("[HealthMonitor] Monitor loop stopped")
+
+    def _signal_lost_state(self) -> bool:
+        """True while the monitor holds the HDMI input as lost."""
+        return (self._last_hdmi_signal is False and self._hdmi_lost_time > 0
+                and time.time() >= getattr(self, '_suppress_until', 0.0))
+
+    def _receiver_resolution(self):
+        """(w, h) the HDMI receiver is locked to, or None. Never raises."""
+        try:
+            from v4l2 import query_dv_resolution
+            device = getattr(self.minus, 'device', None) or '/dev/video0'
+            return query_dv_resolution(device)
+        except Exception as e:
+            logger.debug(f"[HealthMonitor] receiver query failed: {e}")
+            return None
+
+    def _signal_watch_loop(self):
+        """While the input is lost, ask the receiver twice a second and wake
+        the monitor loop as soon as it locks, so a waking source gets the
+        INITIALIZING screen within a second instead of after ~15 s."""
+        while not self._stop_event.is_set():
+            if (self._signal_lost_state()
+                    # Minus clears this as its restore path starts
+                    and getattr(self.minus, '_hdmi_signal_lost', True) is not False
+                    and time.time() >= self._receiver_restore_ok_after
+                    and self._receiver_resolution()):
+                logger.info("[HealthMonitor] HDMI receiver locked - checking signal now")
+                self._wake_event.set()
+                # Give the loop time to act before asking again
+                self._stop_event.wait(max(self.check_interval, 2.0))
+                continue
+            self._stop_event.wait(self.SIGNAL_WATCH_INTERVAL_S)
 
     def suppress_transitions(self, seconds: float):
         """Ignore signal/stall transitions for `seconds` (a planned ustreamer
@@ -326,6 +381,14 @@ class HealthMonitor:
             if not status.hdmi_signal and self._last_hdmi_signal:
                 # Signal just lost
                 self._hdmi_lost_time = time.time()
+                if self._hdmi_lost_time - self._last_restore_time < 30.0:
+                    # Lost again right after a restore: the receiver may be
+                    # locking to a source that never sends frames. Let
+                    # ustreamer alone decide the next restore for a minute so
+                    # the screens can't flap between NO SIGNAL and loading.
+                    self._receiver_restore_ok_after = self._hdmi_lost_time + 60.0
+                    logger.info("[HealthMonitor] Signal lost again within 30 s of a restore - "
+                                "waiting for ustreamer frames for the next restore")
                 self._last_no_signal_trigger = time.time()  # Track when we triggered
                 logger.warning("[HealthMonitor] HDMI signal LOST")
                 if self._on_hdmi_lost:
@@ -336,6 +399,10 @@ class HealthMonitor:
                 if self._hdmi_lost_time > 0:
                     lost_duration = time.time() - self._hdmi_lost_time
                     logger.info(f"[HealthMonitor] HDMI signal RESTORED (was lost {lost_duration:.1f}s)")
+                    self._last_restore_time = time.time()
+                    # The zero-fps timer may date from the sleep: don't let the
+                    # first read of the restarted ustreamer count it as loss.
+                    self._hdmi_fps_zero_since = 0
                     if self._on_hdmi_restored:
                         self._on_hdmi_restored()
                 else:
@@ -626,6 +693,25 @@ class HealthMonitor:
             return self._v4l2_format_cache or ""
 
     def _check_hdmi_signal(self) -> tuple[bool, str]:
+        """Signal present? ustreamer decides, except when coming back.
+
+        While the input is held as lost, ustreamer is not a good witness: it
+        reopens the device on its own slow schedule (~10 s after the receiver
+        locked, measured). The receiver itself is asked then -- with no live
+        capture there is no stream for the query to disturb -- and the
+        restore path restarts ustreamer anyway.
+        """
+        ok, res = self._check_hdmi_signal_ustreamer()
+        if ok or getattr(self, '_last_hdmi_signal', None) is not False:
+            return ok, res
+        if time.time() < getattr(self, '_receiver_restore_ok_after', 0.0):
+            return ok, res
+        locked = self._receiver_resolution()
+        if locked:
+            return True, f"{locked[0]}x{locked[1]}"
+        return ok, res
+
+    def _check_hdmi_signal_ustreamer(self) -> tuple[bool, str]:
         """Check if HDMI signal is present using ustreamer's HTTP API.
 
         Uses ustreamer's /state endpoint instead of v4l2-ctl --query-dv-timings

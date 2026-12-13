@@ -436,7 +436,7 @@ class DRMAdBlocker:
                 f"{colorbalance_part}"
                 f"queue max-size-buffers=3 leaky=downstream name=videoqueue ! "
                 f"identity name=fpsprobe ! "
-                f"kmssink plane-id={self.plane_id} connector-id={self.connector_id} sync=false skip-vsync=true"
+                f"kmssink driver-name=rockchip plane-id={self.plane_id} connector-id={self.connector_id} sync=false skip-vsync=true"
                 # skip-vsync=true: the rockchip BSP's legacy drmModeSetPlane ioctl BLOCKS
                 # until the flip latches at vblank (measured 16.67ms/call), so kmssink's
                 # own internal vsync wait was a SECOND full vblank -> every frame took
@@ -1447,24 +1447,6 @@ class DRMAdBlocker:
         try:
             boot_screen.release_plymouth()   # the boot splash holds DRM master until now
 
-            # Stop the watchdog - we don't want it restarting the normal pipeline
-            self._stop_watchdog_thread()
-
-            # Stop any existing animations
-            self._stop_loading_animation()
-            self._stop_no_signal_animation()
-
-            # Stop existing pipeline if any
-            if self.pipeline:
-                try:
-                    if self.bus:
-                        self.bus.remove_signal_watch()
-                        self.bus = None
-                    self.pipeline.set_state(Gst.State.NULL)
-                except Exception as e:
-                    logger.debug(f"[DRMAdBlocker] Error during pipeline cleanup: {e}")
-                self.pipeline = None
-
             # Dynamically re-probe DRM to find currently connected HDMI output
             drm_info = probe_drm_output()
             if drm_info.get('connector_id'):
@@ -1480,6 +1462,10 @@ class DRMAdBlocker:
                 logger.warning("[DRMAdBlocker] No connected HDMI output found for loading display — skipping pipeline creation")
                 return False
 
+            # Everything slow (the DRM probe, building the screen: ~0.6 s) is
+            # done before the old screen comes down: between the two the TV
+            # shows whatever is under our plane (2026-12-13: ~3 s of the boot
+            # console after every source wake).
             # Standalone pipeline (no ustreamer): the Minus INITIALIZING screen
             # with live status lines (src/boot_screen.py, frames pushed by the
             # animation thread), or the old "[ INITIALIZING ]" text.
@@ -1496,6 +1482,27 @@ class DRMAdBlocker:
                     + self._screen_kmssink()
                 )
 
+            # Now swap screens. Stop the watchdog - we don't want it restarting the normal pipeline
+            t_swap = time.monotonic()
+            self._stop_watchdog_thread()
+
+            # Stop any existing animations
+            self._stop_loading_animation()
+            self._stop_no_signal_animation()
+
+            t_anim = time.monotonic()
+            # Stop existing pipeline if any
+            if self.pipeline:
+                try:
+                    if self.bus:
+                        self.bus.remove_signal_watch()
+                        self.bus = None
+                    self.pipeline.set_state(Gst.State.NULL)
+                except Exception as e:
+                    logger.debug(f"[DRMAdBlocker] Error during pipeline cleanup: {e}")
+                self.pipeline = None
+
+            t_down = time.monotonic()
             logger.debug("[DRMAdBlocker] Creating loading pipeline...")
             self.pipeline = Gst.parse_launch(loading_pipeline)
             screen_src = self._prime_screen(screen)
@@ -1508,6 +1515,7 @@ class DRMAdBlocker:
             # Get the textoverlay element for animation
             self._loading_textoverlay = self.pipeline.get_by_name('loading_text')
 
+            t_built = time.monotonic()
             ret = self.pipeline.set_state(Gst.State.PLAYING)
             if ret == Gst.StateChangeReturn.FAILURE:
                 logger.error("[DRMAdBlocker] Failed to start loading pipeline")
@@ -1531,7 +1539,10 @@ class DRMAdBlocker:
             else:
                 self._start_loading_animation()
 
-            logger.info("[DRMAdBlocker] Loading display started")
+            logger.info(f"[DRMAdBlocker] Loading display started "
+                        f"(screen swap {time.monotonic() - t_swap:.2f}s: stop "
+                        f"{t_anim - t_swap:.2f} teardown {t_down - t_anim:.2f} "
+                        f"build {t_built - t_down:.2f} play {time.monotonic() - t_built:.2f})")
             return True
         except Exception as e:
             logger.error(f"[DRMAdBlocker] Failed to start loading mode: {e}")
@@ -1572,7 +1583,11 @@ class DRMAdBlocker:
     def _screen_kmssink(self):
         """kmssink for the standalone loading / NO SIGNAL screens."""
         return (
-            f"kmssink plane-id={self.plane_id} connector-id={self.connector_id} sync=false skip-vsync=true"
+            f"kmssink driver-name=rockchip plane-id={self.plane_id} connector-id={self.connector_id} sync=false skip-vsync=true"
+            # driver-name=rockchip: without it kmssink tries drmOpen() on a list of
+            # other GPU drivers first, which took 2.3 s on every start -- each
+            # screen switch showed nothing for that long (measured 2026-12-13;
+            # 0.00 s with the name).
             # skip-vsync=true: the rockchip BSP's legacy drmModeSetPlane ioctl BLOCKS
             # until the flip latches at vblank (measured 16.67ms/call), so kmssink's
             # own internal vsync wait was a SECOND full vblank -> every frame took
@@ -2573,6 +2588,15 @@ class DRMAdBlocker:
 
         with self._lock:
             if self._animating and self._animation_direction == 'end':
+                return
+            if self.current_source in ('loading', 'no_hdmi_device'):
+                # INITIALIZING / NO SIGNAL is up, not an ad block. Clearing
+                # current_source here (the detection loop calls hide() as soon
+                # as snapshots return after a source wake) made start() skip
+                # its loading -> video transition: it set the INITIALIZING
+                # pipeline PLAYING again and reported "Pipeline started", and
+                # the video only came up because a second rebuild happened to
+                # follow (minus, 2026-12-13). Recovery unmutes audio itself.
                 return
 
             was_visible = self.is_visible
