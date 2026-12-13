@@ -96,7 +96,7 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `src/fire_tv_setup.py` | Fire TV auto-setup flow with overlay notifications |
 | `src/wifi_manager.py` | WiFi captive portal and AP mode management |
 | `src/overlay.py` | Notification overlay via ustreamer API |
-| `src/vocabulary.py` | Spanish vocabulary — original `SPANISH_VOCABULARY` (~550 entries, 4-tuples) plus `SPANISH_VOCABULARY_EXTENDED` (~200 entries, 5-tuples with two example sentences). `VOCABULARY_COMBINED` is the unified list the ad overlay iterates. |
+| `src/vocabulary.py` | Spanish vocabulary: `SPANISH_VOCABULARY`, 1491 entries of `(spanish, pronunciation, english, (examples...))`, examples ≤48 chars and Latin-1 (the overlay draws one byte per glyph). `vocab_picker` shows every entry once before repeating. |
 | `src/console.py` | Console blanking/restore functions |
 | `src/drm.py` | DRM output probing, adaptive bandwidth fallback |
 | `src/v4l2.py` | V4L2 device probing (format, resolution) |
@@ -3765,6 +3765,12 @@ is silent, and `MAX_BLOCKING_DURATION` (150s) still bounds any case the
 veto lets through. Consequence: a static promo WITH autoplay audio is
 now bounded at 150s (was 30s) — accepted trade for correctly holding
 blocks on real static ad cards.
+
+### One replacement style all night: the style lock never lapsed (Fixed - Dec 2026)
+
+**Symptom (minus, 2026-12-12):** with photos and vocabulary both enabled, every ad break all night showed photos; the next day every break showed vocabulary. Over two days 227 of 230 blocks logged `kind=... reused lock_until_in=29.xs`.
+
+**Cause:** an ad break locks its style (`_locked_content_kind`) and keeps it for `CONTENT_KIND_COOLDOWN_SECONDS` (30 s) after the block ends, so an ad cluster looks consistent. `hide()` set that 30 s window unconditionally, and the detection loop calls `hide()` on every cycle with nothing on screen, so the window was renewed forever: the first style rolled after a restart served every ad until the next restart. **Fix:** the window starts only when a block actually ends (`was_visible`). Test: `tests/test_replacement_style_lock.py`.
 
 ### Replacement-mode toggles ignored until restart (Aug 2026)
 
