@@ -76,6 +76,7 @@ def main():
     safeguard_fires = 0
 
     for ln in out:
+        ln = ln.replace('VLM', 'd1')   # journal lines from before the 2026-12 rename
         t = _t(ln)
         if 'd1 query error' in ln or 'PROMPT_TOO_LONG' in ln:
             query_errs += 1

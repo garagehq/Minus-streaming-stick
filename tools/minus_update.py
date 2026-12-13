@@ -133,7 +133,7 @@ def main_pid():
     return (r.stdout or '').strip()
 
 
-def wait_healthy(timeout_s, need_vlm=False):
+def wait_healthy(timeout_s, need_d1=False):
     """True once Minus is really back: the web UI answers, then the same process
     stays up for STABLE_S, and — if the d1 model was loaded before the
     update — it is loaded again (a model that fails to load leaves the UI up but
@@ -155,7 +155,7 @@ def wait_healthy(timeout_s, need_vlm=False):
             pid, up_since = cur, time.time()      # (re)started: the stability clock restarts
         if time.time() - up_since < STABLE_S:
             continue
-        if need_vlm and not st.get('vlm_ready'):
+        if need_d1 and not d1_ready(st):
             continue
         return True
     return False
@@ -169,21 +169,30 @@ def status_json():
         return None
 
 
+def d1_ready(st):
+    """Minus before the 2026-12 rename (a rollback, or the version being
+    updated from) reports it as vlm_ready."""
+    return bool(st.get('d1_ready', st.get('vlm_ready')))
+
+
 def web_ok():
     return status_json() is not None
 
 
-def vlm_must_come_back():
+def d1_must_come_back():
     """Was the d1 model loaded before the update (and will it load on a
     restart without waiting for an HDMI signal)? Then it must be loaded after."""
     st = status_json() or {}
-    if not st.get('vlm_ready'):
+    if not d1_ready(st):
         return False
-    try:
-        with urllib.request.urlopen(f'http://127.0.0.1:{WEB_PORT}/api/settings/vlm-preload', timeout=5) as r:
-            return bool(json.loads(r.read().decode()).get('vlm_preload', True))
-    except Exception:
-        return True
+    # The running Minus may predate the rename: try the new route, then the old
+    for route, key in (('d1-preload', 'd1_preload'), ('vlm-preload', 'vlm_preload')):
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{WEB_PORT}/api/settings/{route}', timeout=5) as r:
+                return bool(json.loads(r.read().decode()).get(key, True))
+        except Exception:
+            continue
+    return True
 
 
 def comp(status, name):
@@ -201,7 +210,7 @@ def phase1(run, dry):
         return
     run.log(f"Updating: {', '.join(todo)}")
     rollback = run.state.setdefault('rollback', {})
-    run.state['vlm_must_come_back'] = vlm_must_come_back()
+    run.state['d1_must_come_back'] = d1_must_come_back()
 
     us = comp(status, 'ustreamer')
     if us and us.get('updatable'):
@@ -292,14 +301,14 @@ def phase2(run):
         undo(run, f'restart failed: {e}')
         return
     run.save()
-    if wait_healthy(HEALTH_S, need_vlm=run.state.get('vlm_must_come_back', False)):
+    if wait_healthy(HEALTH_S, need_d1=run.state.get('d1_must_come_back', False)):
         after = updates.UpdateChecker().check(force=True)
         run.state['after'] = after
         run.finish('done', f'Update complete — {SERVICE} is running the new version.')
         return
     if service_failed():
         why = 'it kept crashing'
-    elif web_ok() and run.state.get('vlm_must_come_back'):
+    elif web_ok() and run.state.get('d1_must_come_back'):
         why = 'the d1 model did not load'
     else:
         why = f'it did not come up and stay up within {HEALTH_S:.0f} s'

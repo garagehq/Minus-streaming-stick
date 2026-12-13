@@ -643,7 +643,7 @@ def test_mkdirs_owned_creates_the_tree(tmp_path):
     updates._mkdirs_owned(target)          # idempotent
 
 
-def test_wait_healthy_needs_a_stable_process_and_the_vlm(monkeypatch, tmp_path):
+def test_wait_healthy_needs_a_stable_process_and_the_d1(monkeypatch, tmp_path):
     mu, calls = _updater(monkeypatch, tmp_path)
     clock = [0.0]
     monkeypatch.setattr(mu.time, 'time', lambda: clock[0])
@@ -652,15 +652,15 @@ def test_wait_healthy_needs_a_stable_process_and_the_vlm(monkeypatch, tmp_path):
     monkeypatch.setattr(mu, 'STABLE_S', 30.0)
     pids = iter(['100', '100', '200'] + ['200'] * 100)         # one restart early on
     monkeypatch.setattr(mu, 'main_pid', lambda: next(pids))
-    monkeypatch.setattr(mu, 'status_json', lambda: {'vlm_ready': clock[0] > 80})
-    assert mu.wait_healthy(240, need_vlm=True) is True
+    monkeypatch.setattr(mu, 'status_json', lambda: {'d1_ready': clock[0] > 80})
+    assert mu.wait_healthy(240, need_d1=True) is True
     assert clock[0] > 80                                          # waited for d1, not just the UI
     clock[0] = 0.0
-    monkeypatch.setattr(mu, 'status_json', lambda: {'vlm_ready': False})
-    assert mu.wait_healthy(240, need_vlm=True) is False          # model never loads -> roll back
+    monkeypatch.setattr(mu, 'status_json', lambda: {'d1_ready': False})
+    assert mu.wait_healthy(240, need_d1=True) is False          # model never loads -> roll back
     clock[0] = 0.0
     monkeypatch.setattr(mu, 'main_pid', lambda: str(int(clock[0])))   # a new pid every probe: crash loop
-    assert mu.wait_healthy(240, need_vlm=False) is False
+    assert mu.wait_healthy(240, need_d1=False) is False
 
 
 def test_phase2_that_dies_is_rolled_back_by_phase1(repos, tmp_path, monkeypatch, hf):
@@ -679,7 +679,7 @@ def test_phase2_that_dies_is_rolled_back_by_phase1(repos, tmp_path, monkeypatch,
     monkeypatch.setattr(mu, 'REPO_DIR', box)
     monkeypatch.setattr(updates, 'USTREAMER_DIR', tmp_path / 'no-ustreamer')
     monkeypatch.setattr(updates, 'MODEL_MANIFEST', tmp_path / 'none.json')
-    monkeypatch.setattr(mu, 'vlm_must_come_back', lambda: False)
+    monkeypatch.setattr(mu, 'd1_must_come_back', lambda: False)
     monkeypatch.setattr(mu, 'wait_healthy', lambda *a, **k: True)
     before = git(box, 'rev-parse', 'HEAD')
     push_commit(seed, 'update with a broken updater')

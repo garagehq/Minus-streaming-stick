@@ -1824,7 +1824,7 @@ class DRMAdBlocker:
         within the snippet, e.g. ``(Ad) 0:30 left``. For d1-only blocks or
         if no trigger is provided, returns ''.
         """
-        if not raw or source in ('vlm', 'vlm+asr'):
+        if not raw or source in ('d1', 'd1+asr'):
             return ""
         try:
             if isinstance(raw, tuple) and len(raw) == 2:
@@ -1872,9 +1872,9 @@ class DRMAdBlocker:
             header = "[ BLOCKING // OCR ]"
         elif source == 'ocr+asr':
             header = "[ BLOCKING // OCR+ASR ]"
-        elif source == 'vlm':
+        elif source == 'd1':
             header = "[ BLOCKING // D1 ]"
-        elif source == 'vlm+asr':
+        elif source == 'd1+asr':
             header = "[ BLOCKING // D1+ASR ]"
         elif source == 'both':
             header = "[ BLOCKING // OCR+D1 ]"
@@ -2464,7 +2464,7 @@ class DRMAdBlocker:
             # the timer ticks past the model's confidence cutoff and we don't want
             # the top-right slot to flicker on/off.
             new_snippet = self._format_ocr_trigger(ocr_trigger_text, source)
-            if new_snippet or source in ('vlm', 'vlm+asr'):
+            if new_snippet or source in ('d1', 'd1+asr'):
                 self._ocr_trigger_text = new_snippet
 
             if (self.is_visible and self._animation_direction != 'end'
@@ -2681,14 +2681,14 @@ class DRMAdBlocker:
                 logger.info("[DRMAdBlocker] Ending blocking (no animation)")
                 self._on_end_animation_complete()
 
-    def update(self, ad_detected, is_skippable=False, skip_location=None, ocr_detected=False, vlm_detected=False):
+    def update(self, ad_detected, is_skippable=False, skip_location=None, ocr_detected=False, d1_detected=False):
         if ad_detected and not is_skippable:
-            if ocr_detected and vlm_detected:
+            if ocr_detected and d1_detected:
                 source = 'both'
             elif ocr_detected:
                 source = 'ocr'
-            elif vlm_detected:
-                source = 'vlm'
+            elif d1_detected:
+                source = 'd1'
             else:
                 source = 'default'
             self.show(source)

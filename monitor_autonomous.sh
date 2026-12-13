@@ -47,10 +47,10 @@ check_status() {
     log "Autonomous: enabled=$ENABLED active=$ACTIVE videos=$VIDEOS errors=$ERRORS device=$DEVICE"
 
     # Check d1
-    VLM_STATUS=$(curl -s http://localhost:80/api/vlm/status 2>/dev/null)
-    VLM_LOADED=$(echo "$VLM_STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('model_loaded', False))" 2>/dev/null)
-    VLM_FRAMES=$(echo "$VLM_STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('frame_count', 0))" 2>/dev/null)
-    log "d1: loaded=$VLM_LOADED frames=$VLM_FRAMES"
+    D1_STATUS=$(curl -s http://localhost:80/api/d1/status 2>/dev/null)
+    D1_LOADED=$(echo "$D1_STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('model_loaded', False))" 2>/dev/null)
+    D1_FRAMES=$(echo "$D1_STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('frame_count', 0))" 2>/dev/null)
+    log "d1: loaded=$D1_LOADED frames=$D1_FRAMES"
 
     # Check health
     HEALTH=$(curl -s http://localhost:80/api/health 2>/dev/null)

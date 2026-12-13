@@ -21,11 +21,11 @@ check_health() {
 
     # Parse status
     FPS=$(echo "$STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('fps', 0))" 2>/dev/null)
-    VLM_READY=$(echo "$STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('vlm_ready', False))" 2>/dev/null)
+    D1_READY=$(echo "$STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('d1_ready', False))" 2>/dev/null)
     BLOCKING=$(echo "$STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('blocking', False))" 2>/dev/null)
     SOURCE=$(echo "$STATUS" | python3 -c "import sys,json; print(json.load(sys.stdin).get('blocking_source', 'None'))" 2>/dev/null)
 
-    log "FPS: $FPS | d1 Ready: $VLM_READY | Blocking: $BLOCKING | Source: $SOURCE"
+    log "FPS: $FPS | d1 Ready: $D1_READY | Blocking: $BLOCKING | Source: $SOURCE"
 
     # Check FPS
     FPS_INT=${FPS%.*}
@@ -34,29 +34,29 @@ check_health() {
     fi
 
     # Check d1 timeouts in last 5 minutes
-    VLM_TIMEOUTS=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "d1.*timeout\|d1.*error" || echo 0)
-    VLM_TOTAL=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "d1 #" || echo 0)
+    D1_TIMEOUTS=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "d1.*timeout\|d1.*error" || echo 0)
+    D1_TOTAL=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "d1 #" || echo 0)
 
-    log "d1: $VLM_TIMEOUTS timeouts / $VLM_TOTAL total in last 5 min"
+    log "d1: $D1_TIMEOUTS timeouts / $D1_TOTAL total in last 5 min"
 
-    if [ "$VLM_TIMEOUTS" -gt 10 ]; then
+    if [ "$D1_TIMEOUTS" -gt 10 ]; then
         log "WARNING: High d1 timeout rate"
     fi
 
     # Check for OCR+d1 blocking
-    OCR_VLM_COUNT=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "BLOCKING OCR+d1" || echo 0)
+    OCR_D1_COUNT=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "BLOCKING OCR+d1" || echo 0)
     OCR_ONLY_COUNT=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "BLOCKING OCR\]" || echo 0)
-    VLM_ONLY_COUNT=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "BLOCKING d1\]" || echo 0)
+    D1_ONLY_COUNT=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "BLOCKING d1\]" || echo 0)
 
-    log "Blocking stats: OCR=$OCR_ONLY_COUNT, d1=$VLM_ONLY_COUNT, OCR+d1=$OCR_VLM_COUNT"
+    log "Blocking stats: OCR=$OCR_ONLY_COUNT, d1=$D1_ONLY_COUNT, OCR+d1=$OCR_D1_COUNT"
 
     # Check for errors
     ERRORS=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "\[E\]" || echo 0)
     log "Errors in last 5 min: $ERRORS"
 
     # Check d1 confirmation working
-    VLM_CONFIRMS=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "d1 confirming" || echo 0)
-    log "d1 confirmations: $VLM_CONFIRMS"
+    D1_CONFIRMS=$(journalctl -u minus --since "5 minutes ago" --no-pager 2>/dev/null | grep -c "d1 confirming" || echo 0)
+    log "d1 confirmations: $D1_CONFIRMS"
 
     log "=== End Health Check ==="
     echo "" >> "$LOG_FILE"

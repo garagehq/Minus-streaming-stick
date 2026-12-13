@@ -234,10 +234,10 @@ except ImportError as e:
 try:
     from decider_worker import DeciderProcess
     from d1_decider import model_present as d1_model_present
-    HAS_VLM = True
+    HAS_D1 = True
 except ImportError as e:
     logger.warning(f"d1 decider module not available: {e}")
-    HAS_VLM = False
+    HAS_D1 = False
 
 # Import Audio module
 try:
@@ -338,12 +338,12 @@ class Minus:
     AUDIO_GATE_STOP_QUIET_S = float(os.environ.get('MINUS_AUDIO_GATE_STOP_S', '10'))
     # An ASR veto (show dialog, no ad language) holds back a d1-alone block
     # only while d1 agreement is below this. See _update_blocking_state.
-    ASR_VETO_MAX_VLM_RATIO = float(os.environ.get('MINUS_ASR_VETO_MAX_VLM', '0.95'))
+    ASR_VETO_MAX_D1_RATIO = float(os.environ.get('MINUS_ASR_VETO_MAX_D1', '0.95'))
     # ...and d1 overrules a veto only if its AD calls are also confident.
-    ASR_VETO_MIN_VLM_CONF = float(os.environ.get('MINUS_ASR_VETO_MIN_VLM_CONF', '0.85'))
+    ASR_VETO_MIN_D1_CONF = float(os.environ.get('MINUS_ASR_VETO_MIN_D1_CONF', '0.85'))
     # a d1-alone block needs d1's recent decisions to still say AD at the
-    # moment it would start (the vlm_ad_detected flag is sticky).
-    VLM_ALONE_START_MIN_RATIO = float(os.environ.get('MINUS_VLM_ALONE_MIN_START', '0.6'))
+    # moment it would start (the d1_ad_detected flag is sticky).
+    D1_ALONE_START_MIN_RATIO = float(os.environ.get('MINUS_D1_ALONE_MIN_START', '0.6'))
     # ...and only on what ASR heard in the last few seconds (see the veto).
     ASR_VETO_WINDOW_S = float(os.environ.get('MINUS_ASR_VETO_WINDOW_S', '2.5'))
 
@@ -355,11 +355,11 @@ class Minus:
         'OCR_STOP_THRESHOLD': 5,            # base 3 + 2; keeps the same
                                             # "stickier under throttle" offset
                                             # after the base moved 2 -> 3
-        'VLM_STOP_THRESHOLD': 3,
+        'D1_STOP_THRESHOLD': 3,
         'MIN_BLOCKING_DURATION_BASE': 5.0,  # longer default block hold
         'MIN_BLOCKING_DURATION_FLOOR_OCR': 2.5,
         'MIN_BLOCKING_DURATION_FLOOR_BOTH': 2.5,
-        'MIN_BLOCKING_DURATION_FLOOR_VLM': 1.5,
+        'MIN_BLOCKING_DURATION_FLOOR_D1': 1.5,
     }
 
     def __init__(self, config: MinusConfig = None):
@@ -380,12 +380,12 @@ class Minus:
 
         # ML processing
         self.ocr = None
-        self.vlm = None
+        self.d1 = None
         self.ad_blocker = None
         self.audio = None
         self.health_monitor = None
         self.ml_thread = None
-        self.vlm_thread = None
+        self.d1_thread = None
 
         # Display state
         self.display_connected = False
@@ -400,9 +400,9 @@ class Minus:
         self._display_retry_started = 0.0
 
         # d1 degradation state
-        self.vlm_disabled = False
-        self.vlm_consecutive_timeouts = 0
-        self.vlm_max_timeouts = 5  # Disable d1 after this many consecutive timeouts
+        self.d1_disabled = False
+        self.d1_consecutive_timeouts = 0
+        self.d1_max_timeouts = 5  # Disable d1 after this many consecutive timeouts
 
         # OCR detection state (PRIMARY - high trust)
         self.ocr_ad_detected = False
@@ -419,32 +419,32 @@ class Minus:
         self.last_ocr_ad_time = 0
 
         # d1 detection state (SECONDARY - contextual trust)
-        self.vlm_ad_detected = False
-        self.vlm_frame_count = 0
-        self.vlm_consecutive_ad_count = 0
-        self.vlm_no_ad_count = 0
+        self.d1_ad_detected = False
+        self.d1_frame_count = 0
+        self.d1_consecutive_ad_count = 0
+        self.d1_no_ad_count = 0
 
         # d1 false-positive feedback loop.
         # When the user pauses during a d1-only block (blocking_source ==
-        # "vlm"), that's an explicit signal that d1 misclassified the
+        # "d1"), that's an explicit signal that d1 misclassified the
         # frame — they're saying "this is not actually an ad". Two
         # responses: (1) save d1-triggering frame to screenshots/
         # non_ads/ as training data so a future retrain has the example;
         # (2) put d1 contribution to blocking on a 5-min cooldown so the
         # same misclassified content doesn't immediately re-trigger if
         # the user resumes early. Only applies when blocking_source is
-        # exactly "vlm" — if OCR also confirmed (source "both"), the
+        # exactly "d1" — if OCR also confirmed (source "both"), the
         # block wasn't a d1-alone misclassification and we use the
         # existing pause behaviour. OCR-only blocks (source "ocr") are
         # also unaffected.
-        self.vlm_paused_until = 0.0
-        self.VLM_FALSE_POSITIVE_COOLDOWN = 300.0  # 5 minutes
+        self.d1_paused_until = 0.0
+        self.D1_FALSE_POSITIVE_COOLDOWN = 300.0  # 5 minutes
         # The frame that most-recently caused a d1 AD verdict. Updated
         # in d1 dispatch loop every time `detect_ad` returns True,
         # cleared when a block ends. This is the frame we save as non_ad
         # when the user signals misclassification.
-        self.last_vlm_ad_frame = None
-        self.last_vlm_ad_frame_time = 0.0
+        self.last_d1_ad_frame = None
+        self.last_d1_ad_frame_time = 0.0
 
         # d1 stability system - sliding window approach to prevent waffling
         # d1-omni-600M at 320x320: 98.6 % on the 800-image holdout, clean
@@ -455,23 +455,23 @@ class Minus:
         # needs 3 consecutive non-ad frames called ads (~1e-6 per window at
         # ~1 % per-frame FP). Roll back to 5 / 0.80 if mid-show d1-only false
         # triggers appear.
-        self.vlm_decision_history = []      # List of (timestamp, is_ad) tuples
-        self.vlm_history_window = 8.0       # Look at last 8 seconds of decisions (sim sweeps)
-        self.vlm_min_decisions = 3          # Need 3 decisions to act solo (see comment block above)
-        self.vlm_start_agreement = 0.70     # 70% ad agreement to START blocking solo (+0.10 hysteresis → 0.80 effective, see comment block above; OCR-corroborated uses immediate shortcut at ~line 2778)
-        self.vlm_stop_agreement = 0.75      # Need 75% no-ad agreement to STOP blocking
-        self.vlm_hysteresis_boost = 0.10    # Extra agreement needed to change current state
-        self.vlm_start_threshold_cap = 0.95 # Cap on effective start threshold so hysteresis can't push it beyond what real-world noise allows
+        self.d1_decision_history = []      # List of (timestamp, is_ad) tuples
+        self.d1_history_window = 8.0       # Look at last 8 seconds of decisions (sim sweeps)
+        self.d1_min_decisions = 3          # Need 3 decisions to act solo (see comment block above)
+        self.d1_start_agreement = 0.70     # 70% ad agreement to START blocking solo (+0.10 hysteresis → 0.80 effective, see comment block above; OCR-corroborated uses immediate shortcut at ~line 2778)
+        self.d1_stop_agreement = 0.75      # Need 75% no-ad agreement to STOP blocking
+        self.d1_hysteresis_boost = 0.10    # Extra agreement needed to change current state
+        self.d1_start_threshold_cap = 0.95 # Cap on effective start threshold so hysteresis can't push it beyond what real-world noise allows
 
         # State change rate limiting
-        self.vlm_last_state_change = 0      # When d1 state last changed
-        self.vlm_min_state_duration = 8.0   # Min seconds before allowing state change
-        self.vlm_cooldown_active = False    # Currently in cooldown period
+        self.d1_last_state_change = 0      # When d1 state last changed
+        self.d1_min_state_duration = 8.0   # Min seconds before allowing state change
+        self.d1_cooldown_active = False    # Currently in cooldown period
 
         # Legacy counters (still used for some logic)
-        self.vlm_waffle_count = 0           # How many recent flip-flops (used for logging)
-        self.vlm_last_state = None          # Last d1 state ('ad' or 'no-ad')
-        self.vlm_state_change_time = 0      # When state last changed
+        self.d1_waffle_count = 0           # How many recent flip-flops (used for logging)
+        self.d1_last_state = None          # Last d1 state ('ad' or 'no-ad')
+        self.d1_state_change_time = 0      # When state last changed
 
         # Home screen detection - suppress ad detection on streaming app interfaces
         # When OCR detects these keywords, both OCR and d1 ad detection is suppressed
@@ -558,15 +558,15 @@ class Minus:
         self.blocking_source = None
         # Whether ASR has confirmed (marketing language heard) for the active
         # block. Kept SEPARATE from blocking_source (which stays the base
-        # ocr/vlm/both for all stop-logic checks) and only decorates the
-        # DISPLAY label → ocr+asr / both+asr / vlm+asr. Set at start from the
+        # ocr/d1/both for all stop-logic checks) and only decorates the
+        # DISPLAY label → ocr+asr / both+asr / d1+asr. Set at start from the
         # ASR verdict and upgraded mid-block when ASR later confirms (ASR
         # usually confirms a few seconds after an instant OCR block fires).
         self.blocking_asr_confirmed = False
 
         # Weighted detection parameters
         self.OCR_TRUST_WINDOW = 5.0
-        self.VLM_ALONE_THRESHOLD = self.config.vlm_alone_threshold
+        self.D1_ALONE_THRESHOLD = self.config.d1_alone_threshold
         # MIN_BLOCKING_DURATION has a falloff. Each consecutive ad (second ad
         # that starts shortly after the previous one ended) shortens the
         # minimum block duration: 3.0 -> 2.5 -> 2.0 -> 1.5 -> 1.0 s.
@@ -580,10 +580,10 @@ class Minus:
         # d1-only blocks get a very low minimum hold: the hardened
         # d1-only trigger above makes a false solo block rare, and when
         # one does slip through (e.g. mid-show) it should clear the
-        # instant d1 flips to no-ad (gated only by VLM_STOP_THRESHOLD,
+        # instant d1 flips to no-ad (gated only by D1_STOP_THRESHOLD,
         # ~1-2s) rather than being artificially held the 3.0s base.
         # OCR/both keep their anti-flicker floors (real ads with UI text).
-        self.MIN_BLOCKING_DURATION_FLOOR_VLM = 0.5
+        self.MIN_BLOCKING_DURATION_FLOOR_D1 = 0.5
         self.MIN_DURATION_RESET_GAP = 30.0  # seconds
         self.consecutive_ad_count = 0  # 0 = first ad, 1 = second, ...
         # Consecutive no-ad OCR cycles before an OCR-triggered block clears.
@@ -655,7 +655,7 @@ class Minus:
         self.OCR_STOP_THRESHOLD_MAX = int(
             os.environ.get('MINUS_OCR_STOP_THRESHOLD_MAX', '6'))
         self.flap_escalation = 0
-        self.VLM_STOP_THRESHOLD = 2
+        self.D1_STOP_THRESHOLD = 2
 
         # ── Thermal-degraded mode (src/thermal.py) ────────────────────────
         # See class-level THERMAL_DEGRADED_PARAMS. Degraded mode also caps
@@ -716,8 +716,8 @@ class Minus:
         # d1 "clearly says no-ad" threshold (sliding-window no_ad_ratio).
         # Higher than the start threshold (0.70) — we want HIGH confidence
         # before overriding OCR.
-        self.OCR_TRIANGULATION_VLM_NOAD_RATIO = float(
-            os.environ.get('MINUS_OCR_TRIANGULATION_VLM_NOAD_RATIO', '0.80'))
+        self.OCR_TRIANGULATION_D1_NOAD_RATIO = float(
+            os.environ.get('MINUS_OCR_TRIANGULATION_D1_NOAD_RATIO', '0.80'))
         # Sustained OCR overpowers the triangulation veto. If OCR has been
         # matching an ad keyword for ≥OCR_TRUSTED_DWELL_FRAMES consecutive
         # cycles, that's a STRONG indicator it really IS an ad — the ad UI
@@ -731,7 +731,7 @@ class Minus:
         # Transition-frame hold bridges a BRIEF black/solid screen between
         # two ads in a real break so the overlay doesn't flicker. But a
         # dark/low-detail lofi music video reads as "uniform" forever, so
-        # an uncapped hold freezes ocr_no_ad_count / vlm_no_ad_count and a
+        # an uncapped hold freezes ocr_no_ad_count / d1_no_ad_count and a
         # block never recovers (observed: a 46.9s d1 block held ~10s on
         # "WYS | Comforting You" after the ad ended). Real inter-ad gaps
         # are ≤~2s; cap the continuous hold so benign uniform content
@@ -796,7 +796,7 @@ class Minus:
         # this only ever costs latency on the transition *out* of a freeze:
         # worst case an ad appearing on a frozen screen is noticed
         # IDLE_BACKOFF_MAX_S later than before. The existing force-run caps
-        # (max_scene_skip / vlm_max_scene_skip) are unchanged and still
+        # (max_scene_skip / d1_max_scene_skip) are unchanged and still
         # catch an ad that appears without a scene change.
         self.IDLE_BACKOFF_AFTER = int(os.environ.get('MINUS_IDLE_BACKOFF_AFTER', '8'))
         self.IDLE_BACKOFF_MAX_S = float(os.environ.get('MINUS_IDLE_BACKOFF_MAX', '1.5'))
@@ -891,12 +891,12 @@ class Minus:
             self.STRONG_AD_KEYWORD_NAMES
             - frozenset({'sponsored', 'sponsored (fuzzy)'}))
 
-        self.vlm_prev_frame = None
-        self.vlm_prev_frame_had_ad = False
-        self.vlm_scene_skip_count = 0
-        self.vlm_max_scene_skip = 10  # Force d1 after this many consecutive skips
+        self.d1_prev_frame = None
+        self.d1_prev_frame_had_ad = False
+        self.d1_scene_skip_count = 0
+        self.d1_max_scene_skip = 10  # Force d1 after this many consecutive skips
 
-        # Screenshot manager (organizes into ads/, non_ads/, vlm_spastic/, static/ subdirs)
+        # Screenshot manager (organizes into ads/, non_ads/, d1_spastic/, static/ subdirs)
         self.screenshot_manager = ScreenshotManager(
             base_dir=Path(config.screenshot_dir),
             max_screenshots=config.max_screenshots
@@ -1081,17 +1081,17 @@ class Minus:
                 logger.exception(f"AdBlocker init failed: {e}")
 
         # Initialize d1
-        if config.no_vlm:
-            logger.info("d1 disabled via --no-vlm flag")
-        elif HAS_VLM and not d1_model_present():
+        if config.no_d1:
+            logger.info("d1 disabled via --no-d1 flag")
+        elif HAS_D1 and not d1_model_present():
             logger.info(f"d1 off: model files missing from {D1_MODEL_DIR}")
-        elif HAS_VLM:
+        elif HAS_D1:
             try:
-                self.vlm = DeciderProcess()
+                self.d1 = DeciderProcess()
                 logger.info(f"d1 decider process initialized (hard {DeciderProcess.HARD_TIMEOUT:.0f}s timeout)")
             except Exception as e:
                 logger.warning(f"d1 init failed: {e}")
-                self.vlm = None
+                self.d1 = None
 
         # Initialize ASR (faster-whisper ad-content confirmation/veto) —
         # must be created BEFORE the audio passthrough so the tap can be
@@ -1152,7 +1152,7 @@ class Minus:
                 self.health_monitor.on_ustreamer_stall(
                     lambda: self._restart_ustreamer(even_without_display=True))
                 self.health_monitor.on_video_pipeline_stall(self._on_video_pipeline_stall)
-                self.health_monitor.on_vlm_failure(self._handle_vlm_failure)
+                self.health_monitor.on_d1_failure(self._handle_d1_failure)
                 self.health_monitor.on_memory_critical(self._handle_memory_critical)
                 self.health_monitor.on_format_change(self._on_format_change)
                 logger.info("Health monitor initialized")
@@ -1247,7 +1247,7 @@ class Minus:
                     setattr(self, k, v)
                 logger.warning(
                     f"[Thermal] DEGRADED mode: display capped ~30fps, "
-                    f"OCR_STOP={self.OCR_STOP_THRESHOLD} VLM_STOP={self.VLM_STOP_THRESHOLD} "
+                    f"OCR_STOP={self.OCR_STOP_THRESHOLD} D1_STOP={self.D1_STOP_THRESHOLD} "
                     f"min_block_base={self.MIN_BLOCKING_DURATION_BASE}s "
                     f"(temp={snapshot.get('temp_c')}, throttled={snapshot.get('throttled')})")
             else:
@@ -1257,7 +1257,7 @@ class Minus:
                     self._thermal_saved_params = None
                 logger.warning(
                     f"[Thermal] NORMAL mode restored: full frame rate, "
-                    f"OCR_STOP={self.OCR_STOP_THRESHOLD} VLM_STOP={self.VLM_STOP_THRESHOLD} "
+                    f"OCR_STOP={self.OCR_STOP_THRESHOLD} D1_STOP={self.D1_STOP_THRESHOLD} "
                     f"min_block_base={self.MIN_BLOCKING_DURATION_BASE}s "
                     f"(temp={snapshot.get('temp_c')})")
             if self.ad_blocker:
@@ -1748,26 +1748,26 @@ class Minus:
         finally:
             self._ustreamer_restarting = False
 
-    def _handle_vlm_failure(self):
+    def _handle_d1_failure(self):
         """Handle d1 consecutive failures - degrade to OCR-only mode."""
-        if not self.vlm_disabled:
-            self.vlm_disabled = True
+        if not self.d1_disabled:
+            self.d1_disabled = True
             logger.warning("[Recovery] d1 disabled due to failures - running OCR-only mode")
             # Try to restart d1 in background
-            threading.Thread(target=self._try_restart_vlm, daemon=True).start()
+            threading.Thread(target=self._try_restart_d1, daemon=True).start()
 
-    def _try_restart_vlm(self):
+    def _try_restart_d1(self):
         """Attempt to restart d1 after a delay."""
         time.sleep(30)  # Wait 30 seconds before retry
 
-        if self.vlm and not self.vlm.is_ready:
+        if self.d1 and not self.d1.is_ready:
             logger.info("[Recovery] Attempting d1 restart...")
             try:
-                self.vlm.release()
+                self.d1.release()
                 time.sleep(2)
-                if self.vlm.load_model():
-                    self.vlm_disabled = False
-                    self.vlm_consecutive_timeouts = 0
+                if self.d1.load_model():
+                    self.d1_disabled = False
+                    self.d1_consecutive_timeouts = 0
                     logger.info("[Recovery] d1 restarted successfully")
                 else:
                     logger.warning("[Recovery] d1 restart failed - staying in OCR-only mode")
@@ -1783,40 +1783,40 @@ class Minus:
 
         # Clear frame buffers
         self.prev_frame = None
-        self.vlm_prev_frame = None
+        self.d1_prev_frame = None
 
         # NOTE: Screenshot cleanup removed - we want to keep ALL screenshots for training data
         # The memory issue should be addressed by fixing actual memory leaks, not deleting training data
 
     # ===== d1 Control Methods =====
 
-    def disable_vlm(self) -> dict:
+    def disable_d1(self) -> dict:
         """
         Disable d1 and unload the model from the NPU.
 
         Returns:
             dict with success status and message
         """
-        if not self.vlm:
+        if not self.d1:
             return {'success': False, 'error': 'd1 not initialized'}
 
-        if self.vlm_disabled and not self.vlm.is_ready:
+        if self.d1_disabled and not self.d1.is_ready:
             return {'success': True, 'message': 'd1 already disabled'}
 
         try:
             # Show unloading notification
             if hasattr(self, 'system_notification') and self.system_notification:
-                self.system_notification.show_vlm_unloading()
+                self.system_notification.show_d1_unloading()
 
             logger.info("[d1] Disabling d1 and unloading model...")
-            self.vlm_disabled = True
+            self.d1_disabled = True
 
             # Release the model and free NPU resources
-            self.vlm.release()
+            self.d1.release()
 
             # Show disabled notification
             if hasattr(self, 'system_notification') and self.system_notification:
-                self.system_notification.show_vlm_disabled()
+                self.system_notification.show_d1_disabled()
 
             logger.info("[d1] d1 disabled and model unloaded")
             return {'success': True, 'message': 'd1 disabled and model unloaded from NPU'}
@@ -1824,57 +1824,57 @@ class Minus:
             logger.error(f"[d1] Error disabling d1: {e}")
             return {'success': False, 'error': str(e)}
 
-    def enable_vlm(self) -> dict:
+    def enable_d1(self) -> dict:
         """
         Enable d1 and reload the model onto the NPU.
 
         Returns:
             dict with success status and message
         """
-        if not self.vlm:
+        if not self.d1:
             return {'success': False, 'error': 'd1 not initialized'}
 
-        if not self.vlm_disabled and self.vlm.is_ready:
+        if not self.d1_disabled and self.d1.is_ready:
             return {'success': True, 'message': 'd1 already enabled'}
 
         try:
             # Show loading notification
             if hasattr(self, 'system_notification') and self.system_notification:
-                self.system_notification.show_vlm_loading()
+                self.system_notification.show_d1_loading()
 
             logger.info("[d1] Enabling d1 and loading model...")
 
             # Load the model
-            if self.vlm.load_model():
-                self.vlm_disabled = False
-                self.vlm_consecutive_timeouts = 0
+            if self.d1.load_model():
+                self.d1_disabled = False
+                self.d1_consecutive_timeouts = 0
 
                 # Show ready notification
                 if hasattr(self, 'system_notification') and self.system_notification:
-                    self.system_notification.show_vlm_ready()
+                    self.system_notification.show_d1_ready()
 
                 logger.info("[d1] d1 enabled and model loaded")
                 return {'success': True, 'message': 'd1 enabled and model loaded to NPU'}
             else:
                 # Show failed notification
                 if hasattr(self, 'system_notification') and self.system_notification:
-                    self.system_notification.show_vlm_failed()
+                    self.system_notification.show_d1_failed()
 
                 return {'success': False, 'error': 'Failed to load d1 model'}
         except Exception as e:
             logger.error(f"[d1] Error enabling d1: {e}")
             if hasattr(self, 'system_notification') and self.system_notification:
-                self.system_notification.show_vlm_failed()
+                self.system_notification.show_d1_failed()
             return {'success': False, 'error': str(e)}
 
-    def get_vlm_status(self) -> dict:
+    def get_d1_status(self) -> dict:
         """Get detailed d1 status."""
         return {
-            'initialized': self.vlm is not None,
-            'disabled': self.vlm_disabled,
-            'model_loaded': self.vlm.is_ready if self.vlm else False,
-            'consecutive_timeouts': self.vlm_consecutive_timeouts,
-            'frame_count': self.vlm_frame_count,
+            'initialized': self.d1 is not None,
+            'disabled': self.d1_disabled,
+            'model_loaded': self.d1.is_ready if self.d1 else False,
+            'consecutive_timeouts': self.d1_consecutive_timeouts,
+            'frame_count': self.d1_frame_count,
         }
 
     # ===== Device Setup Methods =====
@@ -2394,17 +2394,17 @@ class Minus:
         """Pause ad blocking for specified duration.
 
         Special case — user paused during a d1-only block: routes to
-        `_handle_vlm_false_positive_feedback` which (a) saves the
+        `_handle_d1_false_positive_feedback` which (a) saves the
         d1-triggering frame (not the current frame) as non_ad training
         data and (b) sets a 5-min d1-specific cooldown. See the
-        VLM_FALSE_POSITIVE_COOLDOWN block in __init__.
+        D1_FALSE_POSITIVE_COOLDOWN block in __init__.
         """
         # Snapshot whether this is a d1-only block BEFORE clearing state.
         # Use the active blocking_source — if OCR is also confirming
         # ("both"), the block isn't a d1-alone misclassification, so the
         # standard pause-and-save-current-frame behaviour applies.
-        was_vlm_only_block = (
-            self.ad_detected and self.blocking_source == "vlm"
+        was_d1_only_block = (
+            self.ad_detected and self.blocking_source == "d1"
         )
         # A pause means the block was unwanted: delete any anonymous snapshots
         # queued from it before they can upload (opt-in contribution only).
@@ -2414,10 +2414,10 @@ class Minus:
             self.blocking_paused_until = time.time() + duration_seconds
             logger.info(f"[WebUI] Blocking paused for {duration_seconds}s")
 
-        if was_vlm_only_block:
+        if was_d1_only_block:
             # d1-misclassification path: save the trigger frame + start
             # 5-min d1 cooldown.
-            self._handle_vlm_false_positive_feedback()
+            self._handle_d1_false_positive_feedback()
         elif self.frame_capture:
             # Default path: save the current frame as non_ad training data
             # (this is what the user is looking at and signalling "not an ad").
@@ -2434,16 +2434,16 @@ class Minus:
         # so the LED visually distinguishes "user-paused" from "running clean".
         self._set_led_state('paused')
 
-    def _handle_vlm_false_positive_feedback(self):
+    def _handle_d1_false_positive_feedback(self):
         """User paused during a d1-only block — treat as explicit
         misclassification feedback.
 
         Two actions:
           1. Save the frame that most-recently caused d1 to verdict AD
-             (cached in `last_vlm_ad_frame` by d1 dispatch loop) to
+             (cached in `last_d1_ad_frame` by d1 dispatch loop) to
              screenshots/non_ads/. This becomes training data showing
              content that should NOT be classified as an ad.
-          2. Set `vlm_paused_until = now + VLM_FALSE_POSITIVE_COOLDOWN`
+          2. Set `d1_paused_until = now + D1_FALSE_POSITIVE_COOLDOWN`
              (5 min). d1 dispatch loop skips inference entirely while
              paused, so the same misclassified content can't immediately
              re-trigger if the user resumes blocking before the cooldown
@@ -2454,23 +2454,23 @@ class Minus:
         is_ad=True d1 verdict, which shouldn't happen).
         """
         now = time.time()
-        cooldown_seconds = self.VLM_FALSE_POSITIVE_COOLDOWN
+        cooldown_seconds = self.D1_FALSE_POSITIVE_COOLDOWN
 
         with self._state_lock:
-            self.vlm_paused_until = now + cooldown_seconds
+            self.d1_paused_until = now + cooldown_seconds
             # Clear d1 state so a fresh evaluation happens after cooldown
-            self.vlm_ad_detected = False
-            self.vlm_decision_history.clear()
-            self.vlm_no_ad_count = 0
+            self.d1_ad_detected = False
+            self.d1_decision_history.clear()
+            self.d1_no_ad_count = 0
             # Snapshot the frame we'll save (under the lock so the
             # dispatch loop can't overwrite it mid-read).
-            frame_to_save = self.last_vlm_ad_frame
+            frame_to_save = self.last_d1_ad_frame
             # frame_age is only meaningful if we actually have a timestamp.
-            # Tests can seed `last_vlm_ad_frame` without setting the time,
+            # Tests can seed `last_d1_ad_frame` without setting the time,
             # which would produce a bogus 56-year "age" in the log line.
             frame_age = (
-                now - self.last_vlm_ad_frame_time
-                if frame_to_save is not None and self.last_vlm_ad_frame_time > 0
+                now - self.last_d1_ad_frame_time
+                if frame_to_save is not None and self.last_d1_ad_frame_time > 0
                 else None
             )
 
@@ -2498,29 +2498,29 @@ class Minus:
             if frame is not None:
                 self.screenshot_manager.save_non_ad_screenshot(frame)
 
-    def is_vlm_user_paused(self) -> bool:
+    def is_d1_user_paused(self) -> bool:
         """True if d1 inference is on a user-feedback cooldown."""
-        return time.time() < self.vlm_paused_until
+        return time.time() < self.d1_paused_until
 
-    def get_vlm_pause_remaining(self) -> int:
+    def get_d1_pause_remaining(self) -> int:
         """Seconds remaining in d1 user-feedback cooldown."""
-        remaining = self.vlm_paused_until - time.time()
+        remaining = self.d1_paused_until - time.time()
         return max(0, int(remaining))
 
     def _display_source(self):
         """Source string for the overlay header: the base blocking_source
         plus an '+asr' suffix when ASR confirmed the active block →
-        ocr / ocr+asr / vlm / vlm+asr / both / both+asr. blocking_source
-        itself stays the base (ocr/vlm/both) so all stop-logic equality
+        ocr / ocr+asr / d1 / d1+asr / both / both+asr. blocking_source
+        itself stays the base (ocr/d1/both) so all stop-logic equality
         checks are unaffected."""
         src = self.blocking_source
-        if src and self.blocking_asr_confirmed and src in ('ocr', 'vlm', 'both'):
+        if src and self.blocking_asr_confirmed and src in ('ocr', 'd1', 'both'):
             return src + '+asr'
         return src
 
     _SOURCE_LABELS = {
-        'ocr': 'OCR', 'vlm': 'd1', 'both': 'OCR+d1',
-        'ocr+asr': 'OCR+ASR', 'vlm+asr': 'd1+ASR', 'both+asr': 'OCR+d1+ASR',
+        'ocr': 'OCR', 'd1': 'd1', 'both': 'OCR+d1',
+        'ocr+asr': 'OCR+ASR', 'd1+asr': 'd1+ASR', 'both+asr': 'OCR+d1+ASR',
     }
 
     def _display_source_label(self) -> str:
@@ -2538,7 +2538,7 @@ class Minus:
         if self.static_blocking_suppressed:
             return " [AD DETECTED - STATIC SUPPRESSED]"
         parts = [name for name, on in (("OCR", self.ocr_ad_detected),
-                                       ("d1", self.vlm_ad_detected),
+                                       ("d1", self.d1_ad_detected),
                                        ("ASR", self.blocking_asr_confirmed)) if on]
         return f" [BLOCKING {'+'.join(parts)}]" if parts else ""
 
@@ -2756,8 +2756,8 @@ class Minus:
             'blocking_source_display': self._display_source(),
             'paused': self.is_blocking_paused(),
             'pause_remaining': self.get_pause_remaining(),
-            'vlm_user_paused': self.is_vlm_user_paused(),
-            'vlm_user_pause_remaining': self.get_vlm_pause_remaining(),
+            'd1_user_paused': self.is_d1_user_paused(),
+            'd1_user_pause_remaining': self.get_d1_pause_remaining(),
             'asr_verdict': self._asr_verdict(),
             # Seconds the HDMI input has been silent (None = unknown or the
             # audio gate is off) -- what block_requires_audio acts on.
@@ -2778,9 +2778,9 @@ class Minus:
 
             # Detection counts
             'ocr_detected': self.ocr_ad_detected,
-            'vlm_detected': self.vlm_ad_detected,
+            'd1_detected': self.d1_ad_detected,
             'ocr_frame_count': self.frame_count,
-            'vlm_frame_count': self.vlm_frame_count,
+            'd1_frame_count': self.d1_frame_count,
             'total_detections': self.screenshot_manager.ads_count if self.screenshot_manager else 0,
 
             # System status
@@ -2792,11 +2792,14 @@ class Minus:
             'uptime': uptime,
             'uptime_str': f"{uptime // 3600}h {(uptime % 3600) // 60}m",
             'hdmi_signal': health_status.hdmi_signal if health_status else True,
-            'vlm_ready': not self.vlm_disabled and (self.vlm is not None and self.vlm.is_ready if self.vlm else False),
-            'vlm_disabled': self.vlm_disabled,
+            'd1_ready': not self.d1_disabled and (self.d1 is not None and self.d1.is_ready if self.d1 else False),
+            # Old name, still read by the updater on boxes not yet updated:
+            # it waits for vlm_ready after the restart and rolls back without it.
+            'vlm_ready': not self.d1_disabled and (self.d1 is not None and self.d1.is_ready if self.d1 else False),
+            'd1_disabled': self.d1_disabled,
             # False when no decider was created (no d1 model files, --no-d1): the
             # webui shows "d1: Off" instead of "Loading" forever.
-            'vlm_available': self.vlm is not None,
+            'd1_available': self.d1 is not None,
             'ocr_ready': self.ocr is not None and self.ocr.is_ready,
             'ocr_disabled': getattr(self, 'ocr_disabled', False),
             # Live OCR block for the webui OCR-Live panel (mirrors 'asr').
@@ -2934,43 +2937,43 @@ class Minus:
             return True
         return self._compare_frames(frame, self.prev_frame) > self.scene_change_threshold
 
-    def is_vlm_scene_changed(self, frame):
+    def is_d1_scene_changed(self, frame):
         """Check if scene changed (should run d1)."""
-        if self.vlm_prev_frame is None:
+        if self.d1_prev_frame is None:
             return True
-        return self._compare_frames(frame, self.vlm_prev_frame) > self.scene_change_threshold
+        return self._compare_frames(frame, self.d1_prev_frame) > self.scene_change_threshold
 
-    VLM_CORROBORATE_CONFIDENCE = 0.95
-    VLM_CORROBORATE_MAX_AGE_S = 3.0
+    D1_CORROBORATE_CONFIDENCE = 0.95
+    D1_CORROBORATE_MAX_AGE_S = 3.0
 
-    def _vlm_recent_confident_ad(self, now: float = None) -> bool:
+    def _d1_recent_confident_ad(self, now: float = None) -> bool:
         """d1's latest verdict is a near-certain AD from the last few seconds.
 
         Corroboration for an OCR keyword that would otherwise wait a second
-        frame (bare 'sponsored', 'order now', ...). vlm_ad_detected alone
+        frame (bare 'sponsored', 'order now', ...). d1_ad_detected alone
         didn't count it: the sliding window still held the show's NO-AD votes,
         so a Fanatics ad with d1 at p>=0.99 from its first frame and OCR
         reading 'Sponsored' on alternate frames blocked ~6 s late (minus,
         2026-10-30 19:04). Needs both signals on the same moment, so a 1-frame
         OCR artifact still needs d1 to be wrong too, at >=0.95.
         """
-        hist = getattr(self, 'vlm_decision_history', None)
+        hist = getattr(self, 'd1_decision_history', None)
         if not hist:
             return False
         ts, is_ad, conf = hist[-1][0], hist[-1][1], (hist[-1][2] if len(hist[-1]) > 2 else 0.0)
         now = time.time() if now is None else now
-        return (bool(is_ad) and conf >= self.VLM_CORROBORATE_CONFIDENCE
-                and now - ts <= self.VLM_CORROBORATE_MAX_AGE_S)
+        return (bool(is_ad) and conf >= self.D1_CORROBORATE_CONFIDENCE
+                and now - ts <= self.D1_CORROBORATE_MAX_AGE_S)
 
-    def _add_vlm_decision(self, is_ad: bool, confidence: float = 0.75):
+    def _add_d1_decision(self, is_ad: bool, confidence: float = 0.75):
         """Add a d1 decision to the sliding window history with confidence."""
         now = time.time()
-        self.vlm_decision_history.append((now, is_ad, confidence))
+        self.d1_decision_history.append((now, is_ad, confidence))
 
         # Prune old decisions outside the window
-        cutoff = now - self.vlm_history_window
-        self.vlm_decision_history = [
-            entry for entry in self.vlm_decision_history
+        cutoff = now - self.d1_history_window
+        self.d1_decision_history = [
+            entry for entry in self.d1_decision_history
             if entry[0] >= cutoff
         ]
 
@@ -3057,10 +3060,10 @@ class Minus:
         regardless of how many ads fired in a row.
         """
         # d1-only false blocks are the frustrating case — let them clear
-        # as soon as d1 says no-ad (VLM_STOP_THRESHOLD), not after the
+        # as soon as d1 says no-ad (D1_STOP_THRESHOLD), not after the
         # 3.0s base. Applied regardless of the falloff toggle.
-        if self.blocking_source == "vlm":
-            return self.MIN_BLOCKING_DURATION_FLOOR_VLM
+        if self.blocking_source == "d1":
+            return self.MIN_BLOCKING_DURATION_FLOOR_D1
         if not self.block_falloff_enabled:
             return self.MIN_BLOCKING_DURATION_BASE
         floor = (
@@ -3071,17 +3074,17 @@ class Minus:
         duration = self.MIN_BLOCKING_DURATION_BASE - self.consecutive_ad_count * self.MIN_BLOCKING_DURATION_STEP
         return max(duration, floor)
 
-    def _vlm_ad_mean_confidence(self) -> float:
+    def _d1_ad_mean_confidence(self) -> float:
         """Mean confidence of the AD decisions in the sliding window (0 if none)."""
         try:
-            cutoff = time.time() - self.vlm_history_window
+            cutoff = time.time() - self.d1_history_window
             confs = [e[2] if len(e) == 3 else 0.75
-                     for e in self.vlm_decision_history if e[0] >= cutoff and e[1]]
+                     for e in self.d1_decision_history if e[0] >= cutoff and e[1]]
             return sum(confs) / len(confs) if confs else 0.0
         except Exception:
             return 1.0      # unknown: don't let this check hold a block back
 
-    def _get_vlm_agreement(self) -> tuple:
+    def _get_d1_agreement(self) -> tuple:
         """
         Calculate d1 agreement percentage from sliding window using confidence-weighted votes.
 
@@ -3093,15 +3096,15 @@ class Minus:
             - no_ad_ratio: confidence-weighted fraction of 'no-ad' decisions (0.0-1.0)
             - total_decisions: number of decisions in window
         """
-        if not self.vlm_decision_history:
+        if not self.d1_decision_history:
             return 0.0, 0.0, 0
 
         now = time.time()
-        cutoff = now - self.vlm_history_window
+        cutoff = now - self.d1_history_window
 
         # Filter to recent decisions (handle both old and new tuple formats)
         recent = []
-        for entry in self.vlm_decision_history:
+        for entry in self.d1_decision_history:
             if entry[0] >= cutoff:
                 if len(entry) == 3:
                     recent.append(entry)  # (time, is_ad, confidence)
@@ -3124,60 +3127,60 @@ class Minus:
 
         return ad_weight / total_weight, no_ad_weight / total_weight, total
 
-    def _should_vlm_start_blocking(self) -> bool:
+    def _should_d1_start_blocking(self) -> bool:
         """
         Determine if d1 should trigger blocking based on sliding window agreement.
 
         Uses hysteresis: if we're NOT currently blocking, we need higher agreement to START.
         """
-        ad_ratio, _, total = self._get_vlm_agreement()
+        ad_ratio, _, total = self._get_d1_agreement()
 
-        if total < self.vlm_min_decisions:
+        if total < self.d1_min_decisions:
             return False  # Not enough data
 
         # Check cooldown
         now = time.time()
-        if self.vlm_cooldown_active:
-            time_since_change = now - self.vlm_last_state_change
-            if time_since_change < self.vlm_min_state_duration:
+        if self.d1_cooldown_active:
+            time_since_change = now - self.d1_last_state_change
+            if time_since_change < self.d1_min_state_duration:
                 return False  # Still in cooldown
 
         # Need strong ad agreement to start. Caller only reaches this function
         # when d1 is acting alone — the OCR-corroborated path at ~line 2778
         # takes an immediate shortcut and bypasses the sliding window entirely.
-        threshold = self.vlm_start_agreement
-        if not self.vlm_ad_detected:
+        threshold = self.d1_start_agreement
+        if not self.d1_ad_detected:
             # Not currently detecting - need even stronger evidence to start
-            threshold += self.vlm_hysteresis_boost
+            threshold += self.d1_hysteresis_boost
         # Cap so hysteresis + raised base can't push us past what real-world
         # noise allows (a few spurious "no" responses would block triggering forever).
-        threshold = min(threshold, self.vlm_start_threshold_cap)
+        threshold = min(threshold, self.d1_start_threshold_cap)
 
         return ad_ratio >= threshold
 
-    def _should_vlm_stop_blocking(self) -> bool:
+    def _should_d1_stop_blocking(self) -> bool:
         """
         Determine if d1 should stop blocking based on sliding window agreement.
 
         Uses hysteresis: if we ARE currently blocking, we need higher agreement to STOP.
         """
-        _, no_ad_ratio, total = self._get_vlm_agreement()
+        _, no_ad_ratio, total = self._get_d1_agreement()
 
-        if total < self.vlm_min_decisions:
+        if total < self.d1_min_decisions:
             return False  # Not enough data - keep current state
 
         # Check cooldown
         now = time.time()
-        if self.vlm_cooldown_active:
-            time_since_change = now - self.vlm_last_state_change
-            if time_since_change < self.vlm_min_state_duration:
+        if self.d1_cooldown_active:
+            time_since_change = now - self.d1_last_state_change
+            if time_since_change < self.d1_min_state_duration:
                 return False  # Still in cooldown
 
         # Need strong no-ad agreement to stop
-        threshold = self.vlm_stop_agreement
-        if self.vlm_ad_detected:
+        threshold = self.d1_stop_agreement
+        if self.d1_ad_detected:
             # Currently detecting - need even stronger evidence to stop
-            threshold += self.vlm_hysteresis_boost
+            threshold += self.d1_hysteresis_boost
 
         return no_ad_ratio >= threshold
 
@@ -3262,7 +3265,7 @@ class Minus:
     def _load_system_settings(self) -> dict:
         """Load system settings from disk."""
         defaults = {
-            'vlm_preload': True,          # Load d1 at startup (vs wait for HDMI)
+            'd1_preload': True,          # Load d1 at startup (vs wait for HDMI)
             'asr_enabled': True,          # Run faster-whisper ASR confirm/veto for d1-alone blocks
             'block_falloff': True,        # Shorten min-block duration on consecutive ads
             'hdmi_reconnect_grace': True, # Disable ad blocking for 90s after HDMI reconnect
@@ -3299,9 +3302,13 @@ class Minus:
                 # trim set in Settings vanished on the next restart and the
                 # sound went out of sync again (minus, 2026-10-18).
                 if isinstance(saved, dict):
+                    # Settings saved before the VLM -> d1 rename (2026-12)
+                    for key in [k for k in saved if k.startswith('vlm_')]:
+                        saved.setdefault('d1_' + key[4:], saved[key])
+                        del saved[key]
                     defaults.update(saved)
                     logger.info(
-                        f"Loaded system settings: vlm_preload={defaults['vlm_preload']}, "
+                        f"Loaded system settings: d1_preload={defaults['d1_preload']}, "
                         f"block_falloff={defaults['block_falloff']}, "
                         f"hdmi_reconnect_grace={defaults['hdmi_reconnect_grace']}, "
                         f"greyscale_preview={defaults['greyscale_preview']}"
@@ -3323,7 +3330,7 @@ class Minus:
         """Get current system settings."""
         return self._system_settings.copy()
 
-    def set_vlm_preload(self, enabled: bool) -> dict:
+    def set_d1_preload(self, enabled: bool) -> dict:
         """Set d1 preload preference.
 
         Args:
@@ -3332,14 +3339,14 @@ class Minus:
         Returns:
             dict with success status and current settings
         """
-        self._system_settings['vlm_preload'] = enabled
+        self._system_settings['d1_preload'] = enabled
         self._save_system_settings()
-        return {'success': True, 'vlm_preload': enabled}
+        return {'success': True, 'd1_preload': enabled}
 
     @property
-    def vlm_preload(self) -> bool:
+    def d1_preload(self) -> bool:
         """Whether to preload d1 at startup."""
-        return self._system_settings.get('vlm_preload', True)
+        return self._system_settings.get('d1_preload', True)
 
     # ── Unattended security upgrades ─────────────────────────────────────
     @property
@@ -3571,26 +3578,26 @@ class Minus:
                 logger.warning(f"Failed to invalidate replacement lock: {e}")
         return {'success': True, 'replacement_modes': self._system_settings['replacement_modes']}
 
-    def _load_vlm_model(self) -> bool:
+    def _load_d1_model(self) -> bool:
         """Load d1 model with retry logic.
 
         Returns:
             True if d1 loaded successfully, False otherwise
         """
-        if not self.vlm:
+        if not self.d1:
             return False
 
         # Show loading notification
         if self.system_notification:
-            self.system_notification.show_vlm_loading()
+            self.system_notification.show_d1_loading()
 
-        vlm_loaded = False
+        d1_loaded = False
         for attempt in range(1, 4):
             logger.info(f"Loading the d1 model ({D1_MODEL_LABEL}, {D1_MODEL_DIR})... attempt {attempt}/3")
             try:
-                if self.vlm.load_model():
+                if self.d1.load_model():
                     logger.info("d1 model loaded successfully")
-                    vlm_loaded = True
+                    d1_loaded = True
                     break
                 else:
                     logger.warning(f"d1 load_model returned False (attempt {attempt}/3)")
@@ -3600,18 +3607,18 @@ class Minus:
                 logger.info("Retrying d1 load in 5 seconds...")
                 time.sleep(5)
 
-        if vlm_loaded:
+        if d1_loaded:
             # Show success notification (auto-hides after 5s)
             if self.system_notification:
-                self.system_notification.show_vlm_ready()
+                self.system_notification.show_d1_ready()
         else:
             logger.error("d1 failed after 3 attempts - continuing without d1")
-            self.vlm = None
+            self.d1 = None
             # Show failure notification (auto-hides after 8s)
             if self.system_notification:
-                self.system_notification.show_vlm_failed()
+                self.system_notification.show_d1_failed()
 
-        return vlm_loaded
+        return d1_loaded
 
     def _first_match_for_overlay(self):
         """Return ``(keyword, snippet)`` for the most recent OCR match, or ''.
@@ -3723,12 +3730,12 @@ class Minus:
         else:
             lines.append(('wait', 'OCR', 'loading'))
 
-        vlm = getattr(self, 'vlm', None)
-        if vlm is None:
+        d1 = getattr(self, 'd1', None)
+        if d1 is None:
             lines.append(('off', 'd1', 'no model files' if not d1_model_present() else 'off'))
-        elif getattr(self, 'vlm_disabled', False):
+        elif getattr(self, 'd1_disabled', False):
             lines.append(('off', 'd1', 'disabled'))
-        elif getattr(vlm, 'is_ready', False):
+        elif getattr(d1, 'is_ready', False):
             lines.append(('ok', 'd1', f"{D1_MODEL_LABEL}  NPU"))
         else:
             lines.append(('wait', 'd1', f"loading {D1_MODEL_LABEL}"))
@@ -3870,7 +3877,7 @@ class Minus:
         subprocess.run(['fuser', '-k', f'{port}/tcp'],
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # Remove stale frame files that might be owned by root (use glob for PID-based names)
-        stale_patterns = ['minus_frame*.jpg', 'minus_vlm_frame*.jpg']
+        stale_patterns = ['minus_frame*.jpg', 'minus_d1_frame*.jpg', 'minus_vlm_frame*.jpg']
         for pattern in stale_patterns:
             for f in Path('/dev/shm').glob(pattern):
                 try:
@@ -4202,7 +4209,7 @@ class Minus:
         """
         if not keywords_found or not set(keywords_found) <= self.BARE_AD_KEYWORD_NAMES:
             return False
-        if strong_ad_recent or self.vlm_ad_detected or self.vlm_last_state == 'ad':
+        if strong_ad_recent or self.d1_ad_detected or self.d1_last_state == 'ad':
             return False
         try:
             if self._asr_verdict() == 'confirm':
@@ -4235,30 +4242,30 @@ class Minus:
                 if self.ocr_ad_detected:
                     # OCR is primary - always trust it immediately
                     should_start = True
-                    source = "both" if self.vlm_ad_detected else "ocr"
+                    source = "both" if self.d1_ad_detected else "ocr"
                     # Label decoration: if ASR is also hearing marketing copy,
                     # show it (ocr+asr / both+asr). ASR has no say in WHETHER
                     # the OCR block fires — only in the label.
                     asr_confirmed = (self._asr_verdict() == 'confirm')
-                elif self.vlm_ad_detected:
-                    # d1 alone - vlm_ad_detected is now managed by sliding window
+                elif self.d1_ad_detected:
+                    # d1 alone - d1_ad_detected is now managed by sliding window
                     # which already requires sustained agreement before setting True
                     # BUT suppress if OCR recently detected home screen or video interface keywords
                     # ALSO suppress if screen is static (prevents blocking on paused video interfaces)
                     if self.home_screen_detected:
-                        ad_ratio, _, total = self._get_vlm_agreement()
+                        ad_ratio, _, total = self._get_d1_agreement()
                         logger.info(f"d1 suppressed - home screen detected (OCR cross-validation). Agreement was {ad_ratio*100:.0f}% of {total}")
                     elif self.video_interface_detected:
-                        ad_ratio, _, total = self._get_vlm_agreement()
+                        ad_ratio, _, total = self._get_d1_agreement()
                         logger.info(f"d1 suppressed - video interface detected (prevents false positive on player UI). Agreement was {ad_ratio*100:.0f}% of {total}")
                     elif self.static_blocking_suppressed:
-                        ad_ratio, _, total = self._get_vlm_agreement()
+                        ad_ratio, _, total = self._get_d1_agreement()
                         logger.info(f"d1 suppressed - static screen detected (prevents false positive on paused content). Agreement was {ad_ratio*100:.0f}% of {total}")
                     else:
                         # ASR confirmation/veto gate. ASR is a SECOND
                         # opinion on the audio channel:
                         #   'confirm' — marketing language heard recently;
-                        #               block as "vlm+asr" (highest conf)
+                        #               block as "d1+asr" (highest conf)
                         #   'veto'    — clear show dialog, no markers; do NOT
                         #               start blocking (product-placement case)
                         #   'unknown' — no useful signal yet (cold start, music
@@ -4267,7 +4274,7 @@ class Minus:
                         # OCR-driven paths above are untouched: OCR text on
                         # screen is authoritative regardless of audio.
                         # ASR is a CONFIRM-ONLY signal at start now: it can
-                        # upgrade a d1-alone block to "vlm+asr" (higher
+                        # upgrade a d1-alone block to "d1+asr" (higher
                         # confidence label) but NEVER suppresses it. The old
                         # start-veto wrongly killed real ads d1 was sure
                         # about (observed: a Hotels.com ad at 80%, an
@@ -4282,19 +4289,19 @@ class Minus:
                         # d1 needs several agreeing decisions to get here, so
                         # those seconds are the ad's, not the video's before it.
                         veto_now = (self._asr_verdict(self.ASR_VETO_WINDOW_S) == 'veto')
-                        source = "vlm"  # base stays "vlm" for stop-logic;
+                        source = "d1"  # base stays "d1" for stop-logic;
                         asr_confirmed = (asr_verdict == 'confirm')  # label only
-                        ad_ratio, _, total = self._get_vlm_agreement()
+                        ad_ratio, _, total = self._get_d1_agreement()
                         # The ASR veto counts again, but only against a d1
                         # that isn't sure. The old unconditional veto (tiny
                         # Whisper on the CPU) killed real ads whose copy had
                         # no marketing words; those cases were at 80% and
                         # 100% agreement. Now a veto (clear show dialog, no
                         # markers) holds back a d1-alone start below
-                        # ASR_VETO_MAX_VLM_RATIO, and a d1 that sure blocks
+                        # ASR_VETO_MAX_D1_RATIO, and a d1 that sure blocks
                         # whatever the audio says.
-                        if ad_ratio < self.VLM_ALONE_START_MIN_RATIO:
-                            # vlm_ad_detected is sticky (it clears only on
+                        if ad_ratio < self.D1_ALONE_START_MIN_RATIO:
+                            # d1_ad_detected is sticky (it clears only on
                             # d1's stop hysteresis) while other gates -- home
                             # screen, static screen, grace, audio, the ASR veto
                             # -- hold the start back. When the last of them
@@ -4304,14 +4311,14 @@ class Minus:
                             # a 2-3 s block that flickered off again. d1 alone
                             # must still be calling it an ad NOW.
                             should_start = False
-                            if now - getattr(self, '_vlm_stale_logged_at', 0.0) >= 5.0:
-                                self._vlm_stale_logged_at = now
+                            if now - getattr(self, '_d1_stale_logged_at', 0.0) >= 5.0:
+                                self._d1_stale_logged_at = now
                                 logger.info(f"d1 suppressed - stale (agreement now "
                                             f"{ad_ratio*100:.0f}% of {total} < "
-                                            f"{self.VLM_ALONE_START_MIN_RATIO*100:.0f}%)")
+                                            f"{self.D1_ALONE_START_MIN_RATIO*100:.0f}%)")
                         elif (asr_verdict == 'veto' and veto_now
-                                and (ad_ratio < self.ASR_VETO_MAX_VLM_RATIO
-                                     or self._vlm_ad_mean_confidence() < self.ASR_VETO_MIN_VLM_CONF)):
+                                and (ad_ratio < self.ASR_VETO_MAX_D1_RATIO
+                                     or self._d1_ad_mean_confidence() < self.ASR_VETO_MIN_D1_CONF)):
                             # Overruling the ear takes a d1 that is both
                             # unanimous AND confident. Unanimity alone is cheap:
                             # the 8 s window holds ~5 decisions, and on minus
@@ -4324,9 +4331,9 @@ class Minus:
                             logger.info(f"d1 suppressed - ASR hears show dialog, no ad "
                                         f"language (d1 agreement {ad_ratio*100:.0f}% "
                                         f"of {total}, mean AD confidence "
-                                        f"{self._vlm_ad_mean_confidence():.2f}; needs "
-                                        f">= {self.ASR_VETO_MAX_VLM_RATIO*100:.0f}% and "
-                                        f">= {self.ASR_VETO_MIN_VLM_CONF:.2f})")
+                                        f"{self._d1_ad_mean_confidence():.2f}; needs "
+                                        f">= {self.ASR_VETO_MAX_D1_RATIO*100:.0f}% and "
+                                        f">= {self.ASR_VETO_MIN_D1_CONF:.2f})")
                         else:
                             should_start = True
                             if asr_verdict == 'confirm' and self.asr:
@@ -4355,7 +4362,7 @@ class Minus:
                 # ad cards (frozen end cards, stalled ads, static image ads)
                 # on screen: 1101 of the 1301 visible ad frames on minus
                 # 10-19 10:45-15:00 UTC, ~32% of all ad frames.
-                if should_start and source == 'vlm':
+                if should_start and source == 'd1':
                     quiet = self._audio_quiet_seconds()
                     if quiet is not None and quiet >= self.AUDIO_GATE_START_QUIET_S:
                         if now - getattr(self, '_audio_gate_logged_at', 0.0) >= 10.0:
@@ -4388,14 +4395,14 @@ class Minus:
                     should_start = False
 
                 # Don't re-arm on the dying skipped ad's end-card — BUT a
-                # d1 sliding-window-confirmed detection (self.vlm_ad_detected:
+                # d1 sliding-window-confirmed detection (self.d1_ad_detected:
                 # 3+ decisions ≥80% agreement) right after a skip is a real
                 # NEW ad in a pod, NOT the end-card (a transitioning end-card
                 # cannot sustain that). Suppressing it delayed pod ad #2 by
                 # 2-3s. The OCR-accounting-site grace still neutralises the
                 # lingering end-card text, so only block an *uncertain*
                 # (non-d1-confirmed) re-arm here.
-                if (should_start and not self.vlm_ad_detected
+                if (should_start and not self.d1_ad_detected
                         and self.last_skip_success_time > 0):
                     since_skip = time.time() - self.last_skip_success_time
                     if since_skip < self.SKIP_UNBLOCK_GRACE_SECONDS:
@@ -4465,7 +4472,7 @@ class Minus:
                     # feeds straight back into a re-block, which is a large
                     # part of the flapping the floors were meant to prevent.
                     self.ocr_no_ad_count = 0
-                    self.vlm_no_ad_count = 0
+                    self.d1_no_ad_count = 0
 
                     # Reset skip and pause detection for new ad
                     self.accidental_pause_detected = False
@@ -4479,10 +4486,10 @@ class Minus:
 
             # While blocking
             elif self.ad_detected:
-                if self.ocr_ad_detected and self.vlm_ad_detected and self.blocking_source != "both":
+                if self.ocr_ad_detected and self.d1_ad_detected and self.blocking_source != "both":
                     self.blocking_source = "both"
                 # ASR confirms mid-block → upgrade the display label (ocr→ocr+asr,
-                # both→both+asr, vlm→vlm+asr). ASR usually confirms a few seconds
+                # both→both+asr, d1→d1+asr). ASR usually confirms a few seconds
                 # after an instant OCR block, so this is the common path for the
                 # "+ASR" label to actually appear. Logic/stop behaviour unchanged.
                 # Only an active block can be upgraded (an ad that is detected but
@@ -4533,7 +4540,7 @@ class Minus:
                 audio_stop = False
                 if not release_stale and blocking_elapsed >= min_duration:
                     quiet = None
-                    if self.blocking_source == 'vlm' and not self.ocr_ad_detected:
+                    if self.blocking_source == 'd1' and not self.ocr_ad_detected:
                         quiet = self._audio_quiet_seconds()
                     sound_gate = self._sound_gate_quiet_seconds()
                     if sound_gate is not None:
@@ -4549,16 +4556,16 @@ class Minus:
                     ocr_says_stop = self._ocr_says_stop()
                     # For d1 stopping, use consecutive no-ad count (not sliding window)
                     # This ensures responsive stopping after ad ends
-                    vlm_says_stop = (self.vlm_no_ad_count >= self.VLM_STOP_THRESHOLD)
+                    d1_says_stop = (self.d1_no_ad_count >= self.D1_STOP_THRESHOLD)
 
-                    if self.blocking_source == "vlm":
+                    if self.blocking_source == "d1":
                         # d1 triggered alone - d1 must also agree to stop
                         # (OCR never detected the ad, so OCR's opinion is unreliable here)
                         # Use simple consecutive count, not sliding window (for responsiveness)
-                        should_stop = vlm_says_stop
+                        should_stop = d1_says_stop
 
                         # ASR force-stop: the "product placement rescue".
-                        # a d1-alone block (source=="vlm") where ASR reports
+                        # a d1-alone block (source=="d1") where ASR reports
                         # clear show dialog with zero marketing markers for
                         # ≥4s. GATED on d1 HAVING WEAKENED (ad_ratio < 0.5):
                         # we trust the visual detector, so ASR may only end a
@@ -4568,17 +4575,17 @@ class Minus:
                         # copy has no markers (the Hotels.com / insurance-ad
                         # case). A genuine brand-in-a-show FP shows d1 voting
                         # no-ad as the scene continues, so its ad_ratio drops
-                        # and the rescue fires. OCR/both/vlm+asr unaffected.
+                        # and the rescue fires. OCR/both/d1+asr unaffected.
                         if (not should_stop and blocking_elapsed >= 4.0 and
                                 self.asr is not None and
                                 self.asr.verdict() == 'veto'):
-                            _vlm_ad_ratio, _, _vlm_total = self._get_vlm_agreement()
-                            if _vlm_total >= 3 and _vlm_ad_ratio < 0.5:
+                            _d1_ad_ratio, _, _d1_total = self._get_d1_agreement()
+                            if _d1_total >= 3 and _d1_ad_ratio < 0.5:
                                 transcript = self.asr.last_transcript[:60]
                                 logger.warning(
                                     f"[d1] Force-stopping d1-only blocking "
                                     f"({blocking_elapsed:.1f}s): d1 weakened "
-                                    f"(ad {_vlm_ad_ratio*100:.0f}% of {_vlm_total}) "
+                                    f"(ad {_d1_ad_ratio*100:.0f}% of {_d1_total}) "
                                     f"+ ASR show-audio veto. Transcript: '{transcript}'")
                                 should_stop = True
 
@@ -4601,7 +4608,7 @@ class Minus:
                         # separation (p_ad≈0.99 ad / ≈0.01 content) makes a
                         # spurious 2-in-a-row d1 no-ad mid-ad ~0.3% — and
                         # OCR would still be holding then anyway.
-                        should_stop = ocr_says_stop or vlm_says_stop
+                        should_stop = ocr_says_stop or d1_says_stop
                     else:
                         # OCR triggered alone (d1 dissented / never saw it).
                         # OCR is authoritative; d1's opinion is unreliable
@@ -4620,7 +4627,7 @@ class Minus:
                         # is allowed to end the block instead.
                         if (not should_stop
                                 and self.ocr_failure_streak >= self.OCR_DEGRADED_STREAK
-                                and vlm_says_stop):
+                                and d1_says_stop):
                             logger.warning(
                                 f"OCR degraded ({self.ocr_failure_streak} "
                                 f"consecutive no-result cycles) — deferring to "
@@ -4649,7 +4656,7 @@ class Minus:
                 #     time to gather sliding-window evidence after the
                 #     block starts. Without this, we'd veto a real ad
                 #     within the first OCR/d1 cycle before signals settle.
-                #   - d1 agreement >= 80% no-ad over ≥ vlm_min_decisions:
+                #   - d1 agreement >= 80% no-ad over ≥ d1_min_decisions:
                 #     a strong, sustained "I don't see an ad" signal.
                 #   - ASR verdict == 'veto': clear show dialog, no
                 #     marketing markers in the 8s rolling window.
@@ -4666,7 +4673,7 @@ class Minus:
                 # the player hides the countdown but the still-visible
                 # "Sponsored" text can keep OCR firing for a few cycles
                 # while d1 has already flipped. The existing "both"
-                # branch handles that (vlm_says_stop OR ocr_says_stop).
+                # branch handles that (d1_says_stop OR ocr_says_stop).
                 # This veto adds the "OCR-only but in a TV show"
                 # recovery path that the standard logic never reached.
                 _ocr_strongly_trusted = (
@@ -4676,12 +4683,12 @@ class Minus:
                         and not _ocr_strongly_trusted
                         and self.blocking_source in ('ocr', 'both')
                         and blocking_elapsed >= self.OCR_TRIANGULATION_MIN_BLOCK_S):
-                    _ad_ratio, _no_ad_ratio, _total = self._get_vlm_agreement()
-                    _vlm_says_clean = (_total >= self.vlm_min_decisions
+                    _ad_ratio, _no_ad_ratio, _total = self._get_d1_agreement()
+                    _d1_says_clean = (_total >= self.d1_min_decisions
                                        and _no_ad_ratio
-                                       >= self.OCR_TRIANGULATION_VLM_NOAD_RATIO)
+                                       >= self.OCR_TRIANGULATION_D1_NOAD_RATIO)
                     _asr_says_clean = (self._asr_verdict() == 'veto')
-                    if _vlm_says_clean and _asr_says_clean:
+                    if _d1_says_clean and _asr_says_clean:
                         _transcript = (self.asr.last_transcript[:60]
                                        if self.asr is not None else '')
                         logger.warning(
@@ -4701,7 +4708,7 @@ class Minus:
                 # tile (bare 'sponsored', audio present) held an OCR+d1 block
                 # for 591s because OCR kept matching the weak keyword so
                 # ocr_no_ad_count never reached threshold and there was no cap
-                # on the ocr/both path (only vlm-only had one). Real ad breaks
+                # on the ocr/both path (only d1-only had one). Real ad breaks
                 # — even 2-3-ad streaming pods — are well under this. On cap
                 # we clear ALL detection state so a genuinely-ongoing ad
                 # re-detects fresh within ~1-2 cycles (brief, rare) rather
@@ -4753,7 +4760,7 @@ class Minus:
                     self.ocr_ad_detected = False
                     self.ocr_no_ad_count = 0
                     self.ocr_ad_detection_count = 0
-                    self.vlm_no_ad_count = 0
+                    self.d1_no_ad_count = 0
                     # If the safeguard fired because the upstream video
                     # FROZE on an ad frame (observed: stream stuck on
                     # "Sponsored…31 Skip in", countdown frozen, OCR text
@@ -4784,7 +4791,7 @@ class Minus:
                     # on the next OCR trigger before fresh OCR data arrives).
                     self.last_matched_keywords = []
                     # Also clear d1 state so it doesn't immediately re-trigger
-                    self.vlm_ad_detected = False
+                    self.d1_ad_detected = False
                     # ...and OCR's. A "both" block usually ends on d1's
                     # no-ad votes while OCR is still counting toward its own
                     # stop, so ocr_ad_detected was left True and the next tick
@@ -4794,12 +4801,12 @@ class Minus:
                     # is read again by OCR within a frame or two.
                     self.ocr_ad_detected = False
                     self.ocr_ad_detection_count = 0
-                    self.vlm_decision_history.clear()
+                    self.d1_decision_history.clear()
                     # Clear cached d1-trigger frame: a pause AFTER the block
                     # ends is not "during a d1 ad block" — don't act on a
                     # stale frame from a block that already cleared cleanly.
-                    self.last_vlm_ad_frame = None
-                    self.last_vlm_ad_frame_time = 0.0
+                    self.last_d1_ad_frame = None
+                    self.last_d1_ad_frame_time = 0.0
                     # Track when blocking ended (for accidental pause detection)
                     self.blocking_end_time = time.time()
                     if self.AD_COUNTDOWN_ENABLED:
@@ -4982,21 +4989,21 @@ class Minus:
                         # immediately re-triggers blocking and the cooldown
                         # had no effect.
                         had_state = (
-                            self.ocr_ad_detected or self.vlm_ad_detected or
+                            self.ocr_ad_detected or self.d1_ad_detected or
                             self.ocr_ad_detection_count > 0 or self.ad_detected
                         )
                         if had_state:
                             logger.info(
                                 f"[Static] Clearing stale detection state "
-                                f"(OCR={self.ocr_ad_detected}, d1={self.vlm_ad_detected}, "
+                                f"(OCR={self.ocr_ad_detected}, d1={self.d1_ad_detected}, "
                                 f"ocr_count={self.ocr_ad_detection_count})"
                             )
                             self.ocr_ad_detected = False
                             self.ocr_no_ad_count = 0
                             self.ocr_ad_detection_count = 0
-                            self.vlm_ad_detected = False
-                            self.vlm_no_ad_count = 0
-                            self.vlm_decision_history.clear()  # Clear d1 sliding window
+                            self.d1_ad_detected = False
+                            self.d1_no_ad_count = 0
+                            self.d1_decision_history.clear()  # Clear d1 sliding window
                             # A block still active here was held over from the
                             # static period; end it rather than show it on
                             # the resumed content.
@@ -5343,7 +5350,7 @@ class Minus:
                                     return   # the block already ended on its own
                                 logger.info("[SKIP] Forcing unblock after skip")
                                 self.ocr_ad_detected = False
-                                self.vlm_ad_detected = False
+                                self.d1_ad_detected = False
                                 self.ocr_no_ad_count = self._effective_ocr_stop_threshold()
                                 # Hand the end of the block to the decision tick
                                 # (blocking_source stays set): ending it here left
@@ -5354,7 +5361,7 @@ class Minus:
                                 self._skip_release = True
                                 # And drop the ad's votes now, so d1 thread
                                 # can't re-flag it before that tick runs.
-                                self.vlm_decision_history.clear()
+                                self.d1_decision_history.clear()
                                 if self.ad_blocker:
                                     self.ad_blocker.hide()
                                 if self.audio:
@@ -5464,8 +5471,8 @@ class Minus:
                         kw in self.DEFINITIVE_AD_KEYWORD_NAMES
                         for kw in keywords_found)
                     fast_fire = (definitive_ocr
-                                 or self.vlm_ad_detected
-                                 or self._vlm_recent_confident_ad()
+                                 or self.d1_ad_detected
+                                 or self._d1_recent_confident_ad()
                                  or self._asr_verdict() == 'confirm')
                     required_frames = (1 if fast_fire
                                        else self.OCR_TRANSIENCE_MIN_FRAMES)
@@ -5541,7 +5548,7 @@ class Minus:
 
         logger.info("OCR worker thread stopped")
 
-    def vlm_worker(self):
+    def d1_worker(self):
         """d1 processing thread."""
         # Lower priority so video passthrough takes precedence
         try:
@@ -5555,11 +5562,11 @@ class Minus:
             logger.error("Frame capture not initialized for d1")
             return
 
-        if not self.vlm or not self.vlm.is_ready:
+        if not self.d1 or not self.d1.is_ready:
             logger.error("d1 not ready")
             return
 
-        vlm_image_path = f'/dev/shm/minus_vlm_frame_{os.getpid()}.jpg'
+        d1_image_path = f'/dev/shm/minus_d1_frame_{os.getpid()}.jpg'
 
         # DeciderProcess handles the hard timeout internally - no ThreadPoolExecutor needed
 
@@ -5574,15 +5581,15 @@ class Minus:
                 # d1-only block recently → don't run d1 inference at
                 # all for 5 min. Stops repeat-trigger on the same misclassified
                 # content even if it stays on screen. OCR keeps running.
-                if self.is_vlm_user_paused():
-                    # vlm_frame_count doesn't increment in this branch, so
+                if self.is_d1_user_paused():
+                    # d1_frame_count doesn't increment in this branch, so
                     # gate the log on wall-clock time instead.
                     now = time.time()
-                    if (now - getattr(self, '_vlm_pause_last_log', 0)) >= 30:
-                        self._vlm_pause_last_log = now
+                    if (now - getattr(self, '_d1_pause_last_log', 0)) >= 30:
+                        self._d1_pause_last_log = now
                         logger.info(
                             f"d1: skipping inference — user-feedback "
-                            f"cooldown ({self.vlm_paused_until - now:.0f}s "
+                            f"cooldown ({self.d1_paused_until - now:.0f}s "
                             f"remaining)")
                     time.sleep(1.0)
                     continue
@@ -5594,134 +5601,134 @@ class Minus:
                     time.sleep(0.5)
                     continue
 
-                self.vlm_frame_count += 1
+                self.d1_frame_count += 1
 
                 # Scene change detection (with max skip cap)
-                if not self.ad_detected and not self.is_vlm_scene_changed(frame) and not self.vlm_prev_frame_had_ad:
-                    self.vlm_scene_skip_count += 1
+                if not self.ad_detected and not self.is_d1_scene_changed(frame) and not self.d1_prev_frame_had_ad:
+                    self.d1_scene_skip_count += 1
                     # Cap consecutive skips to catch ads
-                    if self.vlm_scene_skip_count < self.vlm_max_scene_skip:
-                        if self.vlm_scene_skip_count % 10 == 1:
-                            logger.info(f"d1 #{self.vlm_frame_count}: SKIPPED - scene unchanged (skipped {self.vlm_scene_skip_count} total)")
-                        time.sleep(self._idle_backoff_sleep(self.vlm_scene_skip_count, 0.5))
+                    if self.d1_scene_skip_count < self.d1_max_scene_skip:
+                        if self.d1_scene_skip_count % 10 == 1:
+                            logger.info(f"d1 #{self.d1_frame_count}: SKIPPED - scene unchanged (skipped {self.d1_scene_skip_count} total)")
+                        time.sleep(self._idle_backoff_sleep(self.d1_scene_skip_count, 0.5))
                         continue
                     else:
-                        logger.debug(f"d1 #{self.vlm_frame_count}: Force run after {self.vlm_scene_skip_count} skips")
+                        logger.debug(f"d1 #{self.d1_frame_count}: Force run after {self.d1_scene_skip_count} skips")
 
-                cv2.imwrite(vlm_image_path, frame)
+                cv2.imwrite(d1_image_path, frame)
 
                 # Run d1 - DeciderProcess has a hard timeout with process kill
-                is_ad, response, elapsed, confidence = self.vlm.detect_ad(vlm_image_path)
+                is_ad, response, elapsed, confidence = self.d1.detect_ad(d1_image_path)
 
                 # Check if d1 was killed (response will be "KILLED")
                 if response == "KILLED":
-                    logger.warning(f"d1 #{self.vlm_frame_count}: KILLED after {elapsed:.1f}s - worker restarted")
-                    self.vlm_prev_frame = frame.copy()
-                    self.vlm_scene_skip_count = 0
+                    logger.warning(f"d1 #{self.d1_frame_count}: KILLED after {elapsed:.1f}s - worker restarted")
+                    self.d1_prev_frame = frame.copy()
+                    self.d1_scene_skip_count = 0
                     continue
 
                 # Discard slow d1 responses - scene likely changed during inference
-                VLM_MAX_RELEVANT_TIME = 2.0
-                if elapsed > VLM_MAX_RELEVANT_TIME:
+                D1_MAX_RELEVANT_TIME = 2.0
+                if elapsed > D1_MAX_RELEVANT_TIME:
                     ad_status = "AD" if is_ad else "NO-AD"
                     response_preview = response[:30] if response else "no response"
-                    logger.warning(f"d1 #{self.vlm_frame_count}: {elapsed:.1f}s [{ad_status}] DISCARDED (took >{VLM_MAX_RELEVANT_TIME}s) \"{response_preview}\"")
-                    self.vlm_prev_frame = frame.copy()
-                    self.vlm_scene_skip_count = 0
+                    logger.warning(f"d1 #{self.d1_frame_count}: {elapsed:.1f}s [{ad_status}] DISCARDED (took >{D1_MAX_RELEVANT_TIME}s) \"{response_preview}\"")
+                    self.d1_prev_frame = frame.copy()
+                    self.d1_scene_skip_count = 0
                     time.sleep(0.5)
                     continue
 
                 # Add decision to sliding window history with confidence
                 now = time.time()
-                self._add_vlm_decision(is_ad, confidence)
+                self._add_d1_decision(is_ad, confidence)
 
                 # Cache the most-recent d1-AD-verdict frame for user
-                # feedback (see VLM_FALSE_POSITIVE_COOLDOWN block in
+                # feedback (see D1_FALSE_POSITIVE_COOLDOWN block in
                 # __init__). If the user later pauses during a d1-only
                 # block, this is the frame we save to non_ads/ as the
                 # misclassification example.
                 if is_ad:
                     with self._state_lock:
-                        self.last_vlm_ad_frame = frame.copy()
-                        self.last_vlm_ad_frame_time = now
-                    self._contrib_offer(frame, 'vlm', confidence)
+                        self.last_d1_ad_frame = frame.copy()
+                        self.last_d1_ad_frame_time = now
+                    self._contrib_offer(frame, 'd1', confidence)
 
                 # Track state changes for waffle detection and logging
                 current_state = 'ad' if is_ad else 'no-ad'
-                if self.vlm_last_state is not None and current_state != self.vlm_last_state:
-                    time_since_last_change = now - self.vlm_state_change_time
+                if self.d1_last_state is not None and current_state != self.d1_last_state:
+                    time_since_last_change = now - self.d1_state_change_time
                     if time_since_last_change < 15.0:  # Quick flip-flop
-                        self.vlm_waffle_count = min(self.vlm_waffle_count + 1, 10)
-                    self.vlm_state_change_time = now
-                self.vlm_last_state = current_state
+                        self.d1_waffle_count = min(self.d1_waffle_count + 1, 10)
+                    self.d1_state_change_time = now
+                self.d1_last_state = current_state
 
                 # Update legacy counters (for logging and spastic detection)
                 if is_ad:
                     self.transition_hold_start = 0.0  # ad present → reset gap timer
-                    self.vlm_consecutive_ad_count += 1
-                    self.vlm_no_ad_count = 0
+                    self.d1_consecutive_ad_count += 1
+                    self.d1_no_ad_count = 0
                 else:
                     # Check for transition frame - don't count as "no ad" if blocking
                     is_transition, transition_type = self._is_transition_frame(frame)
                     if self.ad_detected and self._transition_hold_active(is_transition):
-                        logger.info(f"d1 #{self.vlm_frame_count}: Transition frame ({transition_type}) - holding block")
+                        logger.info(f"d1 #{self.d1_frame_count}: Transition frame ({transition_type}) - holding block")
                     else:
-                        self.vlm_no_ad_count += 1
+                        self.d1_no_ad_count += 1
                         # d1 "spastic" detection: save screenshot for training
-                        if 2 <= self.vlm_consecutive_ad_count <= 5:
-                            self.screenshot_manager.save_vlm_spastic_screenshot(frame, self.vlm_consecutive_ad_count)
-                        self.vlm_consecutive_ad_count = 0
+                        if 2 <= self.d1_consecutive_ad_count <= 5:
+                            self.screenshot_manager.save_d1_spastic_screenshot(frame, self.d1_consecutive_ad_count)
+                        self.d1_consecutive_ad_count = 0
 
                 # Get current agreement stats for logging
-                ad_ratio, no_ad_ratio, total_decisions = self._get_vlm_agreement()
+                ad_ratio, no_ad_ratio, total_decisions = self._get_d1_agreement()
 
                 # Use sliding window approach for state changes
-                prev_vlm_ad_detected = self.vlm_ad_detected
+                prev_d1_ad_detected = self.d1_ad_detected
 
-                if not self.vlm_ad_detected:
+                if not self.d1_ad_detected:
                     # Not currently detecting - check if we should START
                     # If OCR already triggered blocking, d1 can confirm immediately
                     # Otherwise, d1 needs sliding window agreement to trigger alone
                     if self.ad_detected and self.blocking_source == "ocr" and is_ad:
                         # d1 confirming OCR detection - upgrade to "both" immediately
-                        self.vlm_ad_detected = True
+                        self.d1_ad_detected = True
                         logger.info(f"d1 confirming OCR detection: \"{response[:50] if response else ''}\"")
-                    elif self._should_vlm_start_blocking():
-                        self.vlm_ad_detected = True
-                        self.vlm_last_state_change = now
-                        self.vlm_cooldown_active = True
+                    elif self._should_d1_start_blocking():
+                        self.d1_ad_detected = True
+                        self.d1_last_state_change = now
+                        self.d1_cooldown_active = True
                         logger.warning(f"d1 detected ad (agreement: {ad_ratio*100:.0f}% of {total_decisions} decisions): \"{response[:50]}\"")
                         self.add_detection('d1', [response[:100]] if response else [])
                 else:
                     # Currently detecting - check if we should STOP
-                    if self._should_vlm_stop_blocking():
-                        self.vlm_ad_detected = False
-                        self.vlm_last_state_change = now
-                        self.vlm_cooldown_active = True
-                        self.vlm_waffle_count = max(0, self.vlm_waffle_count - 1)  # Decay on stable stop
+                    if self._should_d1_stop_blocking():
+                        self.d1_ad_detected = False
+                        self.d1_last_state_change = now
+                        self.d1_cooldown_active = True
+                        self.d1_waffle_count = max(0, self.d1_waffle_count - 1)  # Decay on stable stop
                         logger.warning(f"d1: ad no longer detected (agreement: {no_ad_ratio*100:.0f}% no-ad of {total_decisions} decisions)")
 
                 # Clear cooldown after minimum state duration
-                if self.vlm_cooldown_active and (now - self.vlm_last_state_change) >= self.vlm_min_state_duration:
-                    self.vlm_cooldown_active = False
+                if self.d1_cooldown_active and (now - self.d1_last_state_change) >= self.d1_min_state_duration:
+                    self.d1_cooldown_active = False
 
                 self._update_blocking_state()
 
                 ad_status = "AD" if is_ad else "NO-AD"
                 response_preview = response[:40] if response else "no response"
-                logger.info(f"d1 #{self.vlm_frame_count}: {elapsed:.1f}s [{ad_status}] conf={confidence:.0%} \"{response_preview}\"")
+                logger.info(f"d1 #{self.d1_frame_count}: {elapsed:.1f}s [{ad_status}] conf={confidence:.0%} \"{response_preview}\"")
 
                 # Add d1 detection to history whenever d1 detects an ad
                 # (not just when d1 triggers blocking alone - also when confirming OCR)
                 if is_ad:
                     self.add_detection('d1', [f"[AD] {response[:80]}" if response else "[AD]"])
 
-                self.vlm_prev_frame = frame.copy()
-                self.vlm_prev_frame_had_ad = is_ad
-                self.vlm_scene_skip_count = 0  # Reset skip counter after processing
+                self.d1_prev_frame = frame.copy()
+                self.d1_prev_frame_had_ad = is_ad
+                self.d1_scene_skip_count = 0  # Reset skip counter after processing
 
                 # Periodic garbage collection to prevent memory leak
-                if self.vlm_frame_count % 50 == 0:
+                if self.d1_frame_count % 50 == 0:
                     gc.collect()
 
             except Exception as e:
@@ -5731,7 +5738,7 @@ class Minus:
 
         # Clean up d1 frame file
         try:
-            Path(vlm_image_path).unlink(missing_ok=True)
+            Path(d1_image_path).unlink(missing_ok=True)
         except Exception:
             pass
 
@@ -5835,18 +5842,18 @@ class Minus:
 
         # Start d1 preload in a background thread (non-blocking)
         # This runs while the loading display is showing and main startup continues
-        vlm_preloaded = False
-        vlm_preload_thread = None
-        if self.vlm_preload and self.vlm:
-            def _preload_vlm():
-                nonlocal vlm_preloaded
+        d1_preloaded = False
+        d1_preload_thread = None
+        if self.d1_preload and self.d1:
+            def _preload_d1():
+                nonlocal d1_preloaded
                 logger.info("Preloading d1 model in background thread...")
-                vlm_preloaded = self._load_vlm_model()
-                if vlm_preloaded:
+                d1_preloaded = self._load_d1_model()
+                if d1_preloaded:
                     logger.info("d1 preload complete - model ready")
 
-            vlm_preload_thread = threading.Thread(target=_preload_vlm, daemon=True)
-            vlm_preload_thread.start()
+            d1_preload_thread = threading.Thread(target=_preload_d1, daemon=True)
+            d1_preload_thread.start()
             logger.info("d1 preload started in background")
 
         # If no HDMI signal, handle the no-signal case
@@ -5977,25 +5984,25 @@ class Minus:
         self._start_device_setup_delayed(delay_seconds=5.0)
 
         # Load d1 model and start worker thread
-        # If vlm_preload=True, wait for background preload to finish. Otherwise load now.
-        if self.vlm:
-            if vlm_preload_thread and vlm_preload_thread.is_alive():
+        # If d1_preload=True, wait for background preload to finish. Otherwise load now.
+        if self.d1:
+            if d1_preload_thread and d1_preload_thread.is_alive():
                 # Wait for background preload to complete (should be nearly done by now)
                 logger.info("Waiting for d1 preload to complete...")
-                vlm_preload_thread.join(timeout=60)  # Max 60s wait
-                if vlm_preload_thread.is_alive():
+                d1_preload_thread.join(timeout=60)  # Max 60s wait
+                if d1_preload_thread.is_alive():
                     logger.warning("d1 preload still running after 60s, continuing anyway")
-            elif not vlm_preloaded and not self.vlm_preload:
-                # Load d1 now (vlm_preload=False means wait for HDMI)
-                logger.info("Loading d1 model after HDMI detected (vlm_preload=False)...")
-                vlm_preloaded = self._load_vlm_model()
+            elif not d1_preloaded and not self.d1_preload:
+                # Load d1 now (d1_preload=False means wait for HDMI)
+                logger.info("Loading d1 model after HDMI detected (d1_preload=False)...")
+                d1_preloaded = self._load_d1_model()
 
-            # Start d1 worker thread if model is loaded (check vlm.is_ready).
-            # Re-check self.vlm: a failed preload sets it to None while we
+            # Start d1 worker thread if model is loaded (check d1.is_ready).
+            # Re-check self.d1: a failed preload sets it to None while we
             # were waiting on the join above.
-            if self.vlm and self.vlm.is_ready:
-                self.vlm_thread = threading.Thread(target=self.vlm_worker, daemon=True)
-                self.vlm_thread.start()
+            if self.d1 and self.d1.is_ready:
+                self.d1_thread = threading.Thread(target=self.d1_worker, daemon=True)
+                self.d1_thread.start()
                 logger.info("d1 worker started (process-based with a hard timeout)")
 
         # Start night mode if it was enabled (persisted setting)
@@ -6003,8 +6010,8 @@ class Minus:
             # Pass self (MinusAdBlocker) not self.ad_blocker (AdBlocker)
             # Autonomous mode needs: audio module, last_ocr_texts
             self.autonomous_mode.set_ad_blocker(self)
-            if hasattr(self, 'vlm') and self.vlm:
-                self.autonomous_mode.set_vlm(self.vlm)
+            if hasattr(self, 'd1') and self.d1:
+                self.autonomous_mode.set_d1(self.d1)
             if hasattr(self, 'frame_capture') and self.frame_capture:
                 self.autonomous_mode.set_frame_capture(self.frame_capture)
 
@@ -6151,8 +6158,8 @@ class Minus:
         if self.ocr:
             self.ocr.release()
 
-        if self.vlm:
-            self.vlm.release()
+        if self.d1:
+            self.d1.release()
 
         # Restore console settings (show cursor, unblank, restore dmesg level)
         restore_console()
@@ -6260,8 +6267,8 @@ def main():
         help='Disable OCR processing (for testing)'
     )
     parser.add_argument(
-        '--no-d1', '--no-vlm',
-        dest='no_vlm',
+        '--no-d1', '--no-d1',
+        dest='no_d1',
         action='store_true',
         help='Disable the d1 decider (OCR-only, for testing)'
     )
@@ -6285,7 +6292,7 @@ def main():
         drm_plane_id=args.plane_id,
         webui_port=args.webui_port,
         no_ocr=args.no_ocr,
-        no_vlm=args.no_vlm,
+        no_d1=args.no_d1,
         no_blocking=args.no_blocking,
     )
 

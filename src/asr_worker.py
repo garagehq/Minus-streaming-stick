@@ -2,7 +2,7 @@
 ASR Worker Process — runs faster-whisper in a separate Python process so
 we can hard-kill stuck inferences instead of just timing out.
 
-Mirrors the OCR/d1 worker pattern (see src/vlm_worker.py for the
+Mirrors the OCR/d1 worker pattern (see src/decider_worker.py for the
 template that defines our hard-timeout safety story):
   - 'spawn' start method (no inherited fds / state from the parent)
   - load model once at startup, then process WAV file paths from a

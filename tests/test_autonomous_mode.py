@@ -32,8 +32,8 @@ def _make_mode(**kwargs):
     fire_tv = kwargs.pop("fire_tv", MagicMock())
     fire_tv.is_connected.return_value = kwargs.pop("fire_tv_connected", False)
 
-    vlm = kwargs.pop("vlm", MagicMock())
-    vlm.is_ready = kwargs.pop("vlm_ready", False)
+    d1 = kwargs.pop("d1", MagicMock())
+    d1.is_ready = kwargs.pop("d1_ready", False)
 
     frame_capture = kwargs.pop("frame_capture", MagicMock())
 
@@ -50,7 +50,7 @@ def _make_mode(**kwargs):
         mode = AutonomousMode(
             fire_tv_controller=fire_tv,
             ad_blocker=MagicMock(),
-            vlm=vlm,
+            d1=d1,
             frame_capture=frame_capture,
         )
 
@@ -1023,7 +1023,7 @@ class TestLogging(unittest.TestCase):
 
 
 class TestSettersAndCallbacks(unittest.TestCase):
-    """Tests for set_fire_tv, set_ad_blocker, set_vlm, set_frame_capture, set_status_callback."""
+    """Tests for set_fire_tv, set_ad_blocker, set_d1, set_frame_capture, set_status_callback."""
 
     def setUp(self):
         self.mode = _make_mode()
@@ -1041,10 +1041,10 @@ class TestSettersAndCallbacks(unittest.TestCase):
         self.mode.set_ad_blocker(new_ab)
         self.assertIs(self.mode._ad_blocker, new_ab)
 
-    def test_set_vlm(self):
-        new_vlm = MagicMock()
-        self.mode.set_vlm(new_vlm)
-        self.assertIs(self.mode._vlm, new_vlm)
+    def test_set_d1(self):
+        new_d1 = MagicMock()
+        self.mode.set_d1(new_d1)
+        self.assertIs(self.mode._d1, new_d1)
 
     def test_set_frame_capture(self):
         new_fc = MagicMock()
@@ -1453,8 +1453,8 @@ class TestAutonomousModeStaticDetection(unittest.TestCase):
             mode.set_device_controller(roku, 'roku')
 
             # Simulate d1 returning PAUSED
-            mode._vlm = MagicMock()
-            mode._vlm.is_ready = True
+            mode._d1 = MagicMock()
+            mode._d1.is_ready = True
             mode._query_screen = MagicMock(return_value="PAUSED")
 
             mode._ensure_youtube_playing()

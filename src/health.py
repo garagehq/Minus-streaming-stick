@@ -39,8 +39,8 @@ class HealthStatus:
     audio_pipeline_ok: bool = False
     hdmi_tx_audio_link_ok: bool = True  # Sink-side HDMI audio link (Jack + ELD)
     hdmi_tx_audio_link_details: dict = field(default_factory=dict)  # Raw jack/ELD readings for observability
-    vlm_ready: bool = False
-    vlm_consecutive_timeouts: int = 0
+    d1_ready: bool = False
+    d1_consecutive_timeouts: int = 0
     ocr_ready: bool = False
     memory_percent: float = 0
     cpu_percent: float = 0
@@ -150,7 +150,7 @@ class HealthMonitor:
         self._on_hdmi_restored: Optional[Callable] = None
         self._on_ustreamer_stall: Optional[Callable] = None
         self._on_video_pipeline_stall: Optional[Callable] = None
-        self._on_vlm_failure: Optional[Callable] = None
+        self._on_d1_failure: Optional[Callable] = None
         self._on_memory_critical: Optional[Callable] = None
         self._on_format_change: Optional[Callable] = None  # Called when HDMI format/resolution changes
 
@@ -159,7 +159,7 @@ class HealthMonitor:
         self.memory_warning_percent = 80
         self.memory_critical_percent = 90
         self.disk_warning_mb = 500
-        self.vlm_timeout_threshold = 3  # consecutive timeouts before action
+        self.d1_timeout_threshold = 3  # consecutive timeouts before action
         self.startup_grace_period = 30.0  # Don't check ustreamer for first 30s
 
     def start(self):
@@ -217,10 +217,10 @@ class HealthMonitor:
             status.hdmi_tx_audio_link_details = dict(self._hdmi_tx_audio_link_details)
 
         # ML workers
-        if self.minus.vlm:
-            status.vlm_ready = self.minus.vlm.is_ready
-            status.vlm_consecutive_timeouts = getattr(
-                self.minus.vlm, 'consecutive_timeouts', 0
+        if self.minus.d1:
+            status.d1_ready = self.minus.d1.is_ready
+            status.d1_consecutive_timeouts = getattr(
+                self.minus.d1, 'consecutive_timeouts', 0
             )
         if self.minus.ocr:
             status.ocr_ready = True  # OCR doesn't have ready state
@@ -571,10 +571,10 @@ class HealthMonitor:
         self._check_audio_unmute()
 
         # d1 health
-        if status.vlm_consecutive_timeouts >= self.vlm_timeout_threshold:
-            logger.warning(f"[HealthMonitor] d1 failing ({status.vlm_consecutive_timeouts} consecutive timeouts)")
-            if self._on_vlm_failure:
-                self._on_vlm_failure()
+        if status.d1_consecutive_timeouts >= self.d1_timeout_threshold:
+            logger.warning(f"[HealthMonitor] d1 failing ({status.d1_consecutive_timeouts} consecutive timeouts)")
+            if self._on_d1_failure:
+                self._on_d1_failure()
 
         # Memory check
         if status.memory_percent >= self.memory_critical_percent:
@@ -608,7 +608,7 @@ class HealthMonitor:
             f"hdmi={'OK' if status.hdmi_signal else 'LOST'} "
             f"video={'OK' if status.video_pipeline_ok else 'ERR'} "
             f"audio={'OK' if status.audio_pipeline_ok else 'ERR'} "
-            f"vlm={'OK' if status.vlm_ready else 'ERR' if self.minus and self.minus.vlm else 'off'} "
+            f"d1={'OK' if status.d1_ready else 'ERR' if self.minus and self.minus.d1 else 'off'} "
             f"mem={status.memory_percent:.0f}% "
             f"disk={status.disk_free_mb:.0f}MB"
         )
@@ -1293,9 +1293,9 @@ class HealthMonitor:
         """Set callback for video pipeline stall."""
         self._on_video_pipeline_stall = callback
 
-    def on_vlm_failure(self, callback: Callable):
+    def on_d1_failure(self, callback: Callable):
         """Set callback for d1 failure."""
-        self._on_vlm_failure = callback
+        self._on_d1_failure = callback
 
     def on_memory_critical(self, callback: Callable):
         """Set callback for critical memory usage."""

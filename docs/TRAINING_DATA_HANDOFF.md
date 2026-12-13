@@ -1,10 +1,10 @@
-# Training Data Handoff — pulling Minus screenshots and training the next VLM
+# Training Data Handoff — pulling Minus screenshots and training the next d1
 
 A brief for the agent that takes over: pull the ad / non-ad training data that
 the `minus` box has collected, clean the labels, fine-tune the next version of
 the ad classifier, and get it back onto the box. Written 2026-10-26, updated 2026-10-30.
 
-> **Update 2026-11-28: the box no longer runs a VLM.** The decider is now **d1**, model **Minus v0.3** (`garagehq/Minus-v0.3`,
+> **Update 2026-11-28: the box no longer runs a d1.** The decider is now **d1**, model **Minus v0.3** (`garagehq/Minus-v0.3`,
 > d1-omni-600M fine-tuned on this data plus 11k November frames, RKNN on the RK3588 NPU core 2;
 > see `CLAUDE.md` → *d1 Decision Model*). d1's training, export and RKNN conversion are in the
 > training repo (`/mnt/sandbox-ssd/d1-ads/` on the Thor). Test-set paths below still sit under
@@ -34,7 +34,7 @@ the ad classifier, and get it back onto the box. Written 2026-10-26, updated 202
 |---|---|---|---|
 | `/home/radxa/Minus/screenshots/ads/` | 2,287 | 1.1 GB | Frames where **OCR matched an ad keyword** |
 | `/home/radxa/Minus/screenshots/non_ads/` | 2,062 | 1.2 GB | Mostly **periodic content samples** (see below), plus frames saved when the user paused a block |
-| `/home/radxa/Minus/screenshots/vlm_spastic/` | 176 | 87 MB | VLM said AD N times in a row (`_2x`…`_5x` in the filename), then flipped to NO-AD. Unlabeled; good hard cases (for v0.2, 342 of 440 turned out to be show content, not ads) |
+| `/home/radxa/Minus/screenshots/d1_spastic/` | 176 | 87 MB | d1 said AD N times in a row (`_2x`…`_5x` in the filename), then flipped to NO-AD. Unlabeled; good hard cases (for v0.2, 342 of 440 turned out to be show content, not ads) |
 | `/home/radxa/Minus/screenshots/static/` | 5 | 2 MB | Ad keywords on a **static** screen (paused / promo tile). Ambiguous |
 | `/root/.minus_contrib_queue/` | ≤200 png + json | ~90 MB | Opt-in contribution queue, waiting to upload (10-min cool-down). Frames from blocked ads plus a JSON sidecar (`verdict`, `engine` e.g. `minus-tv/ocr`, `_block` id). It overlaps with `ads/` and ends up in the ingest dataset anyway, so it's optional to pull |
 | `/home/radxa/.minus_reviewed_screenshots.json` | — | — | Filenames a human reviewed in the web UI swipe tool. Almost all are April-era files that no longer exist; not useful |
@@ -48,7 +48,7 @@ Filenames are `<category>_<YYYYMMDD>_<HHMMSS>_<ms>_<counter>.png`, in **UTC**. T
 Recount at pull time, because the numbers change continuously:
 
 ```bash
-ssh radxa@minus 'cd ~/Minus/screenshots && for d in ads non_ads vlm_spastic static; do echo "$d $(ls $d | wc -l) $(du -sh $d | cut -f1)"; done'
+ssh radxa@minus 'cd ~/Minus/screenshots && for d in ads non_ads d1_spastic static; do echo "$d $(ls $d | wc -l) $(du -sh $d | cut -f1)"; done'
 ```
 
 ## Pull it
@@ -60,7 +60,7 @@ DEST=~/training/minus-data-2026-11   # new data; the 10-07..10-26 set is already
 mkdir -p $DEST
 # Screenshots (radxa-owned, no sudo needed). rsync is resumable; re-run to pick up new frames.
 rsync -avh --partial --info=progress2 \
-  radxa@minus:/home/radxa/Minus/screenshots/{ads,non_ads,vlm_spastic,static} $DEST/
+  radxa@minus:/home/radxa/Minus/screenshots/{ads,non_ads,d1_spastic,static} $DEST/
 
 # Contribution queue (root-owned): stage through a readable copy
 ssh radxa@minus 'sudo tar -C /root -czf /tmp/contrib.tgz .minus_contrib_queue && sudo chown radxa /tmp/contrib.tgz'
@@ -71,10 +71,10 @@ scp radxa@minus:/tmp/contrib.tgz $DEST/ && ssh radxa@minus 'rm /tmp/contrib.tgz'
 
 ### Also pull the per-frame metadata from the journal (important for cleaning)
 
-The screenshots have no sidecar files, but the systemd journal (kept back to 2026-08-26, so it covers every frame on the box) logs, for every saved `ads/` frame, the OCR keywords that triggered it, and right next to that, the VLM verdict and `p_yes` for that moment:
+The screenshots have no sidecar files, but the systemd journal (kept back to 2026-08-26, so it covers every frame on the box) logs, for every saved `ads/` frame, the OCR keywords that triggered it, and right next to that, the d1 verdict and `p_yes` for that moment:
 
 ```
-17:35:19 VLM #167158: 0.4s [NO-AD] conf=100% "No (p=0.0009)"
+17:35:19 d1 #167158: 0.4s [NO-AD] conf=100% "No (p=0.0009)"
 17:35:19 OCR detected ad keywords: ['sponsored', 'skip in', 'skip']
 17:35:19   Screenshot saved: ad_20261026_173519_723_1421.png
 ```
@@ -82,18 +82,18 @@ The screenshots have no sidecar files, but the systemd journal (kept back to 202
 Export it once and join on filename:
 
 ```bash
-ssh radxa@minus 'sudo journalctl -u minus --since 2026-10-26 -o short-iso | grep -E "Screenshot saved|Non-ad screenshot saved|spastic screenshot|static screenshot|Blocking paused|\[Feedback\]|OCR detected ad keywords|VLM #[0-9]+:|OCR #[0-9]+:" | gzip' > $DEST/journal_labels.log.gz
+ssh radxa@minus 'sudo journalctl -u minus --since 2026-10-26 -o short-iso | grep -E "Screenshot saved|Non-ad screenshot saved|spastic screenshot|static screenshot|Blocking paused|\[Feedback\]|OCR detected ad keywords|d1 #[0-9]+:|OCR #[0-9]+:" | gzip' > $DEST/journal_labels.log.gz
 ```
 
-For each saved file, take the closest preceding `OCR detected ad keywords` line and the closest `VLM #` line (within ~2 s). The `OCR #` line holds the full OCR text of the frame, which is useful for keyword-based filtering. Journal timestamps are box-local (UTC on this box), the same timezone as the filenames.
+For each saved file, take the closest preceding `OCR detected ad keywords` line and the closest `d1 #` line (within ~2 s). The `OCR #` line holds the full OCR text of the frame, which is useful for keyword-based filtering. Journal timestamps are box-local (UTC on this box), the same timezone as the filenames.
 
 ## Label semantics (read before training)
 
 | Folder | How a frame gets there | Noise to expect |
 |---|---|---|
-| `ads/` | OCR matched any ad keyword (`minus.py` → `save_ad_screenshot`). This includes **weak** keywords (`learn more`, `shop now`, `buy now`) and lone `ad`/`ads` tokens, which can fire on non-ad content. | **OCR false positives**: home-screen "Sponsored" tiles, show content containing "Skip"/"Ad", YouTube promo shelves. Frames where VLM said NO-AD with high confidence are the first ones to review. Some are real ads VLM missed (keep those, they're the most valuable), and some are OCR FPs (relabel them). Strong keywords (`skip in`, `skip ad`, `ad N of M`, `ad countdown`, `ad with timestamp`, `visit advertiser`, `video will play after ad`) are near-certain ads. |
-| `non_ads/` | (a) **Every 90 s** (`MINUS_NONAD_SAMPLE_INTERVAL`), a frame with **no OCR keyword**, no block showing and no static suppression. (b) The user paused a block (VLM-only block: the frame that triggered VLM; otherwise the current frame). | (a) can contain **ads that had no readable keyword** and that VLM also missed, i.e. bumpers and ads without a Skip UI. Frames with high VLM `p_yes` should be reviewed. (b) is a human-corrected false positive and **high value** (these are mixed in with (a); the journal line `[Feedback]` / `Blocking paused` identifies them). Many frames are near-duplicate music-video / YouTube-UI content from autonomous mode. Dedup by dHash before training. |
-| `vlm_spastic/` | VLM flipped AD→NO-AD after 2–5 consecutive AD votes. | **Unlabeled.** Hard examples. Label them by hand (or with a stronger model, then spot-check) before using. |
+| `ads/` | OCR matched any ad keyword (`minus.py` → `save_ad_screenshot`). This includes **weak** keywords (`learn more`, `shop now`, `buy now`) and lone `ad`/`ads` tokens, which can fire on non-ad content. | **OCR false positives**: home-screen "Sponsored" tiles, show content containing "Skip"/"Ad", YouTube promo shelves. Frames where d1 said NO-AD with high confidence are the first ones to review. Some are real ads d1 missed (keep those, they're the most valuable), and some are OCR FPs (relabel them). Strong keywords (`skip in`, `skip ad`, `ad N of M`, `ad countdown`, `ad with timestamp`, `visit advertiser`, `video will play after ad`) are near-certain ads. |
+| `non_ads/` | (a) **Every 90 s** (`MINUS_NONAD_SAMPLE_INTERVAL`), a frame with **no OCR keyword**, no block showing and no static suppression. (b) The user paused a block (d1-only block: the frame that triggered d1; otherwise the current frame). | (a) can contain **ads that had no readable keyword** and that d1 also missed, i.e. bumpers and ads without a Skip UI. Frames with high d1 `p_yes` should be reviewed. (b) is a human-corrected false positive and **high value** (these are mixed in with (a); the journal line `[Feedback]` / `Blocking paused` identifies them). Many frames are near-duplicate music-video / YouTube-UI content from autonomous mode. Dedup by dHash before training. |
+| `d1_spastic/` | d1 flipped AD→NO-AD after 2–5 consecutive AD votes. | **Unlabeled.** Hard examples. Label them by hand (or with a stronger model, then spot-check) before using. |
 | `static/` | Ad keywords on a static screen (paused-on-ad, promo tile). | Ambiguous. Product policy treats a paused real ad as an ad and a home-screen promo tile as not an ad. Label each by hand or leave them out. |
 
 Content bias: most frames come from **autonomous mode on YouTube** (Roku / Fire TV, often music videos). Netflix, Hulu and other streaming UIs are under-represented. Check the class and source balance before training.
@@ -114,7 +114,7 @@ It would also be worth carving a **new holdout from the post-10-26 data** (e.g. 
 ## The ingest-server dataset (second data source)
 
 Boxes with Settings → *Help improve Minus* turned on, and the Chrome extension, upload frames to `https://minus-ingest-garage.fly.dev/ingest`, which writes them to a **private Hugging Face dataset owned by the Minus project**. `minus` has it turned on and uploads ~2–3 frames per ad block (`[Contribute] Uploaded N anonymous ad snapshot(s)` in the journal).
-- What's in a sample (`src/contribute.py`, `docs/PRIVACY.md`): a ≤960 px PNG of a frame Minus **blocked as an ad** plus `p_ad` (VLM probability, null if only OCR fired), `verdict` (always `ad`), `host` (`tv`, or the site for the extension), `engine` (`minus-tv/vlm`, `minus-tv/ocr`, or the extension's), and a random `key`. **Ads only**: there are no non-ad frames, and the labels are the detector's own verdicts, so they carry the same false positives. Frames from blocks the user paused are never uploaded.
+- What's in a sample (`src/contribute.py`, `docs/PRIVACY.md`): a ≤960 px PNG of a frame Minus **blocked as an ad** plus `p_ad` (d1 probability, null if only OCR fired), `verdict` (always `ad`), `host` (`tv`, or the site for the extension), `engine` (`minus-tv/d1`, `minus-tv/ocr`, or the extension's), and a random `key`. **Ads only**: there are no non-ad frames, and the labels are the detector's own verdicts, so they carry the same false positives. Frames from blocks the user paused are never uploaded.
 - The dataset's name and the Hugging Face write token aren't on the box. The reference ingest server is `server/ingest-server.mjs` in `github.com/garagehq/Minus-chrome-extension`. Ask the owner for read access to the dataset.
 
 ## Where the training happens

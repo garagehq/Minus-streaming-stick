@@ -236,7 +236,7 @@ class TestScreenshots:
         )
         assert manager.ads_dir == self.base_dir / "ads"
         assert manager.non_ads_dir == self.base_dir / "non_ads"
-        assert manager.vlm_spastic_dir == self.base_dir / "vlm_spastic"
+        assert manager.d1_spastic_dir == self.base_dir / "d1_spastic"
         assert manager.static_dir == self.base_dir / "static"
         assert manager.max_screenshots == 10
         assert manager.ads_dir.exists()
@@ -348,7 +348,7 @@ class TestScreenshots:
         screenshots = list(manager.static_dir.glob("static_*.png"))
         assert len(screenshots) == 1
 
-    def test_save_vlm_spastic_screenshot(self):
+    def test_save_d1_spastic_screenshot(self):
         """Test saving d1 spastic screenshot."""
         if not HAS_NUMPY:
             return
@@ -357,9 +357,9 @@ class TestScreenshots:
         manager = ScreenshotManager(base_dir=self.base_dir)
 
         test_image = self._make_test_image(seed=55)
-        manager.save_vlm_spastic_screenshot(test_image, 3)
+        manager.save_d1_spastic_screenshot(test_image, 3)
 
-        screenshots = list(manager.vlm_spastic_dir.glob("vlm_spastic_3x_*.png"))
+        screenshots = list(manager.d1_spastic_dir.glob("d1_spastic_3x_*.png"))
         assert len(screenshots) == 1
 
     def test_truncate_screenshots(self):
@@ -760,7 +760,7 @@ class TestHealth:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
 
         # Mock ustreamer /state response
@@ -1421,7 +1421,7 @@ class TestWebUI:
         mock_minus.audio._restart_count = 0
 
         # Set optional subsystems to None to prevent MagicMock serialization issues
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -1552,15 +1552,15 @@ class TestWebUI:
             data = response.get_json()
             assert data['success'] is False
 
-    def test_webui_api_vlm_test_no_vlm(self):
-        """Test POST /api/vlm/test when d1 not initialized."""
+    def test_webui_api_d1_test_no_d1(self):
+        """Test POST /api/d1/test when d1 not initialized."""
         from webui import WebUI
         mock_minus = MagicMock()
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         ui = WebUI(mock_minus)
 
         with ui.app.test_client() as client:
-            response = client.post('/api/vlm/test')
+            response = client.post('/api/d1/test')
             assert response.status_code == 500
             data = response.get_json()
             assert data['success'] is False
@@ -1578,7 +1578,7 @@ class TestWebUI:
         assert '/api/video/color' in routes
         assert '/api/audio/sync-reset' in routes
         assert '/api/ocr/test' in routes
-        assert '/api/vlm/test' in routes
+        assert '/api/d1/test' in routes
         assert '/api/blocking/skip' in routes
 
 
@@ -2047,7 +2047,7 @@ class TestAdBlockerExtended:
         except Exception:
             pass
 
-    def test_blocking_text_format_vlm(self):
+    def test_blocking_text_format_d1(self):
         """Test blocking text format for d1 source."""
         try:
             from ad_blocker import DRMAdBlocker
@@ -2059,7 +2059,7 @@ class TestAdBlockerExtended:
             blocker._total_blocking_time = 0.0
             blocker._total_ads_blocked = 0
 
-            text = blocker._get_blocking_text('vlm')
+            text = blocker._get_blocking_text('d1')
             assert 'd1' in text.upper() or 'BLOCKING' in text.upper()
             assert 'comer' in text
         except ImportError:
@@ -2631,7 +2631,7 @@ class TestScreenshotsExtended:
         assert hasattr(ScreenshotManager, 'save_ad_screenshot')
         assert hasattr(ScreenshotManager, 'save_non_ad_screenshot')
         assert hasattr(ScreenshotManager, 'save_static_ad_screenshot')
-        assert hasattr(ScreenshotManager, 'save_vlm_spastic_screenshot')
+        assert hasattr(ScreenshotManager, 'save_d1_spastic_screenshot')
 
     def test_screenshot_manager_truncate_method(self):
         """Test screenshot truncation method exists."""
@@ -2767,7 +2767,7 @@ class TestStaticScreenSuppression:
         while an ad was showing on the pause screen.
         """
         # This is a documentation test - the actual logic is in minus.py
-        # The fix clears ocr_ad_detected, vlm_ad_detected, and vlm_decision_history
+        # The fix clears ocr_ad_detected, d1_ad_detected, and d1_decision_history
         # when static_blocking_suppressed transitions from True to False
         pass
 
@@ -2776,11 +2776,11 @@ class TestStaticScreenSuppression:
         # Expected flow:
         # 1. Video paused -> screen becomes static
         # 2. After STATIC_TIME_THRESHOLD (2.5s), static_blocking_suppressed = True
-        # 3. Ad detected during pause -> ocr_ad_detected/vlm_ad_detected set
+        # 3. Ad detected during pause -> ocr_ad_detected/d1_ad_detected set
         # 4. But blocking doesn't show because static_blocking_suppressed = True
         # 5. Video unpaused -> screen becomes dynamic
         # 6. After DYNAMIC_COOLDOWN (0.5s), static_blocking_suppressed = False
-        # 7. Detection state (ocr_ad_detected, vlm_ad_detected) is cleared
+        # 7. Detection state (ocr_ad_detected, d1_ad_detected) is cleared
         # 8. No false positive blocking on the resumed video
         pass
 
@@ -2872,7 +2872,7 @@ class TestWebUIExtended:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -2896,7 +2896,7 @@ class TestWebUIExtended:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -2919,7 +2919,7 @@ class TestWebUIExtended:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -2942,7 +2942,7 @@ class TestWebUIExtended:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -2965,7 +2965,7 @@ class TestWebUIExtended:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -2989,7 +2989,7 @@ class TestWebUIExtended:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -3401,7 +3401,7 @@ class TestDetectionPipeline:
         # Add another detection
         detection2 = {
             'timestamp': 1234567891,
-            'source': 'vlm',
+            'source': 'd1',
             'is_ad': True,
             'confidence': 0.95
         }
@@ -3437,7 +3437,7 @@ class TestErrorHandling:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
 
         monitor = HealthMonitor(mock_minus)
@@ -3451,7 +3451,7 @@ class TestErrorHandling:
         mock_minus = MagicMock()
         mock_minus.ad_blocker = None
         mock_minus.audio = None
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -3753,7 +3753,7 @@ class TestStress:
         mock_minus.audio = MagicMock()
         mock_minus.audio.is_running = True
         mock_minus.audio.is_muted = False
-        mock_minus.vlm = None
+        mock_minus.d1 = None
         mock_minus.ocr = None
         mock_minus.fire_tv = None
         mock_minus.health_monitor = None
@@ -4563,7 +4563,7 @@ def run_tests():
         TestOverlay,
         TestHealth,
         TestFireTV,
-        TestVLM,
+        TestD1,
         TestOCR,
         TestWebUI,
         TestIntegration,
@@ -4573,7 +4573,7 @@ def run_tests():
         TestAdBlockerExtended,
         TestAudioExtended,
         TestFireTVExtended,
-        TestVLMExtended,
+        TestD1Extended,
         TestOCRExtended,
         TestSkipDetectionExtended,
         TestScreenshotsExtended,
@@ -4595,7 +4595,7 @@ def run_tests():
         TestStress,
         TestEdgeCases,
         TestInputValidation,
-        TestVLMQueryImage,
+        TestD1QueryImage,
         TestOCRResilience,
         TestScreenshotDedup,
         TestMemoryManagement,

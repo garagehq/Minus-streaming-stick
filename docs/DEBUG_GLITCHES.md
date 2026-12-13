@@ -14,7 +14,7 @@
 ```bash
 # Standard test procedure:
 sudo systemctl restart minus
-sleep 20  # Wait for VLM to load
+sleep 20  # Wait for d1 to load
 timeout 620 python3 test_glitch_detector.py 600 2>&1 | tee /tmp/hypothesis_N_test.log
 ```
 
@@ -85,7 +85,7 @@ Isolate components by testing each layer independently, progressively adding fea
 ---
 
 ### Phase 2: Minus with No ML
-**Config:** Minus running with `--no-ocr --no-vlm --no-blocking`
+**Config:** Minus running with `--no-ocr --no-d1 --no-blocking`
 **Purpose:** Test GStreamer pipeline + web UI without any ML processing
 
 **Results (5-min test):**
@@ -104,7 +104,7 @@ Isolate components by testing each layer independently, progressively adding fea
 ---
 
 ### Phase 3: Minus with OCR Only
-**Config:** Minus running with `--no-vlm --no-blocking`
+**Config:** Minus running with `--no-d1 --no-blocking`
 **Purpose:** Test if OCR processing causes glitches
 
 **Results (15-min test):**
@@ -133,7 +133,7 @@ Isolate components by testing each layer independently, progressively adding fea
 ---
 
 ### Phase 5: Minus with Blocking Only
-**Config:** Minus running with `--no-ocr --no-vlm` but blocking enabled (manual trigger via API)
+**Config:** Minus running with `--no-ocr --no-d1` but blocking enabled (manual trigger via API)
 **Purpose:** Test if blocking overlay activation causes glitches
 
 **Results (15-min comprehensive test with periodic blocking triggers):**
@@ -202,7 +202,7 @@ The glitches occur during blocking activation in `src/ad_blocker.py`. The `show(
 ## Command-Line Flags Added
 ```
 --no-ocr      Disable OCR processing
---no-vlm      Disable VLM processing
+--no-d1      Disable d1 processing
 --no-blocking Disable blocking overlays
 ```
 
@@ -315,7 +315,7 @@ After implementing the fix (animation + background disabled), comprehensive 15-m
 ---
 
 ### Phase 2: Minus No ML, No Blocking (Comprehensive)
-**Config:** `python3 minus.py --no-ocr --no-vlm --no-blocking`
+**Config:** `python3 minus.py --no-ocr --no-d1 --no-blocking`
 
 | Metric | Value |
 |--------|-------|
@@ -331,7 +331,7 @@ After implementing the fix (animation + background disabled), comprehensive 15-m
 ---
 
 ### Phase 3: Minus OCR Only, No Blocking (Comprehensive)
-**Config:** `python3 minus.py --no-vlm --no-blocking`
+**Config:** `python3 minus.py --no-d1 --no-blocking`
 
 | Metric | Value |
 |--------|-------|
@@ -365,7 +365,7 @@ After implementing the fix (animation + background disabled), comprehensive 15-m
 ---
 
 ### Phase 5: Minus Blocking Only with Triggers (Comprehensive)
-**Config:** `python3 minus.py --no-ocr --no-vlm` + blocking triggered every 60s via API
+**Config:** `python3 minus.py --no-ocr --no-d1` + blocking triggered every 60s via API
 **Purpose:** Verify the fix works - blocking should no longer cause glitches
 
 | Metric | Value |
@@ -386,7 +386,7 @@ After implementing the fix (animation + background disabled), comprehensive 15-m
 ---
 
 ### Phase 6: Minus OCR + Blocking with Triggers (Comprehensive + Blocking Correlation)
-**Config:** `python3 minus.py --no-vlm` + blocking triggered every 60s for 20s
+**Config:** `python3 minus.py --no-d1` + blocking triggered every 60s for 20s
 **Date:** 2026-02-16 (rerun with blocking correlation)
 
 | Metric | Value |
@@ -1039,7 +1039,7 @@ Understanding the ustreamer architecture is key to debugging glitches:
 Frame → _mpp_encoder_compress():
   1. Check if blocking enabled (atomic flag - no mutex)
   2. If blocking:
-     a. Store raw frame (every 60 frames for OCR/VLM)
+     a. Store raw frame (every 60 frames for OCR/d1)
      b. Copy frame to blocking buffer (~12MB memcpy)
      c. Call us_blocking_composite_nv12()
      d. Sync cache for DMA

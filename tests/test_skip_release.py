@@ -27,28 +27,28 @@ class TestSkipRelease(unittest.TestCase):
         m = tsr.TestStaticResumeRelease._minus(self)
         m._skip_release = False
         m.ocr_ad_detected = True
-        m.vlm_ad_detected = True
+        m.d1_ad_detected = True
         m._update_blocking_state()
         self.assertTrue(m.ad_detected)
         m.blocking_start_time = time.time()          # inside the min duration
         m._current_min_blocking_duration = lambda: 5.0
-        m.vlm_decision_history.extend([True] * 6)    # the ad's own votes
+        m.d1_decision_history.extend([True] * 6)    # the ad's own votes
         return m
 
     def _skip(self, m):
         # What _unblock_after_skip leaves behind.
         m.ocr_ad_detected = False
-        m.vlm_ad_detected = False
+        m.d1_ad_detected = False
         m._skip_release = True
 
-    def test_skip_ends_the_block_and_clears_vlm_history(self):
+    def test_skip_ends_the_block_and_clears_d1_history(self):
         m = self._blocking()
         self._skip(m)
         with self.assertLogs(level=logging.WARNING) as logs:
             m._update_blocking_state()
         self.assertFalse(m.ad_detected)
         self.assertIsNone(m.blocking_source)
-        self.assertEqual(len(m.vlm_decision_history), 0)
+        self.assertEqual(len(m.d1_decision_history), 0)
         self.assertFalse(m._skip_release)
         self.assertTrue(any('stopped by SKIP' in l for l in logs.output), logs.output)
 
@@ -110,7 +110,7 @@ class TestSkipVerified(unittest.TestCase):
         m = TestSkipRelease._blocking(self)
         m._skip_retry_used = True
         m.ocr_ad_detected = False
-        m.vlm_ad_detected = False
+        m.d1_ad_detected = False
         m._skip_release = True
         m._update_blocking_state()
         self.assertFalse(m._skip_retry_used)

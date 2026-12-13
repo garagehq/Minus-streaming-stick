@@ -215,7 +215,7 @@ class AutonomousMode:
     # ~5.5 min of a truly-static screen before we act.
     PERSISTENT_STATIC_LIMIT = 15
 
-    def __init__(self, device_controller=None, ad_blocker=None, vlm=None, frame_capture=None,
+    def __init__(self, device_controller=None, ad_blocker=None, d1=None, frame_capture=None,
                  fire_tv_controller=None):
         """
         Initialize autonomous mode.
@@ -223,7 +223,7 @@ class AutonomousMode:
         Args:
             device_controller: Generic device controller (FireTV, Roku, GoogleTV)
             ad_blocker: DRMAdBlocker instance for ad detection stats
-            vlm: DeciderProcess (d1) for screen understanding
+            d1: DeciderProcess (d1) for screen understanding
             frame_capture: UstreamerCapture instance for grabbing frames
             fire_tv_controller: Deprecated, use device_controller instead
         """
@@ -231,7 +231,7 @@ class AutonomousMode:
         self._device_controller = device_controller or fire_tv_controller
         self._device_type: Optional[str] = None  # Detected at runtime
         self._ad_blocker = ad_blocker
-        self._vlm = vlm
+        self._d1 = d1
         self._frame_capture = frame_capture
 
         # Legacy alias for backwards compatibility
@@ -530,9 +530,9 @@ class AutonomousMode:
         """Set ad blocker reference."""
         self._ad_blocker = blocker
 
-    def set_vlm(self, vlm):
+    def set_d1(self, d1):
         """Set d1 reference for screen understanding."""
-        self._vlm = vlm
+        self._d1 = d1
 
     def set_frame_capture(self, capture):
         """Set frame capture reference."""
@@ -1011,7 +1011,7 @@ class AutonomousMode:
             d1 response (should be one of: PLAYING, PAUSED, DIALOG, MENU, SCREENSAVER),
             or None if unavailable.
         """
-        if not self._vlm or not self._vlm.is_ready or not self._frame_capture:
+        if not self._d1 or not self._d1.is_ready or not self._frame_capture:
             return None
 
         try:
@@ -1024,7 +1024,7 @@ class AutonomousMode:
                 cv2.imwrite(tmp_path, frame)
 
             try:
-                response, elapsed = self._vlm.query_image(tmp_path, self.SCREEN_QUERY_PROMPT)
+                response, elapsed = self._d1.query_image(tmp_path, self.SCREEN_QUERY_PROMPT)
                 logger.info(f"[AutonomousMode] d1 screen query ({elapsed:.1f}s): {response}")
                 return response
             finally:

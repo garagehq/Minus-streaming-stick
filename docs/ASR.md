@@ -16,8 +16,8 @@ From the `asr-first` experiments (the name-muter branch; its
   missing; `MINUS_ASR_NPU_CORE` picks the core.
 - **The start veto counts again, but only against an unsure d1.** A
   d1-alone block doesn't start when ASR hears show dialog with no ad
-  language and d1 agreement is below `ASR_VETO_MAX_VLM_RATIO` (0.95,
-  `MINUS_ASR_VETO_MAX_VLM`). The cases that got the old veto removed (below)
+  language and d1 agreement is below `ASR_VETO_MAX_D1_RATIO` (0.95,
+  `MINUS_ASR_VETO_MAX_D1`). The cases that got the old veto removed (below)
   were at 80% and 100%: the 100% one still blocks. OCR blocks never consult
   ASR.
 - **Audio as an input, for d1-alone detections** (setting
@@ -175,17 +175,17 @@ confirms, and rescues mid-block ONLY when d1 itself weakens.
 
 | OCR | d1 | ASR verdict | Action / `blocking_source` |
 |---|---|---|---|
-| ad | * | confirm | **block** `ocr+asr` (or `ocr+vlm+asr` if d1 too) — OCR authoritative; ASR decorates label |
+| ad | * | confirm | **block** `ocr+asr` (or `ocr+d1+asr` if d1 too) — OCR authoritative; ASR decorates label |
 | ad | * | veto/unknown | **block** `ocr` (or `both`) — OCR authoritative; ASR ignored |
-| no | ad (3+, 80%+) | confirm | **block** `vlm+asr` |
-| no | ad (3+, 80%+) | veto/unknown | **block** `vlm` — d1 trusted; **veto IGNORED at start** |
-| (mid-block) | source=`vlm`, **ad_ratio <0.5** | veto ≥4s | **force-stop** — d1 has weakened AND ASR hears show audio |
-| (mid-block) | source=`vlm`, ad_ratio ≥0.5 | veto | **keep blocking** — d1 still confident, ASR cannot override |
+| no | ad (3+, 80%+) | confirm | **block** `d1+asr` |
+| no | ad (3+, 80%+) | veto/unknown | **block** `d1` — d1 trusted; **veto IGNORED at start** |
+| (mid-block) | source=`d1`, **ad_ratio <0.5** | veto ≥4s | **force-stop** — d1 has weakened AND ASR hears show audio |
+| (mid-block) | source=`d1`, ad_ratio ≥0.5 | veto | **keep blocking** — d1 still confident, ASR cannot override |
 
 Notes:
 
 - `+asr` is a label only (`blocking_asr_confirmed` flag); `blocking_source`
-  stays the base `ocr`/`vlm`/`both` for all stop-logic. Set at start from
+  stays the base `ocr`/`d1`/`both` for all stop-logic. Set at start from
   the ASR verdict and **upgraded mid-block** when ASR later confirms
   (the common path — OCR blocks instantly, ASR confirms a few seconds in).
   Overlay headers: `OCR+ASR`, `d1+ASR`, `OCR+d1+ASR`. The per-frame log tag
@@ -384,7 +384,7 @@ python3 tests/asr_corpus/bench.py
   intact.
 - **Decision-engine integration**: ASR veto suppresses d1-alone start;
   ASR unknown lets d1 fire alone; ASR confirm upgrades source label to
-  `vlm+asr`; OCR-driven blocks unaffected.
+  `d1+asr`; OCR-driven blocks unaffected.
 
 End-to-end live test runs as part of `tests/asr_corpus/bench.py` which
 invokes the real whisper.cpp binary on synthesized audio.

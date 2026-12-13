@@ -81,7 +81,7 @@ def test_off_by_default_queues_and_sends_nothing(tmp_path, ingest):
     c = SnapshotContributor(queue_dir=tmp_path / 'q', ingest_url=ingest.url, cooldown_s=0,
                             start_thread=False)
     assert c.enabled is False
-    assert c.offer(frame(1), block_id=1.0, source='vlm', p_ad=0.9) is False
+    assert c.offer(frame(1), block_id=1.0, source='d1', p_ad=0.9) is False
     assert c.upload_due() == 0
     assert ingest.posts == []
     assert not (tmp_path / 'q').exists()
@@ -94,7 +94,7 @@ def test_settings_default_is_off():
 
 def test_payload_is_anonymous_and_matches_extension_schema(tmp_path, ingest):
     c = make(tmp_path, ingest.url)
-    assert c.offer(frame(1), block_id=111.5, source='vlm', p_ad=0.93456) is True
+    assert c.offer(frame(1), block_id=111.5, source='d1', p_ad=0.93456) is True
     assert c.upload_due() == 1
     assert len(ingest.posts) == 1
     post = ingest.posts[0]
@@ -106,7 +106,7 @@ def test_payload_is_anonymous_and_matches_extension_schema(tmp_path, ingest):
     s = body['samples'][0]
     # exactly the extension's fields, nothing else (no device/block/time info)
     assert set(s) == {'key', 'img', 'p_ad', 'verdict', 'host', 'w', 'h', 'engine'}
-    assert s['verdict'] == 'ad' and s['host'] == 'tv' and s['engine'] == 'minus-tv/vlm'
+    assert s['verdict'] == 'ad' and s['host'] == 'tv' and s['engine'] == 'minus-tv/d1'
     assert s['p_ad'] == pytest.approx(0.9346, abs=1e-4)
     assert len(s['key']) == 32
     # downscaled to MAX_SIDE, real PNG
@@ -134,7 +134,7 @@ def test_keys_are_not_linkable(tmp_path, ingest):
 
 def test_cooldown_holds_samples_locally(tmp_path, ingest):
     c = make(tmp_path, ingest.url, cooldown=600)
-    assert c.offer(frame(1), block_id=1.0, source='vlm', p_ad=0.8)
+    assert c.offer(frame(1), block_id=1.0, source='d1', p_ad=0.8)
     assert c.upload_due() == 0
     assert ingest.posts == []
     assert c.status()['queued'] == 1
@@ -142,11 +142,11 @@ def test_cooldown_holds_samples_locally(tmp_path, ingest):
 
 def test_pause_retracts_the_block_before_upload(tmp_path, ingest):
     c = make(tmp_path, ingest.url, cooldown=600)
-    assert c.offer(frame(1), block_id=1.0, source='vlm', p_ad=0.8)
-    assert c.offer(frame(2), block_id=2.0, source='vlm', p_ad=0.8)
+    assert c.offer(frame(1), block_id=1.0, source='d1', p_ad=0.8)
+    assert c.offer(frame(2), block_id=2.0, source='d1', p_ad=0.8)
     assert c.retract_block(1.0) == 1
     # nothing more is taken from a retracted block
-    assert c.offer(frame(3), block_id=1.0, source='vlm', p_ad=0.8) is False
+    assert c.offer(frame(3), block_id=1.0, source='d1', p_ad=0.8) is False
     c.cooldown_s = 0
     assert c.upload_due() == 1
     sent = ingest.posts[0]['body']['samples']
@@ -158,16 +158,16 @@ def test_per_block_cap_spacing_and_dedup(tmp_path, ingest):
     c = make(tmp_path, ingest.url, cooldown=600)
     old = contribute.MIN_SPACING_S
     try:
-        assert c.offer(frame(1), block_id=5.0, source='vlm')
+        assert c.offer(frame(1), block_id=5.0, source='d1')
         # too soon after the last one
-        assert c.offer(frame(2), block_id=5.0, source='vlm') is False
+        assert c.offer(frame(2), block_id=5.0, source='d1') is False
         contribute.MIN_SPACING_S = 0.0
         # near-identical frame in the same block
-        assert c.offer(frame(1), block_id=5.0, source='vlm') is False
-        assert c.offer(frame(2), block_id=5.0, source='vlm')
-        assert c.offer(frame(3), block_id=5.0, source='vlm')
+        assert c.offer(frame(1), block_id=5.0, source='d1') is False
+        assert c.offer(frame(2), block_id=5.0, source='d1')
+        assert c.offer(frame(3), block_id=5.0, source='d1')
         # cap reached
-        assert c.offer(frame(4), block_id=5.0, source='vlm') is False
+        assert c.offer(frame(4), block_id=5.0, source='d1') is False
     finally:
         contribute.MIN_SPACING_S = old
     assert c.status()['queued'] == contribute.MAX_PER_BLOCK
@@ -175,18 +175,18 @@ def test_per_block_cap_spacing_and_dedup(tmp_path, ingest):
 
 def test_opt_out_deletes_queue_and_stops_uploads(tmp_path, ingest):
     c = make(tmp_path, ingest.url, cooldown=600)
-    assert c.offer(frame(1), block_id=1.0, source='vlm')
+    assert c.offer(frame(1), block_id=1.0, source='d1')
     c.set_enabled(False)
     assert not (tmp_path / 'q').exists()
     c.cooldown_s = 0
     assert c.upload_due() == 0
     assert ingest.posts == []
-    assert c.offer(frame(2), block_id=2.0, source='vlm') is False
+    assert c.offer(frame(2), block_id=2.0, source='d1') is False
 
 
 def test_dead_server_backs_off_and_keeps_samples(tmp_path):
     c = make(tmp_path, 'http://127.0.0.1:9/ingest')    # nothing listens on port 9
-    assert c.offer(frame(1), block_id=1.0, source='vlm')
+    assert c.offer(frame(1), block_id=1.0, source='d1')
     assert c.upload_due() == 0
     assert c.status()['queued'] == 1
     assert c.last_error
@@ -203,7 +203,7 @@ def test_server_error_is_a_failure(tmp_path):
     srv = FakeIngest(status=500)
     try:
         c = make(tmp_path, srv.url)
-        assert c.offer(frame(1), block_id=1.0, source='vlm')
+        assert c.offer(frame(1), block_id=1.0, source='d1')
         assert c.upload_due() == 0
         assert c.status()['queued'] == 1
     finally:
@@ -215,7 +215,7 @@ def test_queue_caps(tmp_path, ingest, monkeypatch):
     monkeypatch.setattr(contribute, 'MIN_SPACING_S', 0.0)
     c = make(tmp_path, ingest.url, cooldown=600)
     for i in range(4):
-        assert c.offer(frame(10 + i), block_id=float(i), source='vlm')
+        assert c.offer(frame(10 + i), block_id=float(i), source='d1')
     assert c.status()['queued'] == 2
     # TTL: an old sample is dropped
     meta_files = list((tmp_path / 'q').glob('*.json'))
@@ -228,10 +228,10 @@ def test_queue_caps(tmp_path, ingest, monkeypatch):
 
 def test_offer_never_raises(tmp_path, ingest):
     c = make(tmp_path, ingest.url)
-    assert c.offer(None, block_id=1.0, source='vlm') is False
-    assert c.offer(np.zeros((0, 0, 3), np.uint8), block_id=1.0, source='vlm') is False
-    assert c.offer('not a frame', block_id=1.0, source='vlm') is False
-    assert c.offer(frame(1), block_id=None, source='vlm') is False
+    assert c.offer(None, block_id=1.0, source='d1') is False
+    assert c.offer(np.zeros((0, 0, 3), np.uint8), block_id=1.0, source='d1') is False
+    assert c.offer('not a frame', block_id=1.0, source='d1') is False
+    assert c.offer(frame(1), block_id=None, source='d1') is False
 
 
 # --------------------------------------------------------------- minus.py hooks
@@ -240,7 +240,7 @@ def _minus_stub(contributor, **state):
     import importlib
     minus_mod = importlib.import_module('minus')
     st = SimpleNamespace(
-        contributor=contributor, ad_detected=True, blocking_source='vlm', blocking_start_time=42.0,
+        contributor=contributor, ad_detected=True, blocking_source='d1', blocking_start_time=42.0,
         static_blocking_suppressed=False, config=SimpleNamespace(no_blocking=False),
         _contrib_last_block=(None, 0.0), paused=False)
     st.__dict__.update(state)
@@ -261,30 +261,30 @@ def minus_importable():
 def test_hooks_offer_only_while_a_block_is_on_screen(tmp_path, ingest, minus_importable):
     c = make(tmp_path, ingest.url, cooldown=600)
     st = _minus_stub(c)
-    st._contrib_offer(frame(1), 'vlm', 0.9)
+    st._contrib_offer(frame(1), 'd1', 0.9)
     assert c.status()['queued'] == 1
     for k, v in (('paused', True), ('static_blocking_suppressed', True), ('ad_detected', False)):
         st2 = _minus_stub(c, blocking_start_time=float(hash(k)), **{k: v})
-        st2._contrib_offer(frame(2), 'vlm', 0.9)
+        st2._contrib_offer(frame(2), 'd1', 0.9)
     assert c.status()['queued'] == 1
 
 
 def test_hooks_pause_retracts_current_and_just_ended_block(tmp_path, ingest, minus_importable):
     c = make(tmp_path, ingest.url, cooldown=600)
     st = _minus_stub(c, blocking_start_time=1.0)
-    st._contrib_offer(frame(1), 'vlm', 0.9)
+    st._contrib_offer(frame(1), 'd1', 0.9)
     st._contrib_retract_on_pause()
     assert c.status()['queued'] == 0
     # a block that ended 10 s ago is still retracted by a pause
     st = _minus_stub(c, blocking_start_time=2.0)
-    st._contrib_offer(frame(2), 'vlm', 0.9)
+    st._contrib_offer(frame(2), 'd1', 0.9)
     st.ad_detected = False
     st._contrib_last_block = (2.0, time.time() - 10)
     st._contrib_retract_on_pause()
     assert c.status()['queued'] == 0
     # but not one that ended long ago
     st = _minus_stub(c, blocking_start_time=3.0)
-    st._contrib_offer(frame(3), 'vlm', 0.9)
+    st._contrib_offer(frame(3), 'd1', 0.9)
     st.ad_detected = False
     st._contrib_last_block = (3.0, time.time() - 3600)
     st._contrib_retract_on_pause()
@@ -317,7 +317,7 @@ def test_webui_requires_explicit_consent_and_opt_out_deletes(tmp_path, minus_imp
     r = client.post('/api/contribute/enable', json={'consent': True})
     assert r.status_code == 200 and r.json['enabled'] is True
     assert m._system_settings['contribute_snapshots'] is True
-    assert m.contributor.offer(frame(1), block_id=1.0, source='vlm', p_ad=0.9)
+    assert m.contributor.offer(frame(1), block_id=1.0, source='d1', p_ad=0.9)
     assert client.get('/api/contribute/status').json['queued'] == 1
     r = client.post('/api/contribute/disable')
     assert r.status_code == 200 and r.json['enabled'] is False
@@ -336,7 +336,7 @@ def test_settings_page_has_the_consent_dialog():
 def test_opt_out_only_deletes_the_queues_own_files(tmp_path, ingest):
     """MINUS_CONTRIB_QUEUE_DIR is configurable; opting out used to rmtree it."""
     c = make(tmp_path, ingest.url, cooldown=600)
-    assert c.offer(frame(1), block_id=1.0, source='vlm')
+    assert c.offer(frame(1), block_id=1.0, source='d1')
     (tmp_path / 'q' / 'someone-elses-file.txt').write_text('keep me')
     c.set_enabled(False)
     assert (tmp_path / 'q' / 'someone-elses-file.txt').read_text() == 'keep me'
@@ -345,7 +345,7 @@ def test_opt_out_only_deletes_the_queues_own_files(tmp_path, ingest):
 
 def test_opt_out_mid_batch_sends_nothing(tmp_path, ingest, monkeypatch):
     c = make(tmp_path, ingest.url)
-    assert c.offer(frame(1), block_id=1.0, source='vlm')
+    assert c.offer(frame(1), block_id=1.0, source='d1')
     real_queued = c._queued
 
     def queued_then_opt_out():

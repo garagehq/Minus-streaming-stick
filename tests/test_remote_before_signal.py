@@ -110,11 +110,11 @@ class TestAutonomousStartsBeforeSignal(unittest.TestCase):
         self.assertIn('self.autonomous_mode.start_if_enabled()', block)
         self.assertIn('self.autonomous_mode.set_ad_blocker(self)', block)
 
-    def test_normal_start_still_attaches_vlm_and_capture(self):
+    def test_normal_start_still_attaches_d1_and_capture(self):
         src = (ROOT / 'minus.py').read_text()
         tail = src[src.index('# Start night mode if it was enabled'):]
         tail = tail[:tail.index('Minus running - press Ctrl+C')]
-        for needed in ('set_vlm(self.vlm)', 'set_frame_capture(self.frame_capture)',
+        for needed in ('set_d1(self.d1)', 'set_frame_capture(self.frame_capture)',
                        'start_if_enabled()'):
             self.assertIn(needed, tail)
 
@@ -131,10 +131,10 @@ class TestAutonomousStartsBeforeSignal(unittest.TestCase):
             started = T.call_count
         self.assertEqual(started, 1, 'a second start must not spawn a second loop')
 
-    def test_screen_query_survives_missing_vlm(self):
+    def test_screen_query_survives_missing_d1(self):
         from autonomous_mode import AutonomousMode
         am = AutonomousMode()
-        am._vlm = None
+        am._d1 = None
         am._frame_capture = None
         self.assertIsNone(am._query_screen())
 

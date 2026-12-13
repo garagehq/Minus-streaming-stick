@@ -35,7 +35,7 @@ ExecStartPre=/bin/bash -c 'pkill -9 -f "^[/]home/radxa/ustreamer-patched" 2>/dev
 ExecStartPre=/bin/bash -c 'pkill -9 -f "python3.*[m]inus.py" 2>/dev/null || true'
 ExecStartPre=/bin/bash -c 'fuser -k /dev/video0 2>/dev/null || true'
 # Clean up stale frame files
-ExecStartPre=/bin/bash -c 'rm -f /dev/shm/minus_frame*.jpg /dev/shm/minus_vlm_frame*.jpg 2>/dev/null || true'
+ExecStartPre=/bin/bash -c 'rm -f /dev/shm/minus_frame*.jpg /dev/shm/minus_d1_frame*.jpg /dev/shm/minus_vlm_frame*.jpg 2>/dev/null || true'
 # Switch to VT1 and wait for cleanup
 ExecStartPre=/bin/bash -c 'chvt 1 2>/dev/null || true'
 # 5 second delay before starting to help with stabilization
@@ -54,7 +54,7 @@ ExecStop=/bin/kill -TERM $MAINPID
 KillMode=mixed
 TimeoutStopSec=30
 ExecStopPost=/bin/bash -c 'pkill -9 -f "^[/]home/radxa/ustreamer-patched" 2>/dev/null; pkill -9 ustreamer 2>/dev/null || true'
-ExecStopPost=/bin/bash -c 'rm -f /dev/shm/minus_frame*.jpg /dev/shm/minus_vlm_frame*.jpg 2>/dev/null || true'
+ExecStopPost=/bin/bash -c 'rm -f /dev/shm/minus_frame*.jpg /dev/shm/minus_d1_frame*.jpg /dev/shm/minus_vlm_frame*.jpg 2>/dev/null || true'
 
 # Restart policy
 Restart=on-failure

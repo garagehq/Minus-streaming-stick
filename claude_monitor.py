@@ -215,7 +215,7 @@ def assess_screen_state():
         "audio_flowing": False,
         "frame_changing": None,
         "ocr_hints": [],
-        "vlm_state": None,
+        "d1_state": None,
         "is_stuck": False,
         "stuck_reason": None,
     }
@@ -361,7 +361,7 @@ def run_check():
     print(f"FPS: {status.get('fps', 0):.1f}")
     print(f"Blocking: {status.get('blocking', False)}")
     print(f"Uptime: {status.get('uptime', 0) // 60}m")
-    print(f"d1 Ready: {status.get('vlm_ready', False)}")
+    print(f"d1 Ready: {status.get('d1_ready', False)}")
     print(f"Memory: {health.get('mem_percent', '?')}% (avail: {health.get('mem_available_gb', '?')}GB)")
     print(f"FD Count: {health.get('fd_count', '?')}")
     print(f"Load Avg: {health.get('load_avg', '?')}")

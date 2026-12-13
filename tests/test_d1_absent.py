@@ -47,7 +47,7 @@ class TestD1OffInWebui(unittest.TestCase):
 
     def test_badge_and_settings_say_off(self):
         html = (ROOT / 'src' / 'templates' / 'index.html').read_text(encoding='utf-8')
-        self.assertIn("vlmStatus.textContent = 'd1: Off'", html)
+        self.assertIn("d1Status.textContent = 'd1: Off'", html)
         self.assertNotIn("'Not initialized'", html)
         self.assertIn('toggle.disabled = !data.initialized', html)
 
@@ -60,7 +60,7 @@ class TestNoAxeraLeft(unittest.TestCase):
             text = p.read_text(encoding='utf-8').lower()
             for needle in ('import axengine', 'from axengine', 'axcl-smi', 'axcl_smi', 'ax_pcie_dev_host'):
                 self.assertNotIn(needle, text, f'{p.name} still references {needle}')
-        self.assertFalse((ROOT / 'src' / 'vlm.py').exists())
+        self.assertFalse((ROOT / 'src' / 'd1.py').exists())
 
 
 if __name__ == '__main__':

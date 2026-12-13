@@ -60,20 +60,20 @@ def test_fire_tv_is_awake_parses_dumpsys():
 
 # --- d1 worker: fail fast on an early exit (f668e32) -----------------------
 
-def test_vlm_start_fails_fast_when_worker_dies():
-    import decider_worker as vlm_worker
-    src = Path(vlm_worker.__file__).read_text()
+def test_d1_start_fails_fast_when_worker_dies():
+    import decider_worker as d1_worker
+    src = Path(d1_worker.__file__).read_text()
     body = src[src.index('Waiting for model to load'):src.index('def kill(self)')]
     assert 'self.process.is_alive()' in body and 'time.monotonic()' in body
 
 
-# --- Startup: self.vlm can be None after a failed preload (c187bcf) ---------
+# --- Startup: self.d1 can be None after a failed preload (c187bcf) ---------
 
-def test_startup_rechecks_vlm_after_preload_join():
+def test_startup_rechecks_d1_after_preload_join():
     src = (ROOT / 'minus.py').read_text()
-    join = src.index('vlm_preload_thread.join(timeout=60)')
+    join = src.index('d1_preload_thread.join(timeout=60)')
     after = src[join:join + 1500]
-    assert 'if self.vlm and self.vlm.is_ready:' in after
+    assert 'if self.d1 and self.d1.is_ready:' in after
 
 
 # --- Stream fps fallback (31becd2, adapted) ----------------------------------

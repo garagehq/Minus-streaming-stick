@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # =============================================================================
 
 
-class TestVLMProcessAutoRecovery(unittest.TestCase):
+class TestD1ProcessAutoRecovery(unittest.TestCase):
     """DeciderProcess tracks rolling latency and escalates restarts when
     per-image variance drags P95 above the trigger threshold. These tests
     exercise that pure-Python logic without booting the actual NPU."""
@@ -131,7 +131,7 @@ class TestVLMProcessAutoRecovery(unittest.TestCase):
             self.assertIn(self.vp.DEEP_RESTART_BACKOFF, sleep_args)
 
 
-class TestVLMProcessCallLock(unittest.TestCase):
+class TestD1ProcessCallLock(unittest.TestCase):
     """detect_ad and query_image share one worker queue. A threading.Lock
     serializes them so the autonomous-mode thread and the detection-loop
     thread cannot cross responses."""
@@ -273,15 +273,15 @@ def _make_autonomous_mode():
     # `last_ocr_texts` is the attribute autonomous_mode reads. Start empty.
     ad_blocker.last_ocr_texts = []
     ad_blocker.is_visible = False
-    vlm = MagicMock()
-    vlm.is_ready = False
+    d1 = MagicMock()
+    d1.is_ready = False
     frame_capture = MagicMock()
 
     with patch("autonomous_mode.SETTINGS_FILE", Path(settings_path)):
         mode = AutonomousMode(
             fire_tv_controller=fire_tv,
             ad_blocker=ad_blocker,
-            vlm=vlm,
+            d1=d1,
             frame_capture=frame_capture,
         )
 
@@ -1405,16 +1405,16 @@ class TestOfflineImportHygiene(unittest.TestCase):
 # =============================================================================
 
 
-class TestVLMFalsePositiveFeedback(unittest.TestCase):
+class TestD1FalsePositiveFeedback(unittest.TestCase):
     """When the user pauses during a d1-only block, treat it as
-    explicit misclassification feedback. See VLM_FALSE_POSITIVE_COOLDOWN
+    explicit misclassification feedback. See D1_FALSE_POSITIVE_COOLDOWN
     in minus.py and the "Autonomous Mode d1-Misclassification Traps"
     entry in CLAUDE.md for the motivation."""
 
     def _make_minus(self):
         """Build a Minus instance with mocked external deps. The state we
-        care about (ad_detected, blocking_source, last_vlm_ad_frame,
-        vlm_paused_until, etc.) is plain attribute assignment, so we can
+        care about (ad_detected, blocking_source, last_d1_ad_frame,
+        d1_paused_until, etc.) is plain attribute assignment, so we can
         skip the heavy I/O parts of __init__."""
         from unittest.mock import MagicMock
         import minus as minus_mod
@@ -1425,13 +1425,13 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         m.ad_detected = False
         m.blocking_source = None
         m.blocking_paused_until = 0.0
-        m.vlm_paused_until = 0.0
-        m.VLM_FALSE_POSITIVE_COOLDOWN = 300.0
-        m.vlm_ad_detected = False
-        m.vlm_decision_history = []
-        m.vlm_no_ad_count = 0
-        m.last_vlm_ad_frame = None
-        m.last_vlm_ad_frame_time = 0.0
+        m.d1_paused_until = 0.0
+        m.D1_FALSE_POSITIVE_COOLDOWN = 300.0
+        m.d1_ad_detected = False
+        m.d1_decision_history = []
+        m.d1_no_ad_count = 0
+        m.last_d1_ad_frame = None
+        m.last_d1_ad_frame_time = 0.0
         m.ad_blocker = MagicMock()
         m.audio = MagicMock()
         m.screenshot_manager = MagicMock()
@@ -1441,14 +1441,14 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         m._set_led_state = MagicMock()
         return m
 
-    def test_vlm_only_block_pause_saves_trigger_frame(self):
-        """blocking_source='vlm' → save last_vlm_ad_frame (not current)."""
+    def test_d1_only_block_pause_saves_trigger_frame(self):
+        """blocking_source='d1' → save last_d1_ad_frame (not current)."""
         m = self._make_minus()
         m.ad_detected = True
-        m.blocking_source = "vlm"
+        m.blocking_source = "d1"
         trigger = b'TRIGGER-FRAME'
-        m.last_vlm_ad_frame = trigger
-        m.last_vlm_ad_frame_time = time.time() - 1.2
+        m.last_d1_ad_frame = trigger
+        m.last_d1_ad_frame_time = time.time() - 1.2
 
         m.pause_blocking(120)
 
@@ -1458,40 +1458,40 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         # non_ad which is not the misclassification we want to learn from.
         m.frame_capture.capture.assert_not_called()
 
-    def test_vlm_only_block_pause_starts_5min_cooldown(self):
+    def test_d1_only_block_pause_starts_5min_cooldown(self):
         m = self._make_minus()
         m.ad_detected = True
-        m.blocking_source = "vlm"
-        m.last_vlm_ad_frame = b'FRAME'
+        m.blocking_source = "d1"
+        m.last_d1_ad_frame = b'FRAME'
         before = time.time()
         m.pause_blocking(60)
         after = time.time()
 
-        # vlm_paused_until is ~now + 300 (5 min)
-        self.assertGreaterEqual(m.vlm_paused_until - before, 300.0 - 0.5)
-        self.assertLessEqual(m.vlm_paused_until - after, 300.0 + 0.5)
+        # d1_paused_until is ~now + 300 (5 min)
+        self.assertGreaterEqual(m.d1_paused_until - before, 300.0 - 0.5)
+        self.assertLessEqual(m.d1_paused_until - after, 300.0 + 0.5)
         # Note: blocking_paused_until uses the caller-provided 60s — they're
         # independent. The 5-min cooldown is a d1-only signal that
         # outlives the general pause if the user resumes early.
-        self.assertGreater(m.vlm_paused_until, m.blocking_paused_until)
+        self.assertGreater(m.d1_paused_until, m.blocking_paused_until)
 
-    def test_vlm_only_block_pause_clears_vlm_state(self):
+    def test_d1_only_block_pause_clears_d1_state(self):
         """Cooldown must reset d1 bookkeeping so post-cooldown evaluation
         starts fresh — otherwise a stale sliding window could re-trigger
         immediately at cooldown end."""
         m = self._make_minus()
         m.ad_detected = True
-        m.blocking_source = "vlm"
-        m.vlm_ad_detected = True
-        m.vlm_decision_history = [(time.time(), True, 0.95)] * 5
-        m.vlm_no_ad_count = 2
-        m.last_vlm_ad_frame = b'FRAME'
+        m.blocking_source = "d1"
+        m.d1_ad_detected = True
+        m.d1_decision_history = [(time.time(), True, 0.95)] * 5
+        m.d1_no_ad_count = 2
+        m.last_d1_ad_frame = b'FRAME'
 
         m.pause_blocking(60)
 
-        self.assertFalse(m.vlm_ad_detected)
-        self.assertEqual(m.vlm_decision_history, [])
-        self.assertEqual(m.vlm_no_ad_count, 0)
+        self.assertFalse(m.d1_ad_detected)
+        self.assertEqual(m.d1_decision_history, [])
+        self.assertEqual(m.d1_no_ad_count, 0)
 
     def test_ocr_only_block_pause_uses_current_frame(self):
         """blocking_source='ocr' → existing behaviour: save the current
@@ -1499,16 +1499,16 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         m = self._make_minus()
         m.ad_detected = True
         m.blocking_source = "ocr"
-        m.last_vlm_ad_frame = b'STALE-d1-FRAME'
+        m.last_d1_ad_frame = b'STALE-d1-FRAME'
 
         m.pause_blocking(60)
 
-        # Saved the current frame from frame_capture, not last_vlm_ad_frame
+        # Saved the current frame from frame_capture, not last_d1_ad_frame
         m.frame_capture.capture.assert_called_once()
         saved_frame = m.screenshot_manager.save_non_ad_screenshot.call_args[0][0]
         self.assertNotEqual(saved_frame, b'STALE-d1-FRAME')
         # No d1 cooldown started
-        self.assertEqual(m.vlm_paused_until, 0.0)
+        self.assertEqual(m.d1_paused_until, 0.0)
 
     def test_both_source_block_pause_uses_current_frame(self):
         """blocking_source='both' (OCR + d1 agreed) → not a d1-alone
@@ -1516,12 +1516,12 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         m = self._make_minus()
         m.ad_detected = True
         m.blocking_source = "both"
-        m.last_vlm_ad_frame = b'STALE-d1-FRAME'
+        m.last_d1_ad_frame = b'STALE-d1-FRAME'
 
         m.pause_blocking(60)
 
         m.frame_capture.capture.assert_called_once()
-        self.assertEqual(m.vlm_paused_until, 0.0)
+        self.assertEqual(m.d1_paused_until, 0.0)
 
     def test_no_active_block_pause_uses_current_frame(self):
         """Pause with no active block → still saves current frame (the
@@ -1533,24 +1533,24 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         m.pause_blocking(60)
 
         m.frame_capture.capture.assert_called_once()
-        self.assertEqual(m.vlm_paused_until, 0.0)
+        self.assertEqual(m.d1_paused_until, 0.0)
 
-    def test_is_vlm_user_paused_reflects_cooldown(self):
+    def test_is_d1_user_paused_reflects_cooldown(self):
         m = self._make_minus()
-        self.assertFalse(m.is_vlm_user_paused())
-        m.vlm_paused_until = time.time() + 100
-        self.assertTrue(m.is_vlm_user_paused())
-        m.vlm_paused_until = time.time() - 1
-        self.assertFalse(m.is_vlm_user_paused())
+        self.assertFalse(m.is_d1_user_paused())
+        m.d1_paused_until = time.time() + 100
+        self.assertTrue(m.is_d1_user_paused())
+        m.d1_paused_until = time.time() - 1
+        self.assertFalse(m.is_d1_user_paused())
 
-    def test_get_vlm_pause_remaining_clamps_to_zero(self):
+    def test_get_d1_pause_remaining_clamps_to_zero(self):
         m = self._make_minus()
-        m.vlm_paused_until = time.time() - 5
-        self.assertEqual(m.get_vlm_pause_remaining(), 0)
-        m.vlm_paused_until = time.time() + 120
+        m.d1_paused_until = time.time() - 5
+        self.assertEqual(m.get_d1_pause_remaining(), 0)
+        m.d1_paused_until = time.time() + 120
         # ~120, allow a second of slop for clock jitter
-        self.assertGreaterEqual(m.get_vlm_pause_remaining(), 119)
-        self.assertLessEqual(m.get_vlm_pause_remaining(), 120)
+        self.assertGreaterEqual(m.get_d1_pause_remaining(), 119)
+        self.assertLessEqual(m.get_d1_pause_remaining(), 120)
 
     def test_fallback_to_current_frame_when_trigger_missing(self):
         """If a d1-only block somehow fires without ever caching a
@@ -1559,8 +1559,8 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         sample."""
         m = self._make_minus()
         m.ad_detected = True
-        m.blocking_source = "vlm"
-        m.last_vlm_ad_frame = None  # No cached trigger
+        m.blocking_source = "d1"
+        m.last_d1_ad_frame = None  # No cached trigger
 
         m.pause_blocking(60)
 
@@ -1570,7 +1570,7 @@ class TestVLMFalsePositiveFeedback(unittest.TestCase):
         m.screenshot_manager.save_non_ad_screenshot.assert_called_once()
         # Cooldown still set — the user feedback signal stands even
         # without the trigger frame.
-        self.assertGreater(m.vlm_paused_until, time.time())
+        self.assertGreater(m.d1_paused_until, time.time())
 
 
 if __name__ == '__main__':

@@ -17,7 +17,7 @@ then:
   apart, near-duplicates skipped) are queued on the box, downscaled so the
   longest side is 960 px.
 - Each frame carries only: the d1 model's ad probability (empty when only
-  OCR fired), which detector fired (`minus-tv/vlm` or `minus-tv/ocr`), the
+  OCR fired), which detector fired (`minus-tv/d1` or `minus-tv/ocr`), the
   image size, `host: "tv"`, `verdict: "ad"`, and a fresh random id. The id
   is new for every frame, so frames can't be linked to each other or to you.
 - Frames wait in a **10-minute local cool-down** before upload. If you
@@ -50,6 +50,6 @@ ingest server, or set the URL empty to disable uploads entirely),
 ## Local screenshots
 
 Separately from the above, Minus keeps training screenshots **on the box**
-(`screenshots/ads`, `non_ads`, `static`, `vlm_spastic`) for the review screen in the
+(`screenshots/ads`, `non_ads`, `static`, `d1_spastic`) for the review screen in the
 web UI. Those are never uploaded by Minus; they stay on the device unless you
 copy them off yourself.
