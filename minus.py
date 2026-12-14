@@ -307,6 +307,7 @@ except ImportError as e:
 # Import Notification Overlay
 try:
     from overlay import NotificationOverlay, SystemNotification
+    import overlay as overlay_mod
     HAS_OVERLAY = True
 except ImportError as e:
     logger.warning(f"Overlay module not available: {e}")
@@ -1177,6 +1178,7 @@ class Minus:
         if HAS_OVERLAY:
             try:
                 self.system_notification = SystemNotification(ustreamer_port=config.ustreamer_port)
+                overlay_mod.set_debug_provider(lambda: self.debug_overlay_enabled)
                 logger.info("System notification overlay initialized")
             except Exception as e:
                 logger.warning(f"System notification init failed: {e}")
@@ -2793,6 +2795,7 @@ class Minus:
             'uptime_str': f"{uptime // 3600}h {(uptime % 3600) // 60}m",
             'hdmi_signal': health_status.hdmi_signal if health_status else True,
             'd1_ready': not self.d1_disabled and (self.d1 is not None and self.d1.is_ready if self.d1 else False),
+            'debug': self.debug_overlay_enabled,
             # Old name, still read by the updater on boxes not yet updated:
             # it waits for vlm_ready after the restart and rolls back without it.
             'vlm_ready': not self.d1_disabled and (self.d1 is not None and self.d1.is_ready if self.d1 else False),
@@ -3272,7 +3275,7 @@ class Minus:
             'block_requires_audio': True, # No block while the input is silent (menus, pauses)
             'block_only_with_sound': True, # ...for ANY detection, OCR too (browsing web pages)
             'greyscale_preview': True,    # Desaturate the ad preview window in blocking mode
-            'debug_overlay': True,        # Show BLOCKING header + bottom-left stats + top-right OCR snippet
+            'debug_overlay': False,       # Debug mode: technical detail on the TV screens and in the web UI
             'ir_enabled': False,          # Show REI HDMI-switch IR remote in autonomous mode
             'leds_require_display': True, # Only drive the WS2812B strip when HDMI-TX is connected
                                           # (so a powered-off TV in a dark room stays dark)
@@ -3433,8 +3436,11 @@ class Minus:
 
     @property
     def debug_overlay_enabled(self) -> bool:
-        """Whether the blocking overlay shows debug info (header, stats, OCR snippet)."""
-        return self._system_settings.get('debug_overlay', True)
+        """Debug mode (Settings -> Debug). On: the blocking overlay names its
+        detectors and shows stats and the OCR snippet, INITIALIZING lists
+        every subsystem, model notices appear on the TV and the web UI shows
+        its technical panels. Off (default): plain wording for everyone else."""
+        return bool(self._system_settings.get('debug_overlay', False))
 
     def set_debug_overlay_enabled(self, enabled: bool) -> dict:
         """Toggle the unified debug-overlay flag and persist it.
@@ -3448,6 +3454,8 @@ class Minus:
         self._save_system_settings()
         if self.ad_blocker:
             self.ad_blocker.set_debug_overlay_enabled(enabled)
+        if not enabled and getattr(self, 'system_notification', None):
+            self.system_notification._clear_d1_notice()
         return {'success': True, 'debug_overlay': enabled}
 
     @property
@@ -3696,7 +3704,11 @@ class Minus:
     def _boot_status_lines(self):
         """(state, name, detail) lines for the INITIALIZING screen
         (src/boot_screen.py InitializingScreen): what is up while Minus
-        brings up the picture. state: ok / wait / off / fail / pending."""
+        brings up the picture. state: ok / wait / off / fail / pending.
+        Debug off: three plain lines (picture, sound, ad blocker), no model
+        or device names."""
+        if not self.debug_overlay_enabled:
+            return self._boot_status_lines_simple()
         lines = []
         sig = getattr(self, '_last_signal_info', None)
         if sig:
@@ -3749,6 +3761,33 @@ class Minus:
             lines.append(('ok', 'ASR', str(getattr(asr, 'model_label', 'ready'))[:34]))
         else:
             lines.append(('wait', 'ASR', 'loading'))
+        return lines
+
+    def _boot_status_lines_simple(self):
+        lines = []
+        if getattr(self, '_last_signal_info', None):
+            lines.append(('ok', 'Picture', 'connected'))
+        else:
+            lines.append(('wait', 'Picture', 'waiting for your device'))
+
+        audio = getattr(self, 'audio', None)
+        if audio is not None and getattr(audio, 'is_running', False):
+            lines.append(('ok', 'Sound', 'on'))
+        elif audio is not None:
+            lines.append(('pending', 'Sound', 'starting'))
+
+        # The ad blocker is ready once what is going to load has loaded
+        ocr = getattr(self, 'ocr', None)
+        d1 = getattr(self, 'd1', None)
+        loading = ((ocr is not None and not getattr(ocr, 'is_ready', False))
+                   or (d1 is not None and not getattr(self, 'd1_disabled', False)
+                       and not getattr(d1, 'is_ready', False)))
+        if ocr is None and d1 is None:
+            lines.append(('off', 'Ad blocker', 'not available'))
+        elif loading:
+            lines.append(('wait', 'Ad blocker', 'getting ready'))
+        else:
+            lines.append(('ok', 'Ad blocker', 'ready'))
         return lines
 
     def _init_v4l2_device(self):

@@ -504,7 +504,7 @@ Unlike the old GStreamer approach (limited to ~4fps), the ustreamer blocking mod
 - Hardware-accelerated scaling in the MPP encoder
 - Automatic resolution handling (works at 1080p, 2K, 4K)
 
-**Web UI Toggles:** *Ad Preview Window* and *Debug* toggleable via Settings (both default ON). The unified *Debug* toggle controls all three on-screen debug elements together — header, bottom-left stats dashboard, and top-right OCR trigger snippet — and is persisted to `~/.minus_system_settings.json` (`debug_overlay`) so off survives a service restart.
+**Web UI Toggles:** *Ad Preview Window* (default on) and *Debug* (default **off**) in Settings. *Debug* is the box-wide technical-detail switch (persisted as `debug_overlay` in `~/.minus_system_settings.json`); see *Debug off: plain wording for testers* under Known Issues.
 
 **Recursion safety for the OCR snippet:** OCR consumes `/snapshot/raw` (`src/capture.py:134`), which the patched ustreamer serves from `us_blocking_store_raw_frame()` *before* the blocking composite is applied. The new top-right text — and every other element on the blocking overlay — is therefore invisible to OCR, so the displayed `(Ad) 0:30 left` cannot loop back into detection. Don't break this: if you ever route OCR through `/snapshot` (the composited path), all of these debug texts will become self-triggering.
 
@@ -1652,6 +1652,25 @@ The codebase has been refactored from monolithic files into smaller, focused mod
 - Clear separation of concerns
 
 ## Known Issues / Fixed
+
+### Debug off: plain wording for testers (Dec 2026)
+
+Before handing boxes to testers everything was too technical. One switch, Settings → *Debug* (`debug_overlay`, now default **off**; boxes that saved `true` keep it), controls all of it. `/api/status` reports it as `debug`.
+- **Debug on** = the full technical view (unchanged).
+- **Debug off:**
+  - The blocking overlay header says `[ BLOCKING ADS ]`, with no detector names, stats or OCR snippet.
+  - INITIALIZING shows three lines: Picture / Sound / Ad blocker (`Minus._boot_status_lines_simple`), with no model, device or format names.
+  - The d1 load/unload notices are not shown on the TV (`overlay.set_debug_provider`), and turning Debug off takes down a stuck loading notice.
+  - The web UI hides every `.debug-only` element via `html:not(.debug-mode)` in style.css, and `.simple-only` holds plain replacement text. The page applies the last state from `localStorage` (`minusDebug`) before drawing, then follows `/api/status`.
+  - What the web UI hides:
+    - the Screenshots tab;
+    - FPS/uptime, the test-block, snapshot, ASR/OCR Live, Recent Detections and system badges on Home;
+    - System Updates, Detection Settings, the three blocking-tuning switches, Autonomous Mode (IR, LEDs), Fire TV keep-alive, Network, ADB keys, Service and Logs in Settings;
+    - the hotspot buttons, Restart Video and the update component list.
+
+  New hidden things go behind `class="debug-only"`.
+
+Tests: `tests/test_simple_mode.py`.
 
 ### VLM names renamed to d1 (Dec 2026)
 

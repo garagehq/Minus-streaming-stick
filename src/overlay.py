@@ -636,6 +636,17 @@ class RokuNotification(NotificationOverlay):
         self.show(text, duration=10.0)
 
 
+# Debug off: the model load/unload notices (d1 loading, OCR-only mode, ...)
+# are not shown on the TV. Minus sets this to its Debug setting.
+debug_enabled = lambda: True
+
+
+def set_debug_provider(fn):
+    """fn() -> bool: whether technical notices are shown."""
+    global debug_enabled
+    debug_enabled = fn
+
+
 class SystemNotification(NotificationOverlay):
     """
     System notification overlay for status updates.
@@ -649,8 +660,16 @@ class SystemNotification(NotificationOverlay):
         # Scale increased 20% from 2 to 3
         self._scale = 3
 
+    def _clear_d1_notice(self):
+        """A loading/unloading notice shown while Debug was on stays up until
+        its follow-up; with Debug now off, take it down instead."""
+        if (self._current_text or '').startswith(('[ LOADING D1', '[ UNLOADING D1')):
+            self.hide()
+
     def show_d1_loading(self):
         """Show d1 loading notification."""
+        if not debug_enabled():
+            return
         try:
             from config import D1_MODEL_LABEL as D1_MODEL_NAME
         except Exception:
@@ -660,21 +679,32 @@ class SystemNotification(NotificationOverlay):
 
     def show_d1_ready(self):
         """Show d1 ready notification (auto-hides)."""
+        if not debug_enabled():
+            self._clear_d1_notice()
+            return
         text = "[ D1 READY ]\n\nDETECTION ACTIVE"
         self.show(text, duration=5.0)
 
     def show_d1_failed(self):
         """Show d1 load failure notification (auto-hides)."""
+        if not debug_enabled():
+            self._clear_d1_notice()
+            return
         text = "[ D1 FAILED ]\n\nOCR-ONLY MODE"
         self.show(text, duration=8.0)
 
     def show_d1_unloading(self):
         """Show d1 unloading notification."""
+        if not debug_enabled():
+            return
         text = "[ UNLOADING D1 ]\n\nReleasing NPU..."
         self.show(text, duration=None)
 
     def show_d1_disabled(self):
         """Show d1 disabled notification (auto-hides)."""
+        if not debug_enabled():
+            self._clear_d1_notice()
+            return
         text = "[ D1 DISABLED ]\n\nOCR-ONLY MODE"
         self.show(text, duration=5.0)
 

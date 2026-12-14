@@ -3251,3 +3251,9 @@ ul.consent-text { margin-left: 1.2rem; }
 .av-trim { display: inline-flex; align-items: center; gap: 8px; }
 .av-trim .action-btn { min-width: 36px; padding: 4px 10px; }
 #av-trim-value { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Debug mode (Settings -> Debug, persisted as debug_overlay). Off: the
+   technical panels, settings and wording are hidden; .simple-only holds
+   the plain replacement where there is one. */
+html:not(.debug-mode) .debug-only { display: none !important; }
+html.debug-mode .simple-only { display: none !important; }
