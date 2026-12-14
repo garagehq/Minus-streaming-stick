@@ -14,15 +14,15 @@ while [ $(date +%s) -lt $end_time ]; do
         echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR: API not responding" | tee -a $LOG
     else
         fps=$(echo "$status" | python3 -c "import sys,json; print(f\"{json.load(sys.stdin).get('fps',0):.1f}\")" 2>/dev/null)
-        vlm=$(echo "$status" | python3 -c "import sys,json; print(json.load(sys.stdin).get('vlm_ready',False))" 2>/dev/null)
+        d1=$(echo "$status" | python3 -c "import sys,json; print(json.load(sys.stdin).get('d1_ready',False))" 2>/dev/null)
         uptime=$(echo "$status" | python3 -c "import sys,json; print(json.load(sys.stdin).get('uptime',0))" 2>/dev/null)
         
         # Check for issues
         fps_int=${fps%.*}
         if [ "$fps_int" -lt 25 ] 2>/dev/null; then
-            echo "$(date '+%Y-%m-%d %H:%M:%S') ALERT: FPS=$fps d1=$vlm uptime=${uptime}s" | tee -a $LOG
+            echo "$(date '+%Y-%m-%d %H:%M:%S') ALERT: FPS=$fps d1=$d1 uptime=${uptime}s" | tee -a $LOG
         else
-            echo "$(date '+%Y-%m-%d %H:%M:%S') OK: FPS=$fps d1=$vlm uptime=${uptime}s" | tee -a $LOG
+            echo "$(date '+%Y-%m-%d %H:%M:%S') OK: FPS=$fps d1=$d1 uptime=${uptime}s" | tee -a $LOG
         fi
     fi
     

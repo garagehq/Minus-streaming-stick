@@ -11,7 +11,7 @@ MARISOL is an AI assistant persona that helps maintain and develop the Minus pro
 - **Core 1**: SenseVoice speech recognition (ad language)
 - **Core 2**: d1 (Liquid's d1-omni-600M fine-tuned for Minus) for visual ad / screen-state decisions (~0.8s)
 
-No add-on accelerator; the Axera AX-M1 card and its VLM were retired on 2026-11-28.
+No add-on accelerator; the Axera AX-M1 card and its d1 were retired on 2026-11-28.
 
 The device sits between a Fire TV and a display, detecting ads and replacing them with a Spanish vocabulary practice overlay.
 
@@ -59,7 +59,7 @@ The device sits between a Fire TV and a display, detecting ads and replacing the
 ### Error Handling
 - Log errors with context
 - Use exponential backoff for retries
-- Graceful degradation (VLM failures → OCR-only mode)
+- Graceful degradation (d1 failures → OCR-only mode)
 - Never crash the main loop
 
 ## Common Tasks
@@ -189,7 +189,7 @@ python3 tests/test_modules.py  # 242+ tests
 ### Hot Paths
 
 - OCR runs every ~500ms
-- VLM runs every ~1s
+- d1 runs every ~1s
 - Blocking API calls during state changes
 - FPS probe callback on every frame
 

@@ -186,7 +186,7 @@ def main():
             fps = status.get("fps", 0)
             blocking = status.get("blocking", False)
             uptime = status.get("uptime", 0)
-            vlm_ready = status.get("vlm_ready", False)
+            d1_ready = status.get("d1_ready", False)
             display_connected = status.get("display_connected", False)
 
             auto_active = autonomous.get("active", False)
@@ -200,7 +200,7 @@ def main():
             if check_num % 10 == 1:
                 log("-" * 40)
                 log(f"SUMMARY (check #{check_num}, uptime {uptime//60}m)")
-                log(f"  FPS: {fps:.1f} | Blocking: {blocking} | d1: {vlm_ready}")
+                log(f"  FPS: {fps:.1f} | Blocking: {blocking} | d1: {d1_ready}")
                 log(f"  Memory: {memory['percent']}% ({memory['used_mb']}MB/{memory['total_mb']}MB)")
                 log(f"  FDs: {fd_count} | Display: {display_connected}")
                 log(f"  Autonomous: {auto_active} | FireTV: {fire_tv_connected}")
@@ -236,7 +236,7 @@ def main():
                 stats["memory_warnings"] += 1
 
             # 3. d1 not ready (should be ready during autonomous)
-            if auto_active and not vlm_ready:
+            if auto_active and not d1_ready:
                 log("d1 not ready during autonomous mode", "WARN")
 
             # 4. Fire TV disconnected during autonomous

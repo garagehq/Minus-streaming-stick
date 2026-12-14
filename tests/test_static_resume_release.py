@@ -42,13 +42,13 @@ class TestStaticResumeRelease(unittest.TestCase):
         m._ad_clock_says_playing = lambda now: False
         m._asr_verdict = lambda: 'unknown'
         m.ad_clock_stats = {'holds': 0, 'early_release': 0, 'pause_override': 0}
-        m.vlm_min_decisions = 3
+        m.d1_min_decisions = 3
         m.OCR_STOP_MIN_SECONDS = 5.0
         m.OCR_STOP_MAX_SECONDS = 9.0
         m.ocr_failure_streak = 0
         m.OCR_DEGRADED_STREAK = 3
         m.OCR_TRIANGULATION_MIN_BLOCK_S = 4.0
-        m.OCR_TRIANGULATION_VLM_NOAD_RATIO = 0.80
+        m.OCR_TRIANGULATION_D1_NOAD_RATIO = 0.80
         m.OCR_TRUSTED_DWELL_FRAMES = 3
         m.FROZEN_EARLY_SECONDS = 30.0
         m._ocr_text_frozen_for = 0.0
@@ -59,7 +59,7 @@ class TestStaticResumeRelease(unittest.TestCase):
         m = self._minus()
         m.static_blocking_suppressed = True
         m.ocr_ad_detected = True
-        m.vlm_ad_detected = True
+        m.d1_ad_detected = True
         m._update_blocking_state()
         self.assertFalse(m.ad_detected)
 
@@ -76,14 +76,14 @@ class TestStaticResumeRelease(unittest.TestCase):
         it is inside its minimum duration and the counters have not moved."""
         m = self._minus()
         m.ocr_ad_detected = True
-        m.vlm_ad_detected = True
+        m.d1_ad_detected = True
         m._update_blocking_state()
         self.assertTrue(m.ad_detected)
         m.blocking_start_time = time.time()  # well inside min duration
         m._current_min_blocking_duration = lambda: 5.0
         # Cooldown complete: detector flags cleared, release flagged.
         m.ocr_ad_detected = False
-        m.vlm_ad_detected = False
+        m.d1_ad_detected = False
         m._static_resume_release = True
         m._update_blocking_state()
         self.assertFalse(m.ad_detected)

@@ -292,7 +292,7 @@ class WebUI:
 
             Optional JSON body:
             - duration: seconds to block (default: 10, max: 60)
-            - source: detection source ('ocr', 'vlm', 'both', 'default')
+            - source: detection source ('ocr', 'd1', 'both', 'default')
             - kind: force a specific replacement kind for this block instead
               of letting the roll decide. One of 'vocab' / 'fact' / 'photos'.
               Bypasses the 30s cooldown and lock-in RNG so test scripts can
@@ -312,7 +312,7 @@ class WebUI:
 
                 # Validate source
                 source = data.get('source', 'ocr')
-                valid_sources = ('ocr', 'vlm', 'both', 'default')
+                valid_sources = ('ocr', 'd1', 'both', 'default')
                 if source not in valid_sources:
                     return jsonify({
                         'success': False,
@@ -1053,7 +1053,7 @@ class WebUI:
             """Get list of screenshots with pagination.
 
             Query params:
-            - type: 'ads', 'non_ads', 'vlm_spastic', 'static' (default: 'ads')
+            - type: 'ads', 'non_ads', 'd1_spastic', 'static' (default: 'ads')
             - page: page number starting from 1 (default: 1)
             - limit: items per page (default: 5, max: 20)
             """
@@ -1062,7 +1062,7 @@ class WebUI:
                 page = max(1, int(request.args.get('page', 1)))
                 limit = min(20, max(1, int(request.args.get('limit', 5))))
 
-                valid_types = ['ads', 'non_ads', 'vlm_spastic', 'static']
+                valid_types = ['ads', 'non_ads', 'd1_spastic', 'static']
                 if screenshot_type not in valid_types:
                     screenshot_type = 'ads'
 
@@ -1104,7 +1104,7 @@ class WebUI:
         def api_screenshot_file(subdir, filename):
             """Serve a screenshot file."""
             try:
-                valid_subdirs = ['ads', 'non_ads', 'vlm_spastic', 'static', 'debug']
+                valid_subdirs = ['ads', 'non_ads', 'd1_spastic', 'static', 'debug']
                 if subdir not in valid_subdirs:
                     return Response(status=404)
                 # Sanitize filename
@@ -1127,7 +1127,7 @@ class WebUI:
             Returns oldest-first, skipping already-reviewed items.
             """
             try:
-                valid = {'ads', 'non_ads', 'vlm_spastic', 'static'}
+                valid = {'ads', 'non_ads', 'd1_spastic', 'static'}
                 if category not in valid:
                     return jsonify({'error': 'Invalid category'}), 400
 
@@ -1164,7 +1164,7 @@ class WebUI:
                 source = data.get('source')
                 target = data.get('target')
 
-                valid_sources = {'ads', 'non_ads', 'vlm_spastic', 'static'}
+                valid_sources = {'ads', 'non_ads', 'd1_spastic', 'static'}
                 valid_targets = {'ads', 'non_ads'}
                 if source not in valid_sources or target not in valid_targets:
                     return jsonify({'error': 'Invalid source or target'}), 400
@@ -2171,22 +2171,22 @@ class WebUI:
                 health['subsystems']['audio'] = audio_status
 
                 # d1 subsystem
-                vlm_status = {'status': 'disabled'}
-                if hasattr(self.minus, 'vlm') and self.minus.vlm:
+                d1_status = {'status': 'disabled'}
+                if hasattr(self.minus, 'd1') and self.minus.d1:
                     # Note: is_ready is a property, not a method
-                    if self.minus.vlm.is_ready:
-                        vlm_status = {'status': 'ok'}
+                    if self.minus.d1.is_ready:
+                        d1_status = {'status': 'ok'}
                     else:
-                        vlm_status = {'status': 'loading'}
+                        d1_status = {'status': 'loading'}
                     # Inference latency stats (for detecting NPU degraded state)
-                    if hasattr(self.minus.vlm, 'get_latency_stats'):
+                    if hasattr(self.minus.d1, 'get_latency_stats'):
                         try:
-                            vlm_status['latency'] = self.minus.vlm.get_latency_stats()
+                            d1_status['latency'] = self.minus.d1.get_latency_stats()
                         except Exception:
                             pass
-                    if hasattr(self.minus.vlm, '_restart_count'):
-                        vlm_status['restart_count'] = self.minus.vlm._restart_count
-                health['subsystems']['vlm'] = vlm_status
+                    if hasattr(self.minus.d1, '_restart_count'):
+                        d1_status['restart_count'] = self.minus.d1._restart_count
+                health['subsystems']['d1'] = d1_status
 
                 # OCR subsystem
                 ocr_status = {'status': 'disabled'}
@@ -2300,7 +2300,7 @@ class WebUI:
                 if hasattr(self.minus, 'detection_counts'):
                     counts = self.minus.detection_counts
                     add_metric('minus_ocr_detections_total', counts.get('ocr', 0), 'Total OCR ad detections', 'counter')
-                    add_metric('minus_vlm_detections_total', counts.get('vlm', 0), 'Total d1 ad detections', 'counter')
+                    add_metric('minus_d1_detections_total', counts.get('d1', 0), 'Total d1 ad detections', 'counter')
 
                 # HDMI signal
                 if hasattr(self.minus, 'health_monitor') and self.minus.health_monitor:
@@ -2498,18 +2498,18 @@ class WebUI:
                 traceback.print_exc()
                 return jsonify({'success': False, 'error': str(e)}), 500
 
-        @self.app.route('/api/vlm/test', methods=['POST'])
-        def api_vlm_test():
+        @self.app.route('/api/d1/test', methods=['POST'])
+        def api_d1_test():
             """Run d1 on current frame and return ad detection verdict.
 
             Does NOT save the screenshot (for testing only).
             Returns d1's verdict and confidence.
             """
             try:
-                if not hasattr(self.minus, 'vlm') or not self.minus.vlm:
+                if not hasattr(self.minus, 'd1') or not self.minus.d1:
                     return jsonify({'success': False, 'error': 'd1 not initialized'}), 500
 
-                if not self.minus.vlm.is_ready:
+                if not self.minus.d1.is_ready:
                     return jsonify({'success': False, 'error': 'd1 not ready (still loading)'}), 503
 
                 if not hasattr(self.minus, 'frame_capture') or not self.minus.frame_capture:
@@ -2532,9 +2532,9 @@ class WebUI:
 
                 try:
                     # Run d1
-                    vlm_start = time.time()
-                    is_ad, raw_response, elapsed, confidence = self.minus.vlm.detect_ad(tmp_path)
-                    vlm_time = time.time() - vlm_start
+                    d1_start = time.time()
+                    is_ad, raw_response, elapsed, confidence = self.minus.d1.detect_ad(tmp_path)
+                    d1_time = time.time() - d1_start
 
                     return jsonify({
                         'success': True,
@@ -2542,7 +2542,7 @@ class WebUI:
                         'confidence': confidence,
                         'raw_response': raw_response[:200] if raw_response else None,  # Truncate
                         'capture_time_ms': round(capture_time * 1000),
-                        'vlm_time_ms': round(vlm_time * 1000),
+                        'd1_time_ms': round(d1_time * 1000),
                     })
                 finally:
                     # Clean up temp file
@@ -2559,12 +2559,12 @@ class WebUI:
         # d1 Control (Enable/Disable)
         # =========================================================================
 
-        @self.app.route('/api/vlm/status')
-        def api_vlm_status():
+        @self.app.route('/api/d1/status')
+        def api_d1_status():
             """Get detailed d1 status including model load state."""
             try:
-                if hasattr(self.minus, 'get_vlm_status'):
-                    status = self.minus.get_vlm_status()
+                if hasattr(self.minus, 'get_d1_status'):
+                    status = self.minus.get_d1_status()
                     return jsonify(status)
                 return jsonify({
                     'initialized': False,
@@ -2575,16 +2575,16 @@ class WebUI:
                 logger.error(f"Error getting d1 status: {e}")
                 return jsonify({'success': False, 'error': str(e)}), 500
 
-        @self.app.route('/api/vlm/disable', methods=['POST'])
-        def api_vlm_disable():
+        @self.app.route('/api/d1/disable', methods=['POST'])
+        def api_d1_disable():
             """Disable d1 and unload the model from the NPU.
 
             This frees the NPU resources (core 2) used by the d1 model.
             Detection will continue in OCR-only mode.
             """
             try:
-                if hasattr(self.minus, 'disable_vlm'):
-                    result = self.minus.disable_vlm()
+                if hasattr(self.minus, 'disable_d1'):
+                    result = self.minus.disable_d1()
                     if result.get('success'):
                         return jsonify(result)
                     return jsonify(result), 500
@@ -2593,16 +2593,16 @@ class WebUI:
                 logger.error(f"Error disabling d1: {e}")
                 return jsonify({'success': False, 'error': str(e)}), 500
 
-        @self.app.route('/api/vlm/enable', methods=['POST'])
-        def api_vlm_enable():
+        @self.app.route('/api/d1/enable', methods=['POST'])
+        def api_d1_enable():
             """Enable d1 and load the model onto the NPU.
 
             This loads the d1 model (models/d1_model.json), which takes ~20 seconds.
             An overlay notification will show loading progress.
             """
             try:
-                if hasattr(self.minus, 'enable_vlm'):
-                    result = self.minus.enable_vlm()
+                if hasattr(self.minus, 'enable_d1'):
+                    result = self.minus.enable_d1()
                     if result.get('success'):
                         return jsonify(result)
                     return jsonify(result), 500
@@ -2760,24 +2760,24 @@ class WebUI:
                 logger.error(f"Error getting system settings: {e}")
                 return jsonify({'error': str(e)}), 500
 
-        @self.app.route('/api/settings/vlm-preload', methods=['GET', 'POST'])
-        def api_vlm_preload():
+        @self.app.route('/api/settings/d1-preload', methods=['GET', 'POST'])
+        def api_d1_preload():
             """Get or set d1 preload preference.
 
-            GET: Returns current vlm_preload setting
-            POST: Set vlm_preload (body: {"enabled": true/false})
+            GET: Returns current d1_preload setting
+            POST: Set d1_preload (body: {"enabled": true/false})
 
             When enabled (default), d1 loads at startup even without HDMI signal.
             When disabled, d1 waits for HDMI signal before loading.
             """
             try:
                 if request.method == 'GET':
-                    return jsonify({'vlm_preload': self.minus.vlm_preload})
+                    return jsonify({'d1_preload': self.minus.d1_preload})
 
                 # POST
                 data = request.get_json() or {}
                 enabled = data.get('enabled', True)
-                result = self.minus.set_vlm_preload(bool(enabled))
+                result = self.minus.set_d1_preload(bool(enabled))
                 return jsonify(result)
             except Exception as e:
                 logger.error(f"Error with d1 preload setting: {e}")
@@ -3244,7 +3244,7 @@ class WebUI:
                     if self.minus.audio:
                         self.minus.audio.unmute()
                     self.minus.ocr_ad_detected = False
-                    self.minus.vlm_ad_detected = False
+                    self.minus.d1_ad_detected = False
                     self.minus.blocking_source = None
                 import threading
                 threading.Thread(target=_unblock_after_skip, daemon=True).start()

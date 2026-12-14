@@ -52,7 +52,7 @@ class ScreenshotManager:
     Screenshots are organized into separate directories:
     - ads/         OCR-detected ads (for training ad detection)
     - non_ads/     User paused = false positives (for training non-ad detection)
-    - vlm_spastic/ d1 uncertainty cases (for analyzing d1 behavior)
+    - d1_spastic/ d1 uncertainty cases (for analyzing d1 behavior)
     - static/      Static screen suppression (still frames with ad text)
     """
 
@@ -71,13 +71,13 @@ class ScreenshotManager:
         # Organized subdirectories
         self.ads_dir = self.base_dir / "ads"
         self.non_ads_dir = self.base_dir / "non_ads"
-        self.vlm_spastic_dir = self.base_dir / "vlm_spastic"
+        self.d1_spastic_dir = self.base_dir / "d1_spastic"
         self.static_dir = self.base_dir / "static"
 
         # Counters (per type)
         self.ads_count = 0
         self.non_ads_count = 0
-        self.vlm_spastic_count = 0
+        self.d1_spastic_count = 0
         self.static_count = 0
 
         # Deduplication for ALL categories (prevents saving same/similar frames)
@@ -85,7 +85,7 @@ class ScreenshotManager:
         self._recent_hashes = {
             'ads': [],
             'non_ads': [],
-            'vlm_spastic': [],
+            'd1_spastic': [],
             'static': [],
         }
         self._max_hashes = 200  # Keep last N hashes per category
@@ -94,16 +94,39 @@ class ScreenshotManager:
         self._last_screenshot_time = {
             'ads': 0,
             'non_ads': 0,
-            'vlm_spastic': 0,
+            'd1_spastic': 0,
             'static': 0,
         }
         self._min_screenshot_interval = 5.0  # seconds between saves
 
+        self._migrate_old_spastic_dir()
+
         # Ensure directories exist
         self.ads_dir.mkdir(parents=True, exist_ok=True)
         self.non_ads_dir.mkdir(parents=True, exist_ok=True)
-        self.vlm_spastic_dir.mkdir(parents=True, exist_ok=True)
+        self.d1_spastic_dir.mkdir(parents=True, exist_ok=True)
         self.static_dir.mkdir(parents=True, exist_ok=True)
+
+    def _migrate_old_spastic_dir(self):
+        """vlm_spastic/ -> d1_spastic/ (renamed 2026-12 with the rest of
+        the VLM names). Files keep their names, so review records, which
+        are keyed by file name, stay valid."""
+        old = self.base_dir / "vlm_spastic"
+        try:
+            if not old.is_dir():
+                return
+            if not self.d1_spastic_dir.exists():
+                old.rename(self.d1_spastic_dir)
+            else:
+                for f in old.iterdir():
+                    target = self.d1_spastic_dir / f.name
+                    if not target.exists():
+                        f.rename(target)
+                if not any(old.iterdir()):
+                    old.rmdir()
+            logger.info("[Screenshot] Moved vlm_spastic/ to d1_spastic/")
+        except OSError as e:
+            logger.warning(f"[Screenshot] Could not move vlm_spastic/ to d1_spastic/: {e}")
 
     def compute_dhash(self, frame):
         """Compute a perceptual difference hash (dHash) for near-duplicate detection.
@@ -271,26 +294,26 @@ class ScreenshotManager:
         except Exception as e:
             logger.error(f"[Screenshot] Failed to save static screenshot: {e}")
 
-    def save_vlm_spastic_screenshot(self, frame, consecutive_count):
+    def save_d1_spastic_screenshot(self, frame, consecutive_count):
         """
         Save screenshot when d1 is "spastic" - detected ads 2-5 times then changed its mind.
 
         This captures potential false positive cases where d1 was uncertain.
         """
-        if not self._should_save(frame, 'vlm_spastic'):
+        if not self._should_save(frame, 'd1_spastic'):
             return
 
         try:
-            self.vlm_spastic_count += 1
+            self.d1_spastic_count += 1
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
-            filename = f"vlm_spastic_{consecutive_count}x_{timestamp}_{self.vlm_spastic_count:04d}.png"
-            filepath = self.vlm_spastic_dir / filename
+            filename = f"d1_spastic_{consecutive_count}x_{timestamp}_{self.d1_spastic_count:04d}.png"
+            filepath = self.d1_spastic_dir / filename
 
             cv2.imwrite(str(filepath), frame)
-            logger.info(f"[Screenshot] Saved spastic screenshot ({consecutive_count}x ad then no-ad): vlm_spastic/{filename}")
+            logger.info(f"[Screenshot] Saved spastic screenshot ({consecutive_count}x ad then no-ad): d1_spastic/{filename}")
 
             if self.max_screenshots > 0:
-                self._truncate_dir(self.vlm_spastic_dir)
+                self._truncate_dir(self.d1_spastic_dir)
 
         except Exception as e:
             logger.error(f"[Screenshot] Failed to save spastic screenshot: {e}")
@@ -309,7 +332,7 @@ class ScreenshotManager:
         try:
             files = []
             total = 0
-            for d in (self.ads_dir, self.non_ads_dir, self.static_dir, self.vlm_spastic_dir):
+            for d in (self.ads_dir, self.non_ads_dir, self.static_dir, self.d1_spastic_dir):
                 for p in d.glob("*.png"):
                     try:
                         st = p.stat()

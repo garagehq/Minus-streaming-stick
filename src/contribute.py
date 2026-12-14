@@ -13,7 +13,7 @@ A downscaled PNG of a TV frame that Minus BLOCKED as an ad, plus:
   verdict  always "ad" (only blocked frames are offered)
   host     always "tv" (there is no URL on an HDMI input)
   w, h     the image size as sent
-  engine   "minus-tv/<detector>" e.g. "minus-tv/vlm", "minus-tv/ocr"
+  engine   "minus-tv/<detector>" e.g. "minus-tv/d1", "minus-tv/ocr"
   key      a fresh random id per sample (not linkable to other samples)
 
 Never sent: the device's name, IP, serial, Wi-Fi, account, streaming device,

@@ -470,14 +470,14 @@ class TestAvSettingsSurviveRestart(unittest.TestCase):
             f = Path(d, 'settings.json')
             f.write_text(json.dumps({'av_sync_offsets': {'3e8d7c0004000000': 259.0},
                                      'av_sync_last_delay_ms': 362.7,
-                                     'some_future_key': 'kept', 'vlm_preload': False}))
+                                     'some_future_key': 'kept', 'd1_preload': False}))
             with patch.object(m, 'SYSTEM_SETTINGS_FILE', f):
                 obj = m.Minus.__new__(m.Minus)
                 st = obj._load_system_settings()
         self.assertEqual(st['av_sync_offsets'], {'3e8d7c0004000000': 259.0})
         self.assertEqual(st['av_sync_last_delay_ms'], 362.7)
         self.assertEqual(st['some_future_key'], 'kept')
-        self.assertFalse(st['vlm_preload'])
+        self.assertFalse(st['d1_preload'])
         self.assertEqual(st['capture_fps'], 30)          # default for a new key
 
     def test_restart_starts_from_the_saved_delay_and_offset(self):

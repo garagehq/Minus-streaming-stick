@@ -136,23 +136,23 @@ def test_ocr(image_path):
         return {'is_ad': False, 'error': str(e)}
 
 
-def test_vlm(image_path):
+def test_d1(image_path):
     """Run d1 on an image and return results."""
     try:
         from d1_decider import D1Manager
 
         # Initialize d1 if not already done
-        if not hasattr(test_vlm, '_vlm'):
+        if not hasattr(test_d1, '_d1'):
             logger.info("Loading d1 model (~10-20 seconds)...")
-            test_vlm._vlm = D1Manager()
-            if not test_vlm._vlm.load_model():
+            test_d1._d1 = D1Manager()
+            if not test_d1._d1.load_model():
                 logger.error("Failed to load d1 model")
                 return {'is_ad': False, 'error': 'Failed to load model'}
             logger.info("d1 model loaded")
 
-        vlm = test_vlm._vlm
+        d1 = test_d1._d1
         start = time.time()
-        is_ad, response, elapsed, confidence = vlm.detect_ad(image_path)
+        is_ad, response, elapsed, confidence = d1.detect_ad(image_path)
         latency = (time.time() - start) * 1000
 
         return {
@@ -187,7 +187,7 @@ def run_demo(args):
 
     logger.info(f"Testing {len(screenshots)} screenshots...")
     logger.info(f"  OCR: {'enabled' if not args.no_ocr else 'disabled'}")
-    logger.info(f"  d1: {'enabled' if not args.no_vlm else 'disabled'}")
+    logger.info(f"  d1: {'enabled' if not args.no_d1 else 'disabled'}")
     print()
 
     # Track results
@@ -195,10 +195,10 @@ def run_demo(args):
         'total': len(screenshots),
         'ocr_correct': 0,
         'ocr_wrong': 0,
-        'vlm_correct': 0,
-        'vlm_wrong': 0,
+        'd1_correct': 0,
+        'd1_wrong': 0,
         'ocr_latency': [],
-        'vlm_latency': [],
+        'd1_latency': [],
     }
 
     for i, (path, expected_is_ad) in enumerate(screenshots, 1):
@@ -231,24 +231,24 @@ def run_demo(args):
                     print(f"       keywords: {matched[:3]}")
 
         # Run d1
-        if not args.no_vlm:
-            vlm_result = test_vlm(path)
-            if 'latency_ms' in vlm_result:
-                results['vlm_latency'].append(vlm_result['latency_ms'])
+        if not args.no_d1:
+            d1_result = test_d1(path)
+            if 'latency_ms' in d1_result:
+                results['d1_latency'].append(d1_result['latency_ms'])
 
-            vlm_correct = None
+            d1_correct = None
             if expected_is_ad is not None:
-                vlm_correct = vlm_result.get('is_ad') == expected_is_ad
-                if vlm_correct:
-                    results['vlm_correct'] += 1
+                d1_correct = d1_result.get('is_ad') == expected_is_ad
+                if d1_correct:
+                    results['d1_correct'] += 1
                 else:
-                    results['vlm_wrong'] += 1
+                    results['d1_wrong'] += 1
 
             if not args.summary:
-                status = "✓" if vlm_correct else "✗" if vlm_correct is False else "?"
-                print(f"  d1: {status} is_ad={vlm_result.get('is_ad')} conf={vlm_result.get('confidence', 0):.2f} ({vlm_result.get('latency_ms', 0):.0f}ms)")
-                if vlm_result.get('response'):
-                    print(f"       response: {vlm_result['response'][:60]}...")
+                status = "✓" if d1_correct else "✗" if d1_correct is False else "?"
+                print(f"  d1: {status} is_ad={d1_result.get('is_ad')} conf={d1_result.get('confidence', 0):.2f} ({d1_result.get('latency_ms', 0):.0f}ms)")
+                if d1_result.get('response'):
+                    print(f"       response: {d1_result['response'][:60]}...")
 
         if not args.summary:
             print()
@@ -268,13 +268,13 @@ def run_demo(args):
             print(f"  Accuracy: {results['ocr_correct']}/{total_ocr} ({accuracy:.1f}%)")
             print(f"  Avg latency: {avg_latency:.0f}ms")
 
-    if not args.no_vlm:
-        total_vlm = results['vlm_correct'] + results['vlm_wrong']
-        if total_vlm > 0:
-            accuracy = results['vlm_correct'] / total_vlm * 100
-            avg_latency = sum(results['vlm_latency']) / len(results['vlm_latency']) if results['vlm_latency'] else 0
-            print(f"\nVLM Results:")
-            print(f"  Accuracy: {results['vlm_correct']}/{total_vlm} ({accuracy:.1f}%)")
+    if not args.no_d1:
+        total_d1 = results['d1_correct'] + results['d1_wrong']
+        if total_d1 > 0:
+            accuracy = results['d1_correct'] / total_d1 * 100
+            avg_latency = sum(results['d1_latency']) / len(results['d1_latency']) if results['d1_latency'] else 0
+            print(f"\nD1 Results:")
+            print(f"  Accuracy: {results['d1_correct']}/{total_d1} ({accuracy:.1f}%)")
             print(f"  Avg latency: {avg_latency:.0f}ms")
 
     print()
@@ -310,7 +310,7 @@ def main():
         help='Skip OCR detection'
     )
     parser.add_argument(
-        '--no-vlm', action='store_true',
+        '--no-d1', action='store_true',
         help='Skip d1 detection'
     )
     parser.add_argument(
@@ -320,7 +320,7 @@ def main():
 
     args = parser.parse_args()
 
-    if args.no_ocr and args.no_vlm:
+    if args.no_ocr and args.no_d1:
         logger.error("Cannot disable both OCR and d1")
         return 1
 

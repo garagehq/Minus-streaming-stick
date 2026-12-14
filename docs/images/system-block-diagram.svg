@@ -43,13 +43,13 @@
   <rect class="inner" x="500" y="130" width="380" height="110" rx="8"/>
   <text class="t" x="690" y="165">RK3588 SoC</text>
   <text class="s" x="690" y="190">HDMI RX (capture) + HDMI TX (output)</text>
-  <text class="s" x="690" y="212">VPU (video)  ·  NPU (OCR)</text>
+  <text class="s" x="690" y="212">VPU (video)  ·  NPU (OCR, ASR, d1)</text>
 
-  <rect class="ai" x="500" y="262" width="180" height="96" rx="8"/>
-  <text class="t" x="590" y="290">M.2 M-key slot</text>
-  <text class="s" x="590" y="314" font-weight="bold" fill="#5b21b6">AI-8850 accelerator</text>
-  <text class="s" x="590" y="334">plugs into the M.2 slot</text>
-  <text class="s" x="590" y="351">runs the VLM</text>
+  <rect class="inner" x="500" y="262" width="180" height="96" rx="8"/>
+  <text class="t" x="590" y="290">M.2 M-key slots</text>
+  <text class="s" x="590" y="314" font-weight="bold">not needed</text>
+  <text class="s" x="590" y="334">free for an optional</text>
+  <text class="s" x="590" y="351">NVMe SSD</text>
 
   <rect class="inner" x="700" y="262" width="180" height="96" rx="8"/>
   <text class="t" x="790" y="290">microSD slot</text>

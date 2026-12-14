@@ -23,11 +23,11 @@ This document tracks code quality improvements, feature enhancements, and techni
 - [x] **Extract hardcoded values to config** - PR #19
   - Animation durations (`animation_start_duration`, `animation_end_duration`)
   - Health thresholds (`frame_stale_threshold`)
-  - Detection thresholds (`vlm_alone_threshold`, `scene_change_threshold`, `dynamic_cooldown`)
+  - Detection thresholds (`d1_alone_threshold`, `scene_change_threshold`, `dynamic_cooldown`)
 
 - [x] **Environment variable support for paths** - PR #19
   - `MINUS_USTREAMER_PATH`
-  - `MINUS_VLM_MODEL_DIR`
+  - `MINUS_D1_MODEL_DIR`
   - `MINUS_OCR_MODEL_DIR`
 
 ### Monitoring
@@ -103,7 +103,7 @@ This document tracks code quality improvements, feature enhancements, and techni
 ### Code Quality
 - [ ] **Refactor large functions**
   - `_ocr_detection_loop()` in minus.py (~200 lines)
-  - `_vlm_detection_loop()` in minus.py (~150 lines)
+  - `_d1_detection_loop()` in minus.py (~150 lines)
   - Consider breaking into smaller methods
 
 - [ ] **Add type hints throughout**
@@ -112,7 +112,7 @@ This document tracks code quality improvements, feature enhancements, and techni
   - Consider using dataclasses for complex returns
 
 - [x] **Standardize logging format** - Already implemented
-  - Consistent log prefixes (e.g., `[OCR]`, `[VLM]`, `[Health]`)
+  - Consistent log prefixes (e.g., `[OCR]`, `[d1]`, `[Health]`)
   - All modules use standard format
   - Appropriate log levels throughout
 

@@ -6,6 +6,11 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Environment variables were renamed MINUS_*VLM* -> MINUS_*D1* (2026-12);
+# a box with the old names in its unit or drop-ins keeps its settings.
+for _old in [k for k in os.environ if k.startswith('MINUS_') and 'VLM' in k]:
+    os.environ.setdefault(_old.replace('VLM', 'D1'), os.environ[_old])
+
 
 def _get_env_path(env_var: str, default: str) -> str:
     """Get path from environment variable or use default."""
@@ -43,7 +48,7 @@ class MinusConfig:
 
     # Timeouts and thresholds
     ocr_timeout: float = 1.5
-    vlm_timeout: float = 4.0  # Hard timeout for a d1 decision (seconds)
+    d1_timeout: float = 4.0  # Hard timeout for a d1 decision (seconds)
 
     # ustreamer settings
     ustreamer_port: int = 9090
@@ -66,7 +71,7 @@ class MinusConfig:
 
     # Feature toggles
     no_ocr: bool = False  # Disable OCR processing (for testing)
-    no_vlm: bool = False  # Disable the d1 decider (--no-vlm / --no-d1, for testing)
+    no_d1: bool = False  # Disable the d1 decider (--no-d1 / --no-d1, for testing)
     no_blocking: bool = False  # Disable blocking overlays (for testing)
 
     # Animation durations (seconds)
@@ -83,8 +88,8 @@ class MinusConfig:
     )
 
     # Detection thresholds
-    vlm_alone_threshold: int = field(
-        default_factory=lambda: _get_env_int('MINUS_VLM_ALONE_THRESHOLD', 5)
+    d1_alone_threshold: int = field(
+        default_factory=lambda: _get_env_int('MINUS_D1_ALONE_THRESHOLD', 5)
     )
     scene_change_threshold: float = field(
         # 0.001 — measured min/p25/p50 inter-frame mean-abs-diff on real

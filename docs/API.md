@@ -83,7 +83,7 @@ minus_time_saved_seconds 120.5
   "subsystems": {
     "video": {"status": "ok", "fps": 30.0, "blocking": false, "restart_count": 0},
     "audio": {"status": "ok", "muted": false, "restart_count": 0},
-    "vlm": {"status": "ok"},
+    "d1": {"status": "ok"},
     "ocr": {"status": "ok"},
     "fire_tv": {"status": "connected"}
   }
@@ -214,7 +214,7 @@ Run OCR on current frame (without saving screenshot).
 }
 ```
 
-### POST /api/vlm/test
+### POST /api/d1/test
 
 Run d1 on current frame (without saving screenshot).
 
@@ -243,7 +243,7 @@ Trigger blocking for testing purposes.
 
 **Parameters:**
 - `duration` (int): Seconds to block (1-60, default 10)
-- `source` (string): Detection source - `ocr`, `vlm`, `both`, or `default`
+- `source` (string): Detection source - `ocr`, `d1`, `both`, or `default`
 
 **Response:**
 ```json

@@ -168,7 +168,7 @@ All configuration can be done via environment variables:
 | `MINUS_FRAME_STALE_THRESHOLD` | `5.0` | Frame freshness threshold for health checks |
 | `MINUS_DYNAMIC_COOLDOWN` | `0.5` | Cooldown after screen becomes dynamic |
 | `MINUS_SCENE_CHANGE_THRESHOLD` | `0.01` | Scene change detection threshold |
-| `MINUS_VLM_ALONE_THRESHOLD` | `5` | Consecutive d1 detections to trigger alone |
+| `MINUS_D1_ALONE_THRESHOLD` | `5` | Consecutive d1 detections to trigger alone |
 
 ### Command Line Options
 

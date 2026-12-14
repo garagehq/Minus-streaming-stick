@@ -4,8 +4,8 @@
 
 HDMI passthrough with real-time ML-based ad detection and blocking, all on the RK3588's 3-core NPU (OCR core 0, ASR core 1, d1 core 2; no add-on accelerator):
 - **PaddleOCR PP-OCRv6** on RK3588 NPU (~180ms p50 / ~275ms p90 per frame, 1.5s hard timeout). PP-OCRv3 ships alongside as a rollback (`MINUS_OCR_MODEL_VERSION=v3`); each generation is bound to its own dictionary and DB thresholds in `src/config.py`.
-- **d1** (model **Minus v0.3**, `minus-v0.3`, [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3): Liquid's d1-omni-600M decision model fine-tuned for Minus) on RK3588 NPU core 2 — **one forward pass per question, ~0.8s per decision at 320×320** (3s soft / 4s hard timeout). Answers "is this an ad?" (`detect_ad`) and the autonomous-mode screen state (`query_image`). 98.6% on the 800-image holdout (minus-v0.2: 99.1%), screen-state check 93.8% (v0.2: 95.9%), 99.65% agreement on the Nov 2026 test set. Replaced minus-v0.2 (LFM2.5-VL-450M on an Axera AX-M1 card) on 2026-11-28; see *d1 Decision Model*. **"VLM" in Known Issues entries before 2026-11-28 means that Axera model**; internal names (`self.vlm`, `vlm_*` status keys and settings, blocking source `'vlm'`) were kept and now mean d1.
-- **SenseVoice-small ASR on RK3588 NPU core 1** (since 2026-10-18; ~0.38s per 3s window, a window every 1s; Moonshine tiny-en on 3 CPU cores is the fallback). See [docs/ASR.md](docs/ASR.md) for the current decision rules (confirm, a calibrated veto against an unsure d1, the audio gate); the rest of this bullet describes the older Moonshine setup. Runs in a multiprocessing worker subprocess (mirrors the OCR/d1 worker pattern) for hard-timeout safety. **CONFIRM-ONLY** audio signal on top of OCR+VLM: decorates the block label (`+asr`) and does a gated mid-block rescue, but **never suppresses a block at start** (the old VETO was removed in 2026-05 — it was killing real ads VLM was sure about). Never fires blocking alone. Engine-selectable via `MINUS_ASR_ENGINE` (faster-whisper fallback for cool/idle hosts; on the thermally-throttled production box faster-whisper's fixed 30s encoder is ~3.3-5s/window — too slow, hence Moonshine which processes audio proportionally). Was whisper.cpp → faster-whisper → Moonshine. See [docs/ASR.md](docs/ASR.md) and *Moonshine ASR migration + decision-engine retune* under Known Issues.
+- **d1** (model **Minus v0.3**, `minus-v0.3`, [garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3): Liquid's d1-omni-600M decision model fine-tuned for Minus) on RK3588 NPU core 2 — **one forward pass per question, ~0.8s per decision at 320×320** (3s soft / 4s hard timeout). Answers "is this an ad?" (`detect_ad`) and the autonomous-mode screen state (`query_image`). 98.6% on the 800-image holdout (minus-v0.2: 99.1%), screen-state check 93.8% (v0.2: 95.9%), 99.65% agreement on the Nov 2026 test set. Replaced minus-v0.2 (LFM2.5-VL-450M on an Axera AX-M1 card) on 2026-11-28; see *d1 Decision Model*. **"VLM" in Known Issues entries before 2026-11-28 means that Axera model.** The code's internal VLM names were renamed to d1 in Dec 2026 (`self.d1`, `d1_*` status keys and settings, `/api/d1/*`, blocking source `'d1'`, `screenshots/d1_spastic/`); see *VLM names renamed to d1* under Known Issues.
+- **SenseVoice-small ASR on RK3588 NPU core 1** (since 2026-10-18; ~0.38s per 3s window, a window every 1s; Moonshine tiny-en on 3 CPU cores is the fallback). See [docs/ASR.md](docs/ASR.md) for the current decision rules (confirm, a calibrated veto against an unsure d1, the audio gate); the rest of this bullet describes the older Moonshine setup. Runs in a multiprocessing worker subprocess (mirrors the OCR/d1 worker pattern) for hard-timeout safety. **CONFIRM-ONLY** audio signal on top of OCR+d1: decorates the block label (`+asr`) and does a gated mid-block rescue, but **never suppresses a block at start** (the old VETO was removed in 2026-05 — it was killing real ads d1 was sure about). Never fires blocking alone. Engine-selectable via `MINUS_ASR_ENGINE` (faster-whisper fallback for cool/idle hosts; on the thermally-throttled production box faster-whisper's fixed 30s encoder is ~3.3-5s/window — too slow, hence Moonshine which processes audio proportionally). Was whisper.cpp → faster-whisper → Moonshine. See [docs/ASR.md](docs/ASR.md) and *Moonshine ASR migration + decision-engine retune* under Known Issues.
 - **Spanish vocabulary practice** during ad blocks!
 
 ## Documentation
@@ -133,7 +133,7 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `minus.service` | systemd service file |
 | `screenshots/ads/` | OCR-detected ads (for training) |
 | `screenshots/non_ads/` | User paused = false positives (for training). For d1-only blocks, the saved frame is the *d1-triggering frame* (cached on each `is_ad=True` verdict) rather than the current frame at pause time. |
-| `screenshots/vlm_spastic/` | d1 uncertainty cases (ad 2-5 times, then not; for analysis) |
+| `screenshots/d1_spastic/` | d1 uncertainty cases (ad 2-5 times, then not; for analysis) |
 | `screenshots/static/` | Static screen suppression (still frames) |
 
 ## Running
@@ -210,7 +210,7 @@ MINUS_ANIMATION_END=0.25         # Unblocking animation duration (seconds)
 MINUS_FRAME_STALE_THRESHOLD=5.0  # Health check frame freshness (seconds)
 MINUS_DYNAMIC_COOLDOWN=0.5       # Wait after screen becomes dynamic (seconds)
 MINUS_SCENE_CHANGE_THRESHOLD=0.01  # Frame difference threshold for scene change
-MINUS_VLM_ALONE_THRESHOLD=5      # Consecutive d1 detections needed to trigger alone
+MINUS_D1_ALONE_THRESHOLD=5      # Consecutive d1 detections needed to trigger alone
 ```
 
 ## Performance
@@ -356,37 +356,37 @@ v4l2-ctl -d /dev/video0 --get-ctrl audio_present
 ## Ad Detection Logic (Weighted Model)
 
 **OCR (Primary - Authoritative, with triangulation safety net):**
-- Triggers blocking after a brief dwell — `OCR_TRANSIENCE_MIN_FRAMES=2` consecutive OCR-matched frames (~500-1000ms penalty at OCR's ~500ms cadence). **Fast-fires on 1 frame (no dwell)** when ANY of: (a) the matched keyword is a *definitive ad-UI keyword* (`DEFINITIVE_AD_KEYWORD_NAMES` = `STRONG_AD_KEYWORD_NAMES` minus `sponsored`: `skip ad`/`skip ads`/`skip in`/`skip ad (fuzzy*)`/`video will play after ad`/`visit advertiser`/`ad X of Y`/`ad countdown`/`ad with timestamp(+cross-element)`); (b) VLM is asserting ad; (c) ASR confirms. Rationale: a single-frame OCR misread (movie billboard with "SKIP", actor holding a sign reading "Sponsored", caption containing 'BUY') shouldn't trigger blocking — but those artifact strings match **none** of the definitive keywords (which only ever appear inside an active ad overlay), so fast-firing them reintroduces no FP risk while cutting ~one OCR cycle (~0.8-1.5s) off the most common ad-break activation. `sponsored` is excluded from the definitive set (it legitimately appears on home/promo tiles and as show-content text) and keeps the 2-frame dwell, as do weak keywords. Real ad UIs keep the keyword visible continuously, so 2 consecutive frames is trivially cleared. env-overridable: `MINUS_OCR_TRANSIENCE_MIN_FRAMES`. See *Definitive-keyword single-frame fast-fire* under Known Issues.
+- Triggers blocking after a brief dwell — `OCR_TRANSIENCE_MIN_FRAMES=2` consecutive OCR-matched frames (~500-1000ms penalty at OCR's ~500ms cadence). **Fast-fires on 1 frame (no dwell)** when ANY of: (a) the matched keyword is a *definitive ad-UI keyword* (`DEFINITIVE_AD_KEYWORD_NAMES` = `STRONG_AD_KEYWORD_NAMES` minus `sponsored`: `skip ad`/`skip ads`/`skip in`/`skip ad (fuzzy*)`/`video will play after ad`/`visit advertiser`/`ad X of Y`/`ad countdown`/`ad with timestamp(+cross-element)`); (b) d1 is asserting ad; (c) ASR confirms. Rationale: a single-frame OCR misread (movie billboard with "SKIP", actor holding a sign reading "Sponsored", caption containing 'BUY') shouldn't trigger blocking — but those artifact strings match **none** of the definitive keywords (which only ever appear inside an active ad overlay), so fast-firing them reintroduces no FP risk while cutting ~one OCR cycle (~0.8-1.5s) off the most common ad-break activation. `sponsored` is excluded from the definitive set (it legitimately appears on home/promo tiles and as show-content text) and keeps the 2-frame dwell, as do weak keywords. Real ad UIs keep the keyword visible continuously, so 2 consecutive frames is trivially cleared. env-overridable: `MINUS_OCR_TRANSIENCE_MIN_FRAMES`. See *Definitive-keyword single-frame fast-fire* under Known Issues.
 - Stops blocking after **2 consecutive no-ads** (`OCR_STOP_THRESHOLD=2`, was 4 — tuned via `tests/block_latency_harness.py`)
 - **Authoritative for stopping** when OCR triggered the block — UNLESS the triangulation veto fires (see below).
-- Tracks `last_ocr_ad_time` for VLM context
+- Tracks `last_ocr_ad_time` for d1 context
 - Handles common OCR misreads in ad timestamps (see below)
 
-**Triangulation veto (OCR ↔ VLM ↔ ASR cross-check):** an OCR-source (or "both"-source) block is force-stopped when ALL of these hold for ≥`OCR_TRIANGULATION_MIN_BLOCK_S` (4s) into the block:
-- VLM sliding-window agreement says **≥80% no-ad** over ≥`vlm_min_decisions` decisions (`OCR_TRIANGULATION_VLM_NOAD_RATIO`)
+**Triangulation veto (OCR ↔ d1 ↔ ASR cross-check):** an OCR-source (or "both"-source) block is force-stopped when ALL of these hold for ≥`OCR_TRIANGULATION_MIN_BLOCK_S` (4s) into the block:
+- d1 sliding-window agreement says **≥80% no-ad** over ≥`d1_min_decisions` decisions (`OCR_TRIANGULATION_D1_NOAD_RATIO`)
 - ASR `verdict() == 'veto'` — clear show dialog with no marketing markers in the rolling window
-- OCR is **NOT** sustained — `ocr_ad_detection_count < OCR_TRUSTED_DWELL_FRAMES` (3). Sustained OCR overpowers the veto: a continuously-visible "Skip in 15" or "Ad 2 of 3" UI is ground truth, transient VLM/ASR noise cannot override it.
+- OCR is **NOT** sustained — `ocr_ad_detection_count < OCR_TRUSTED_DWELL_FRAMES` (3). Sustained OCR overpowers the veto: a continuously-visible "Skip in 15" or "Ad 2 of 3" UI is ground truth, transient d1/ASR noise cannot override it.
 
-Motivating case: OCR matches an ad keyword that's actually a TV-show artifact — a billboard with "SKIP" in a movie, a news ticker passing through "BUY", a movie title containing the word "Sponsored", a paused-on-pause-screen tile. The transience guard catches the 1-frame version; this veto catches the 2-4-frame version when VLM (seeing a regular show frame) and ASR (hearing actor dialogue) both clearly disagree. env-overridable: `MINUS_OCR_TRIANGULATION_MIN_BLOCK_S`, `MINUS_OCR_TRIANGULATION_VLM_NOAD_RATIO`, `MINUS_OCR_TRUSTED_DWELL_FRAMES`.
+Motivating case: OCR matches an ad keyword that's actually a TV-show artifact — a billboard with "SKIP" in a movie, a news ticker passing through "BUY", a movie title containing the word "Sponsored", a paused-on-pause-screen tile. The transience guard catches the 1-frame version; this veto catches the 2-4-frame version when d1 (seeing a regular show frame) and ASR (hearing actor dialogue) both clearly disagree. env-overridable: `MINUS_OCR_TRIANGULATION_MIN_BLOCK_S`, `MINUS_OCR_TRIANGULATION_D1_NOAD_RATIO`, `MINUS_OCR_TRUSTED_DWELL_FRAMES`.
 
-**VLM (Secondary - Anti-Waffle Protected):**
-- Uses sliding window of last **8 seconds** of VLM decisions (`vlm_history_window`). **Why 8s, not 45s:** a long window keeps stale *content* (no-ad) votes that mathematically prevent a VLM-alone ad from ever reaching the start-agreement ratio until they age out — measured VLM-only detect was ~38s with 81% of VLM-only ads missed. 8s collapses that to ~6-7s with ~0 misses and 0 phantom blocks (found by simulation sweeps for the earlier model, kept for d1). Stop responsiveness is governed by the consecutive counter, not the window, so shrinking it has no recovery downside.
-- Only triggers blocking alone if **90%+ effective agreement** (`vlm_start_agreement` 80% + `vlm_hysteresis_boost` 10%) — hardened from 80% after real mid-Netflix-show false VLM-only triggers
-- Hysteresis: capped at 95% via `vlm_start_threshold_cap` so a few stragglers can't block forever
-- Minimum **5 decisions** in window before VLM can act (`vlm_min_decisions`; hardened from 3 — ~5s of sustained ad-agreement, not a ~3s transient burst)
-- 8-second cooldown after state changes prevents rapid flip-flopping (`vlm_min_state_duration`)
-- **Sliding window only for starting** - stopping uses simple consecutive count (`VLM_STOP_THRESHOLD=2`)
+**d1 (Secondary - Anti-Waffle Protected):**
+- Uses sliding window of last **8 seconds** of d1 decisions (`d1_history_window`). **Why 8s, not 45s:** a long window keeps stale *content* (no-ad) votes that mathematically prevent a d1-alone ad from ever reaching the start-agreement ratio until they age out — measured d1-only detect was ~38s with 81% of d1-only ads missed. 8s collapses that to ~6-7s with ~0 misses and 0 phantom blocks (found by simulation sweeps for the earlier model, kept for d1). Stop responsiveness is governed by the consecutive counter, not the window, so shrinking it has no recovery downside.
+- Only triggers blocking alone if **90%+ effective agreement** (`d1_start_agreement` 80% + `d1_hysteresis_boost` 10%) — hardened from 80% after real mid-Netflix-show false d1-only triggers
+- Hysteresis: capped at 95% via `d1_start_threshold_cap` so a few stragglers can't block forever
+- Minimum **5 decisions** in window before d1 can act (`d1_min_decisions`; hardened from 3 — ~5s of sustained ad-agreement, not a ~3s transient burst)
+- 8-second cooldown after state changes prevents rapid flip-flopping (`d1_min_state_duration`)
+- **Sliding window only for starting** - stopping uses simple consecutive count (`D1_STOP_THRESHOLD=2`)
 
 **Sliding Window Parameters:**
 | Parameter | Value | Purpose |
 |-----------|-------|---------|
-| `vlm_history_window` | 8s | How far back to look at d1 decisions (was 45s: stale content votes kept d1-alone ads from ever reaching the start ratio) |
-| `vlm_min_decisions` | 3 | Min decisions before d1-only acts |
-| `vlm_start_agreement` | 70% | d1-only start agreement (+10% hysteresis = **80% effective**) |
-| `vlm_hysteresis_boost` | 10% | Extra agreement needed to change state |
-| `vlm_start_threshold_cap` | 95% | Maximum effective start threshold (so hysteresis can't make it unreachable) |
-| `vlm_min_state_duration` | 8s | Cooldown after VLM state change |
-| `VLM_STOP_THRESHOLD` | 2 | Consecutive no-ad votes for fast-stop path |
+| `d1_history_window` | 8s | How far back to look at d1 decisions (was 45s: stale content votes kept d1-alone ads from ever reaching the start ratio) |
+| `d1_min_decisions` | 3 | Min decisions before d1-only acts |
+| `d1_start_agreement` | 70% | d1-only start agreement (+10% hysteresis = **80% effective**) |
+| `d1_hysteresis_boost` | 10% | Extra agreement needed to change state |
+| `d1_start_threshold_cap` | 95% | Maximum effective start threshold (so hysteresis can't make it unreachable) |
+| `d1_min_state_duration` | 8s | Cooldown after d1 state change |
+| `D1_STOP_THRESHOLD` | 2 | Consecutive no-ad votes for fast-stop path |
 
 **Transition Frame Detection:**
 When blocking is active, black/solid-color frames are detected as transitions between ads and held in blocking state to prevent premature unblocking and re-blocking flicker. The `_is_transition_frame()` method analyzes:
@@ -394,32 +394,32 @@ When blocking is active, black/solid-color frames are detected as transitions be
 - Low std deviation across frame → solid color
 - >95% pixels within 20 values of median → uniform/static
 
-**Transition-hold time cap (`_transition_hold_active`, `TRANSITION_HOLD_MAX_SECONDS`=3s, env `MINUS_TRANSITION_HOLD_MAX`):** the hold is only meant to bridge a *brief* (≤~2s) black/solid gap *between* ads. A dark/low-detail lofi music video (very common in autonomous YouTube, e.g. "WYS | Comforting You") reads as "uniform" *indefinitely*, so an uncapped hold froze `ocr_no_ad_count` / `vlm_no_ad_count` and a block never recovered — observed: a 46.9s VLM-source block held ~10s of benign content after the ad ended while VLM was firmly NO-AD. The hold is now capped: after `TRANSITION_HOLD_MAX_SECONDS` of *continuous* transition frames the no-ad counters resume so the block stops. Shared by the OCR and VLM loops; the timer resets on any non-transition or ad frame (so each real inter-ad gap gets a fresh full window). A true >3s black gap (rare) at worst causes a brief flicker — far better than multi-second false holds on uniform content.
+**Transition-hold time cap (`_transition_hold_active`, `TRANSITION_HOLD_MAX_SECONDS`=3s, env `MINUS_TRANSITION_HOLD_MAX`):** the hold is only meant to bridge a *brief* (≤~2s) black/solid gap *between* ads. A dark/low-detail lofi music video (very common in autonomous YouTube, e.g. "WYS | Comforting You") reads as "uniform" *indefinitely*, so an uncapped hold froze `ocr_no_ad_count` / `d1_no_ad_count` and a block never recovered — observed: a 46.9s d1-source block held ~10s of benign content after the ad ended while d1 was firmly NO-AD. The hold is now capped: after `TRANSITION_HOLD_MAX_SECONDS` of *continuous* transition frames the no-ad counters resume so the block stops. Shared by the OCR and d1 loops; the timer resets on any non-transition or ad frame (so each real inter-ad gap gets a fresh full window). A true >3s black gap (rare) at worst causes a brief flicker — far better than multi-second false holds on uniform content.
 
 **Starting Blocking:**
 1. OCR detects ad → blocking starts immediately (unless home screen detected)
-2. VLM detects ad (no OCR) → needs 80%+ agreement in sliding window (4+ decisions)
-3. VLM with recent OCR → trusted, triggers blocking
-4. Home screen detection suppresses both OCR and VLM blocking on streaming interfaces
+2. d1 detects ad (no OCR) → needs 80%+ agreement in sliding window (4+ decisions)
+3. d1 with recent OCR → trusted, triggers blocking
+4. Home screen detection suppresses both OCR and d1 blocking on streaming interfaces
 
 **Stopping Blocking:**
-1. **If OCR triggered alone** (source=ocr): OCR says stop (`OCR_STOP_THRESHOLD=2` no-ads) → ends (~1s). VLM dissent must NOT stop early here (OCR is authoritative). **Triangulation veto override:** if VLM agrees no-ad (≥80%) AND ASR=veto AND OCR dwell < `OCR_TRUSTED_DWELL_FRAMES` AND block ≥4s old, force-stop early — catches OCR FPs on TV-show artifacts.
-2. **If BOTH triggered** (source=both): stop on whichever clears first — `ocr_says_stop OR vlm_says_stop` (2 consecutive no-ad). Both detected the ad, so either clearing is a correct "ad ended" signal; this decouples recovery from slow OCR snapshot capture (~2.5s/frame headless) so recovery is ~1s instead of ~3s. The triangulation veto also applies here for the rare case where OCR+VLM briefly agreed on an artifact then both flipped.
-3. **If VLM triggered alone** (source=vlm): VLM says stop (`VLM_STOP_THRESHOLD=2` no-ads) → ends (~1-2s); 90s VLM-only safeguard.
-4. **Universal cap:** any source, `MAX_BLOCKING_DURATION` (150s, env `MINUS_MAX_BLOCKING_DURATION`) force-stops and clears all detection state — bounds the worst-case static-weak-keyword false positive. **Frozen-stream guard:** when the cap fires it sets `_safeguard_freeze_active` + snapshots the frozen OCR text (`_safeguard_freeze_text`), which suppresses *re-blocking* until the OCR text **meaningfully changes** (difflib ratio <0.7 vs the snapshot). This handles the upstream stream freezing on an ad frame (observed: stuck on "Sponsored…31 Skip in", countdown frozen, OCR byte-identical for 150s → it's a genuine ad frame so OCR+VLM correctly keep flagging it and `skip in` correctly disables static-suppression, but capping then immediately re-blocking the *same frozen frame* produced a 150s→150s churn). **Note:** the first implementation cleared on pixel `is_scene_changed()` and failed — a frozen stream still pixel-jitters (buffering spinner / compression noise) so scene-change tripped ~1s after the cap and the churn continued; the reliable "stream resumed" signal is the OCR *text* changing. A real long ad pod is unaffected (its text changes, clearing within a cycle); a stuck source keeps ~identical text → stays suppressed so autonomous mode can recover it. **Early frozen-stream detection (`FROZEN_EARLY_SECONDS`=30s, env `MINUS_FROZEN_EARLY_SECONDS`):** the 150s cap bounds a freeze but a single ~150s hold still violates the zero-multi-minute-holds goal and recurred ~daily. The OCR loop tracks text stability (`_ocr_text_frozen_for`: seconds the normalised OCR text has been unchanged, difflib >0.93, non-empty only); when a block has been active with frozen OCR text for ≥30s, the SAME proven force-stop+freeze path fires early (only the trigger time is new — reuses `_norm_alnum`/difflib/`_safeguard_freeze_*`). A real skippable ad's "Skip in N" countdown decrements every ≤3s so its text never stays identical 30s; bumpers end well before 30s — so real ads don't trip it. Worst-case rare ≥30s fully-static-text no-countdown ad unblocks at 30s (vs 150s), an acceptable trade for eliminating the multi-minute hold.
-5. VLM history cleared on stop → prevents immediate re-trigger
-6. VLM stop uses simple consecutive count, NOT sliding window (for responsiveness)
+1. **If OCR triggered alone** (source=ocr): OCR says stop (`OCR_STOP_THRESHOLD=2` no-ads) → ends (~1s). d1 dissent must NOT stop early here (OCR is authoritative). **Triangulation veto override:** if d1 agrees no-ad (≥80%) AND ASR=veto AND OCR dwell < `OCR_TRUSTED_DWELL_FRAMES` AND block ≥4s old, force-stop early — catches OCR FPs on TV-show artifacts.
+2. **If BOTH triggered** (source=both): stop on whichever clears first — `ocr_says_stop OR d1_says_stop` (2 consecutive no-ad). Both detected the ad, so either clearing is a correct "ad ended" signal; this decouples recovery from slow OCR snapshot capture (~2.5s/frame headless) so recovery is ~1s instead of ~3s. The triangulation veto also applies here for the rare case where OCR+d1 briefly agreed on an artifact then both flipped.
+3. **If d1 triggered alone** (source=d1): d1 says stop (`D1_STOP_THRESHOLD=2` no-ads) → ends (~1-2s); 90s d1-only safeguard.
+4. **Universal cap:** any source, `MAX_BLOCKING_DURATION` (150s, env `MINUS_MAX_BLOCKING_DURATION`) force-stops and clears all detection state — bounds the worst-case static-weak-keyword false positive. **Frozen-stream guard:** when the cap fires it sets `_safeguard_freeze_active` + snapshots the frozen OCR text (`_safeguard_freeze_text`), which suppresses *re-blocking* until the OCR text **meaningfully changes** (difflib ratio <0.7 vs the snapshot). This handles the upstream stream freezing on an ad frame (observed: stuck on "Sponsored…31 Skip in", countdown frozen, OCR byte-identical for 150s → it's a genuine ad frame so OCR+d1 correctly keep flagging it and `skip in` correctly disables static-suppression, but capping then immediately re-blocking the *same frozen frame* produced a 150s→150s churn). **Note:** the first implementation cleared on pixel `is_scene_changed()` and failed — a frozen stream still pixel-jitters (buffering spinner / compression noise) so scene-change tripped ~1s after the cap and the churn continued; the reliable "stream resumed" signal is the OCR *text* changing. A real long ad pod is unaffected (its text changes, clearing within a cycle); a stuck source keeps ~identical text → stays suppressed so autonomous mode can recover it. **Early frozen-stream detection (`FROZEN_EARLY_SECONDS`=30s, env `MINUS_FROZEN_EARLY_SECONDS`):** the 150s cap bounds a freeze but a single ~150s hold still violates the zero-multi-minute-holds goal and recurred ~daily. The OCR loop tracks text stability (`_ocr_text_frozen_for`: seconds the normalised OCR text has been unchanged, difflib >0.93, non-empty only); when a block has been active with frozen OCR text for ≥30s, the SAME proven force-stop+freeze path fires early (only the trigger time is new — reuses `_norm_alnum`/difflib/`_safeguard_freeze_*`). A real skippable ad's "Skip in N" countdown decrements every ≤3s so its text never stays identical 30s; bumpers end well before 30s — so real ads don't trip it. Worst-case rare ≥30s fully-static-text no-countdown ad unblocks at 30s (vs 150s), an acceptable trade for eliminating the multi-minute hold.
+5. d1 history cleared on stop → prevents immediate re-trigger
+6. d1 stop uses simple consecutive count, NOT sliding window (for responsiveness)
 
 **Why This Design:**
-- VLM sliding window prevents erratic false-positive blocking when acting alone
+- d1 sliding window prevents erratic false-positive blocking when acting alone
 - OCR is authoritative for stopping OCR-triggered blocks (fast unblock)
-- VLM-triggered blocks require VLM to confirm ad ended (since OCR never saw it)
-- Clearing VLM history on stop prevents "waffle memory" from causing re-triggers
-- VLM stopping uses simple consecutive count (not sliding window) for responsiveness
+- d1-triggered blocks require d1 to confirm ad ended (since OCR never saw it)
+- Clearing d1 history on stop prevents "waffle memory" from causing re-triggers
+- d1 stopping uses simple consecutive count (not sliding window) for responsiveness
 
 **Anti-flicker:**
-- Minimum blocking duration starts at 3.0s (`MIN_BLOCKING_DURATION_BASE`) and falls off by `MIN_BLOCKING_DURATION_STEP` (0.5s) on each consecutive ad: 3.0 → 2.5 → 2.0 → 1.5 → 1.0s. Floor is 1.0s for OCR-only, 1.5s for OCR+VLM both agreeing, and **0.5s for VLM-only** (`MIN_BLOCKING_DURATION_FLOOR_VLM`, applied regardless of the falloff toggle) so the rare residual false VLM-only block clears the instant VLM flips to no-ad (~1-2s) instead of being held the 3.0s base. Counter resets after `MIN_DURATION_RESET_GAP` (30s) without a block. Toggleable via Settings → Blocking Optimizations → *Block-duration Falloff*.
-- VLM history cleared on stop prevents false re-triggers
+- Minimum blocking duration starts at 3.0s (`MIN_BLOCKING_DURATION_BASE`) and falls off by `MIN_BLOCKING_DURATION_STEP` (0.5s) on each consecutive ad: 3.0 → 2.5 → 2.0 → 1.5 → 1.0s. Floor is 1.0s for OCR-only, 1.5s for OCR+d1 both agreeing, and **0.5s for d1-only** (`MIN_BLOCKING_DURATION_FLOOR_D1`, applied regardless of the falloff toggle) so the rare residual false d1-only block clears the instant d1 flips to no-ad (~1-2s) instead of being held the 3.0s base. Counter resets after `MIN_DURATION_RESET_GAP` (30s) without a block. Toggleable via Settings → Blocking Optimizations → *Block-duration Falloff*.
+- d1 history cleared on stop prevents false re-triggers
 - Transition frame detection holds blocking through black screens between ads
 - After TV reconnect, ad blocking is suppressed for `HDMI_RECONNECT_GRACE_SECONDS` (90s) so the user can navigate without overlays jumping in. The health monitor calls `Minus.notify_hdmi_reconnect()` when it sees the HDMI-TX link return. Toggleable via Settings → Blocking Optimizations → *HDMI Reconnect Grace*.
 
@@ -427,10 +427,10 @@ When blocking is active, black/solid-color frames are detected as transitions be
 - Prevents blocking on paused video screens (Netflix/YouTube show ads when paused)
 - After 2.5s of static screen (`STATIC_TIME_THRESHOLD`), blocking is suppressed
 - When video resumes, 0.5s cooldown (`DYNAMIC_COOLDOWN`) before re-enabling blocking
-- Detection state (OCR/VLM) cleared on cooldown complete to prevent false positives
+- Detection state (OCR/d1) cleared on cooldown complete to prevent false positives
 - Static ad screenshots saved to `screenshots/static/` for analysis
 - **Strong-ad-signal override (`STRONG_AD_KEYWORD_NAMES`):** suppression refuses to activate, and force-clears mid-suppression, when OCR has matched a strong keyword within the last `STRONG_AD_HOLD_SECONDS` (5s). Strong keywords: `skip ad` / `skip ads` / `skip in` / `skip ad (fuzzy*)` / `video will play after ad` / `visit advertiser` / `visitadvertiser` / `ad X of Y` / `ad countdown` / `ad with timestamp` / `ad with timestamp (cross-element)` / **`sponsored`** (promoted to STRONG 2026-05 per product decision — see *Sponsored promoted to strong* under Known Issues; bounded against static-promo holds by FROZEN_EARLY/MAX caps + home-screen detection). `Learn more` / `Shop now` / `Buy now` stay weak — those legitimately appear on home screens / paused-on-ad tiles.
-- **Weak-keyword-only OCR suppression (detection layer, not just static):** if *every* matched keyword is in `WEAK_AD_KEYWORD_NAMES` (`learn more`, `shop now` (+fuzzy), `buy now` — `sponsored` was removed when promoted to STRONG) and no `STRONG_AD_KEYWORD` was seen within `STRONG_AD_HOLD_SECONDS`, the frame is suppressed AND routed into no-ad accounting so it neither starts nor sustains a block, and an active block decays. Replaced the old `_hdmi_audio_present()` discriminator (home/promo screens carry audio → it failed, holding a 591s block on a static "Sponsored · Peel to collect" promo). Originally a bare-`'sponsored'`-only check; **generalised to the full weak set** after a 150s VLM+OCR hold on a static "Learn more · Sponsored" promo — the keyword *pair* evaded the sponsored-only test (each weak keyword alone is suppressed but two together wasn't). Real video ads always also surface a strong keyword within the hold window, and VLM independently catches genuine ad video, so OCR can stay strict.
+- **Weak-keyword-only OCR suppression (detection layer, not just static):** if *every* matched keyword is in `WEAK_AD_KEYWORD_NAMES` (`learn more`, `shop now` (+fuzzy), `buy now` — `sponsored` was removed when promoted to STRONG) and no `STRONG_AD_KEYWORD` was seen within `STRONG_AD_HOLD_SECONDS`, the frame is suppressed AND routed into no-ad accounting so it neither starts nor sustains a block, and an active block decays. Replaced the old `_hdmi_audio_present()` discriminator (home/promo screens carry audio → it failed, holding a 591s block on a static "Sponsored · Peel to collect" promo). Originally a bare-`'sponsored'`-only check; **generalised to the full weak set** after a 150s d1+OCR hold on a static "Learn more · Sponsored" promo — the keyword *pair* evaded the sponsored-only test (each weak keyword alone is suppressed but two together wasn't). Real video ads always also surface a strong keyword within the hold window, and d1 independently catches genuine ad video, so OCR can stay strict.
 
 **OCR Timestamp Pattern Handling:**
 OCR frequently misreads characters in ad timestamps. The detection handles these common confusions:
@@ -462,13 +462,13 @@ Streaming UIs render a `Skip Intro` button that OCR sometimes reads as `Sk1p Int
 
 When ads are detected, the screen shows a full blocking overlay **rendered at 60fps via ustreamer's native MPP blocking mode**:
 - **Pixelated Background**: Blurred/pixelated version of the screen from ~6 seconds before the ad
-- **Header** (debug only): `[ BLOCKING // OCR ]`, `[ BLOCKING // VLM ]`, `[ BLOCKING // OCR+VLM ]`, plus `+ASR` once ASR confirms (`OCR+ASR`, `VLM+ASR`, `OCR+VLM+ASR`). The per-frame `OCR #N ... [BLOCKING ...]` log tag uses the same parts.
+- **Header** (debug only): `[ BLOCKING // OCR ]`, `[ BLOCKING // d1 ]`, `[ BLOCKING // OCR+d1 ]`, plus `+ASR` once ASR confirms (`OCR+ASR`, `d1+ASR`, `OCR+d1+ASR`). The per-frame `OCR #N ... [BLOCKING ...]` log tag uses the same parts.
 - **Spanish vocabulary**: Random intermediate-level word with translation
 - **Example sentence**: Shows the word in context
 - **Rotation**: New vocabulary every 11-15 seconds
 - **Ad Preview Window**: Live preview of the blocked ad in bottom-right corner (60fps!)
 - **Debug stats** (debug only): bottom-left dashboard with uptime, blocks, time saved, ad countdown bar, audio level
-- **OCR trigger snippet** (debug only): top-right `(Ad) 0:30 left` style — the OCR text that fired the block, with the matched keyword wrapped in parens. Empty for VLM-only blocks. Capped at 50 chars.
+- **OCR trigger snippet** (debug only): top-right `(Ad) 0:30 left` style — the OCR text that fired the block, with the matched keyword wrapped in parens. Empty for d1-only blocks. Capped at 50 chars.
 
 **Multi-color Text Per Line:**
 - **Purple** - Spanish word (IBM Plex Mono Bold font)
@@ -605,7 +605,7 @@ On-disk layout:
 `DeciderProcess` keeps a rolling window of the last 10 successful latencies and, if
 `P95 > 3.0s` (~4× d1's healthy 0.8s), restarts the worker; if it is still slow within 180s,
 a deep restart (8s NPU-release backoff). 60s cooldown prevents thrashing. The window and
-recoveries surface on `/api/health` at `subsystems.vlm.latency`. (Built for the Axera VLM's
+recoveries surface on `/api/health` at `subsystems.d1.latency`. (Built for the Axera VLM's
 "NPU drift" to 15s; d1 has not shown it.) NPU load per core: `sudo cat /sys/kernel/debug/rknpu/load`.
 
 ## Dependencies
@@ -746,10 +746,10 @@ The overlay system includes a priority mechanism to handle multiple overlays gra
 - Setup instructions (Roku Limited Mode, Fire TV ADB Enable) are "persistent"
 - Registered with duration > 60 seconds
 - Have a background monitor thread that checks every 5 seconds
-- Auto-restore if overwritten by short notifications (VLM status, etc.)
+- Auto-restore if overwritten by short notifications (d1 status, etc.)
 
 **Short Overlays:**
-- Status notifications (VLM Ready, Connected, etc.) are short-lived (5-10s)
+- Status notifications (d1 Ready, Connected, etc.) are short-lived (5-10s)
 - Can temporarily interrupt persistent overlays
 - After they expire, the persistent overlay is automatically restored
 
@@ -798,7 +798,7 @@ another theme directory (`plymouth/<theme>/` + `assets/screens/<theme>/`).
   port and draws nothing on HDMI (found on kingblocker9000).
 - **INITIALIZING** (`start_loading_mode`, while Minus starts with an input):
   logo, INITIALIZING with the blinking cursor, and live status lines
-  `[ OK ] HDMI input  3840x2160 @ 30  NV12`, ustreamer, audio, OCR, VLM, ASR
+  `[ OK ] HDMI input  3840x2160 @ 30  NV12`, ustreamer, audio, OCR, d1, ASR
   from `Minus._boot_status_lines()` (states ok / wait `..` / off / fail).
   5 fps; lines are redrawn only when they change.
 - **NO SIGNAL**: the NO SIGNAL block (red glow, `> waiting for HDMI input` +
@@ -824,7 +824,7 @@ The health monitor (`src/health.py`) runs in a background thread and checks:
 | ustreamer | HTTP HEAD to :9090/snapshot | Restart ustreamer + video pipeline |
 | Video pipeline | Buffer flow + FPS monitoring | Restart pipeline with exponential backoff |
 | Output FPS | GStreamer pad probe | Log warning if < 25fps |
-| VLM | Consecutive timeouts < 5 | Degrade to OCR-only, retry VLM after 30s |
+| d1 | Consecutive timeouts < 5 | Degrade to OCR-only, retry d1 after 30s |
 | Memory | Usage < 90% | Force GC, clear frame buffers |
 | Disk | Free > 500MB | Log warning |
 
@@ -840,7 +840,7 @@ The health monitor (`src/health.py`) runs in a background thread and checks:
 - ustreamer runs independently for web preview and ML detection
 - Web UI shows "DISPLAY DISCONNECTED" overlay with grayscale video feed underneath
 - Display retry loop attempts reconnection every 7 seconds (only display pipeline, not ustreamer)
-- OCR/VLM ad detection continues working without display output
+- OCR/d1 ad detection continues working without display output
 - API exposes `display_connected` and `display_error` fields in `/api/status`
 
 **Video Pipeline Watchdog:**
@@ -853,28 +853,28 @@ The health monitor (`src/health.py`) runs in a background thread and checks:
 
 **Startup grace period:**
 - 30-second grace period before ustreamer health checks begin
-- Prevents false positives during VLM model loading
+- Prevents false positives during d1 model loading
 
 **Graceful degradation (startup):**
 - OCR initialization: 3 retries with 2s delay, continues without OCR if all fail
-- VLM model loading: 3 retries with 5s delay, continues without VLM if all fail
+- d1 model loading: 3 retries with 5s delay, continues without d1 if all fail
 - Both failures are non-fatal — the system runs with whatever subsystems loaded
-- `ocr_ready` and `ocr_disabled` fields in `/api/status` (matching existing `vlm_ready`/`vlm_disabled`)
+- `ocr_ready` and `ocr_disabled` fields in `/api/status` (matching existing `d1_ready`/`d1_disabled`)
 - OCR status badge in web UI header: `OCR: Ready / Disabled / Failed`
 
 **Graceful degradation (runtime):**
-- If VLM fails 5+ times consecutively, switches to OCR-only mode
-- VLM restart is attempted after 30 seconds in background
+- If d1 fails 5+ times consecutively, switches to OCR-only mode
+- d1 restart is attempted after 30 seconds in background
 - OCR continues working independently
 
 **Scene skip cap:**
 - OCR: Force run after 30 consecutive skips
-- VLM: Force run after 10 consecutive skips
+- d1: Force run after 10 consecutive skips
 - Prevents missing ads that appear without scene change
 
 **Periodic logging:**
 - FPS logged every 60 seconds
-- Full status logged every 5 minutes (uptime, fps, hdmi, video, audio, vlm, mem, disk)
+- Full status logged every 5 minutes (uptime, fps, hdmi, video, audio, d1, mem, disk)
 
 ## Web UI
 
@@ -882,9 +882,9 @@ Minus includes a lightweight Flask-based web UI for remote monitoring and contro
 
 **Features:**
 - **Live video feed** - MJPEG stream proxied from ustreamer (CORS bypass)
-- **Status display** - Blocking state, FPS, HDMI info, uptime. Footer shows the block source incl. ASR (`OCR`/`VLM`/`OCR+VLM`/`OCR+ASR`/`VLM+ASR`/`OCR+VLM+ASR`).
+- **Status display** - Blocking state, FPS, HDMI info, uptime. Footer shows the block source incl. ASR (`OCR`/`d1`/`OCR+d1`/`OCR+ASR`/`d1+ASR`/`OCR+d1+ASR`).
 - **Pause controls** - 1/2/5/10 minute presets + custom input, **up to 600 minutes** (`/api/pause/<minutes>` validates 1-600; was 60).
-- **Detection history** - Recent OCR/VLM detections with timestamps
+- **Detection history** - Recent OCR/d1 detections with timestamps
 - **ASR Live panel** (Home) - collapsible dropdown: live transcript, verdict (confirm/veto/unknown), marker hits, latency, engine; on/off toggle + Test (ad)/Test (show) buttons (`/api/asr/test`).
 - **OCR Live panel** (Home) - collapsible dropdown mirroring ASR Live: live OCR text flowing, matched ad keywords, frame count.
 - **Settings** - Toggle preview window, debug dashboard, **ASR enable/disable** (Detection Settings, persisted `asr_enabled`)
@@ -892,7 +892,7 @@ Minus includes a lightweight Flask-based web UI for remote monitoring and contro
 
 **Key API Routes:**
 - `GET /`, `/api/status`, `/api/detections`, `/api/logs`
-- `POST /api/pause/N`, `/api/resume` — pause/resume all blocking. **Special case for VLM-only blocks**: a pause issued while `blocking_source == "vlm"` is treated as a VLM-misclassification signal (the user is saying "this isn't an ad") and triggers two additional actions: (a) the VLM-triggering frame (the last `is_ad=True` frame cached by the dispatch loop) is saved to `screenshots/non_ads/` as training data, (b) VLM inference is paused for **5 min** (`VLM_FALSE_POSITIVE_COOLDOWN`) independently of the general pause timer — so even if the user clicks Resume early, VLM stays cold until the cooldown expires. OCR keeps running. `/api/status` exposes `vlm_user_paused` + `vlm_user_pause_remaining`. Scope is strict: `"ocr"` and `"both"` blocks fall through to the standard "save current frame, no VLM cooldown" path.
+- `POST /api/pause/N`, `/api/resume` — pause/resume all blocking. **Special case for d1-only blocks**: a pause issued while `blocking_source == "d1"` is treated as a d1-misclassification signal (the user is saying "this isn't an ad") and triggers two additional actions: (a) the d1-triggering frame (the last `is_ad=True` frame cached by the dispatch loop) is saved to `screenshots/non_ads/` as training data, (b) d1 inference is paused for **5 min** (`D1_FALSE_POSITIVE_COOLDOWN`) independently of the general pause timer — so even if the user clicks Resume early, d1 stays cold until the cooldown expires. OCR keeps running. `/api/status` exposes `d1_user_paused` + `d1_user_pause_remaining`. Scope is strict: `"ocr"` and `"both"` blocks fall through to the standard "save current frame, no d1 cooldown" path.
 - `GET/POST /api/preview/*`, `/api/debug-overlay/*` (the debug-overlay route is the unified *Debug* toggle: header + bottom-left stats + top-right OCR snippet, persisted to `~/.minus_system_settings.json` as `debug_overlay`)
 - `POST /api/test/trigger-block`, `/api/test/stop-block`
 - `GET /stream`, `/snapshot` - Proxy to ustreamer
@@ -900,10 +900,10 @@ Minus includes a lightweight Flask-based web UI for remote monitoring and contro
 - `POST /api/video/restart` - Force restart video pipeline
 - `GET/POST /api/video/color` - Get/set color settings (saturation, brightness, contrast, hue)
 - `POST /api/ocr/test` - Run OCR on current frame (no screenshot save)
-- `POST /api/vlm/test` - Run VLM on current frame (no screenshot save)
-- `GET /api/vlm/status` - Get VLM status (disabled, model_loaded, etc.)
-- `POST /api/vlm/disable` - Disable VLM and unload model from NPU
-- `POST /api/vlm/enable` - Re-enable VLM and load model
+- `POST /api/d1/test` - Run d1 on current frame (no screenshot save)
+- `GET /api/d1/status` - Get d1 status (disabled, model_loaded, etc.)
+- `POST /api/d1/disable` - Disable d1 and unload model from NPU
+- `POST /api/d1/enable` - Re-enable d1 and load model
 - `POST /api/blocking/skip` - Trigger Fire TV skip button
 - `POST /api/audio/sync-reset` - Reset A/V sync (~300ms dropout)
 - `GET /api/autonomous` - Autonomous mode status
@@ -937,7 +937,7 @@ curl -X POST http://localhost:80/api/test/stop-block
 
 Parameters for trigger-block:
 - `duration`: seconds to block (default: 10, max: 60)
-- `source`: detection source - 'ocr', 'vlm', 'both', or 'default'
+- `source`: detection source - 'ocr', 'd1', 'both', or 'default'
 - `kind`: optional forced replacement kind - 'vocab', 'fact', or 'photos'
 
 Test mode prevents the detection loop from canceling the blocking, allowing full testing of pixelated background, animations, and audio muting. When `source` is `ocr` or `both`, the endpoint also injects a synthetic `(Ad) 0:30 left` snippet into the top-right OCR-trigger slot so you can exercise that rendering path without waiting for real OCR.
@@ -952,28 +952,28 @@ Test mode prevents the detection loop from canceling the blocking, allowing full
 - Read-mostly API with minimal attack surface
 - Binds to 0.0.0.0 for remote access
 
-## VLM Training Data Collection
+## d1 Training Data Collection
 
-Minus automatically collects training data for future VLM improvements, organized by type:
+Minus automatically collects training data for future d1 improvements, organized by type:
 
 **Screenshot directories:**
 - `screenshots/ads/` - OCR-detected ads
-- `screenshots/non_ads/` - User paused = false positives. **VLM-only blocks** save the *VLM-triggering frame* (the last `is_ad=True` frame cached by the dispatch loop), not the current frame at pause time — see *User-Pause Feedback Loop for VLM Misclassifications* below. OCR-only and OCR+VLM-both blocks save the current frame (unchanged behaviour).
-- `screenshots/vlm_spastic/` - VLM uncertainty cases (detected 2-5x then changed)
+- `screenshots/non_ads/` - User paused = false positives. **d1-only blocks** save the *d1-triggering frame* (the last `is_ad=True` frame cached by the dispatch loop), not the current frame at pause time — see *User-Pause Feedback Loop for d1 Misclassifications* below. OCR-only and OCR+d1-both blocks save the current frame (unchanged behaviour).
+- `screenshots/d1_spastic/` - d1 uncertainty cases (detected 2-5x then changed)
 - `screenshots/static/` - Static screen suppression
 
-**User-Pause Feedback Loop for VLM Misclassifications:**
+**User-Pause Feedback Loop for d1 Misclassifications:**
 
-When the user pauses ad blocking *during a VLM-only block* (`blocking_source == "vlm"`), Minus reads that as an explicit "this isn't actually an ad" signal and reacts with two coordinated actions:
+When the user pauses ad blocking *during a d1-only block* (`blocking_source == "d1"`), Minus reads that as an explicit "this isn't actually an ad" signal and reacts with two coordinated actions:
 
-1. **Save the trigger frame as training data.** The VLM dispatch loop caches the most recent frame that produced an `is_ad=True` verdict (`last_vlm_ad_frame`, cleared when a block ends). On pause-during-VLM-block, that cached frame goes to `screenshots/non_ads/`. The current frame is *not* used because by the time the user clicks pause the underlying video may have advanced past the misclassified moment — the trigger frame is what VLM actually got wrong.
-2. **5-min VLM cooldown** (`VLM_FALSE_POSITIVE_COOLDOWN = 300s`). The VLM dispatch loop skips inference entirely while paused, so the same misclassified content can't immediately re-trigger if the user clicks Resume before the cooldown expires. OCR keeps running normally — the cooldown is VLM-only. The general blocking-paused timer is independent of this and uses the duration the user picked (1/2/5/10 min).
+1. **Save the trigger frame as training data.** The d1 dispatch loop caches the most recent frame that produced an `is_ad=True` verdict (`last_d1_ad_frame`, cleared when a block ends). On pause-during-d1-block, that cached frame goes to `screenshots/non_ads/`. The current frame is *not* used because by the time the user clicks pause the underlying video may have advanced past the misclassified moment — the trigger frame is what d1 actually got wrong.
+2. **5-min d1 cooldown** (`D1_FALSE_POSITIVE_COOLDOWN = 300s`). The d1 dispatch loop skips inference entirely while paused, so the same misclassified content can't immediately re-trigger if the user clicks Resume before the cooldown expires. OCR keeps running normally — the cooldown is d1-only. The general blocking-paused timer is independent of this and uses the duration the user picked (1/2/5/10 min).
 
-Scope is strict: only `blocking_source == "vlm"` triggers the feedback path. `"ocr"` (OCR detected alone) and `"both"` (OCR + VLM agreed) fall through to the existing "save current frame, no VLM cooldown" behaviour — those aren't VLM-alone misclassifications. Window is the entire block: works at any point from start to end of a VLM-only block.
+Scope is strict: only `blocking_source == "d1"` triggers the feedback path. `"ocr"` (OCR detected alone) and `"both"` (OCR + d1 agreed) fall through to the existing "save current frame, no d1 cooldown" behaviour — those aren't d1-alone misclassifications. Window is the entire block: works at any point from start to end of a d1-only block.
 
-Falls back to the current frame if no VLM-AD frame was cached (defensive — would require a block to fire without any `is_ad=True` verdict in the dispatch loop, which shouldn't happen in practice but is logged at WARN if it does).
+Falls back to the current frame if no d1-AD frame was cached (defensive — would require a block to fire without any `is_ad=True` verdict in the dispatch loop, which shouldn't happen in practice but is logged at WARN if it does).
 
-`/api/status` exposes `vlm_user_paused` and `vlm_user_pause_remaining` so the UI can surface the cooldown state. See `tests/test_recent_features.py::TestVLMFalsePositiveFeedback` for the 9 unit tests covering trigger-frame save, cooldown duration, VLM state clearing, source-scope guards, accessor edge cases, and the missing-frame fallback.
+`/api/status` exposes `d1_user_paused` and `d1_user_pause_remaining` so the UI can surface the cooldown state. See `tests/test_recent_features.py::TestD1FalsePositiveFeedback` for the 9 unit tests covering trigger-frame save, cooldown duration, d1 state clearing, source-scope guards, accessor edge cases, and the missing-frame fallback.
 
 **Screenshot Quality Filtering (all categories):**
 
@@ -994,7 +994,7 @@ Every save goes through `_should_save()` which applies three layers of filtering
 **Screenshot Review System (Tinder-style):**
 
 The web UI includes a swipe-based review system for classifying screenshots:
-- Each screenshot tab (Ads, Non-Ads, VLM Spastic, Static) has a 👀 review button
+- Each screenshot tab (Ads, Non-Ads, d1 Spastic, Static) has a 👀 review button
 - Opens a full-screen modal with a 3-card visual stack
 - **Swipe right** (or arrow key) = approve / classify as ad
 - **Swipe left** (or arrow key) = reclassify / classify as not ad
@@ -1005,7 +1005,7 @@ The web UI includes a swipe-based review system for classifying screenshots:
 |----------|-------------|------------|
 | Ads | Approved (correct) | Move to Non-Ads |
 | Non-Ads | Approved (correct) | Move to Ads |
-| VLM Spastic | Move to Ads | Move to Non-Ads |
+| d1 Spastic | Move to Ads | Move to Non-Ads |
 | Static | Move to Ads | Move to Non-Ads |
 
 **Review API:**
@@ -1016,30 +1016,30 @@ The web UI includes a swipe-based review system for classifying screenshots:
 
 ## Autonomous Mode
 
-Autonomous Mode keeps YouTube playing on streaming devices during scheduled hours so Minus can collect ad detection training data unattended. Device-agnostic design supports Fire TV, Roku, and Google TV. Uses VLM to understand screen state and take intelligent actions.
+Autonomous Mode keeps YouTube playing on streaming devices during scheduled hours so Minus can collect ad detection training data unattended. Device-agnostic design supports Fire TV, Roku, and Google TV. Uses d1 to understand screen state and take intelligent actions.
 
 **How it works:**
 1. **Schedule** — Configurable start/end hours (e.g., 22:00–06:00), or 24/7 mode
-2. **OCR-based screen detection** — Before VLM, checks OCR text for login/home screen keywords (VLM often misclassifies these static screens as "PLAYING")
-3. **VLM-guided keepalive** — Every 2 minutes, captures a frame and asks VLM to classify the screen state
-4. **Roku ECP active app check** — Before VLM, queries Roku's `/query/active-app` API to detect if YouTube exited or screensaver activated (more reliable than VLM for Roku)
-5. **Frame-change + audio verification** — After VLM says "PLAYING", verifies with dHash frame comparison + audio flow check to catch paused videos VLM misclassifies
+2. **OCR-based screen detection** — Before d1, checks OCR text for login/home screen keywords (d1 often misclassifies these static screens as "PLAYING")
+3. **d1-guided keepalive** — Every 2 minutes, captures a frame and asks d1 to classify the screen state
+4. **Roku ECP active app check** — Before d1, queries Roku's `/query/active-app` API to detect if YouTube exited or screensaver activated (more reliable than d1 for Roku)
+5. **Frame-change + audio verification** — After d1 says "PLAYING", verifies with dHash frame comparison + audio flow check to catch paused videos d1 misclassifies
 6. **Smart actions** — Based on combined signals, takes the minimum necessary action:
 
 | Signal | Action | Command |
 |--------|--------|---------|
 | OCR: login screen keywords | Select account | `down` + `select` |
 | OCR: home screen keywords + static | Select video | `down` + `select` |
-| VLM: PLAYING + frames changing | None | Video is fine |
-| VLM: PLAYING + static + no audio | Play | `play_pause` (paused video VLM missed) |
-| VLM: PLAYING + static + audio flowing | None | Music stream with static image (lo-fi) |
-| VLM: PAUSED + **audio flowing** | **None (audio veto)** | VLM misclassified — see *Autonomous Mode VLM-Misclassification Traps* in Known Issues |
-| VLM: PAUSED + no audio | Play | `play_pause` key |
-| VLM: DIALOG | Dismiss | `back` (avoids selecting Sign in / toggling play_pause) |
-| VLM: MENU + **audio flowing** | **None (audio veto)** | Video is playing, refuses to interrupt — see Known Issues |
-| VLM: MENU + no audio + **player overlay visible** | **`play_pause`** | Paused video showing player overlay (Description/cc/Up next + `\d+:\d{2}`) → resume with play_pause (NOT `down+select`, would land on Sign in; NOT `back`, would exit). See Known Issues. |
-| VLM: MENU + no audio + no overlay | Select video | `down` + `select` (real menu) |
-| VLM: SCREENSAVER | Wake + launch | `wakeup` + launch YouTube |
+| d1: PLAYING + frames changing | None | Video is fine |
+| d1: PLAYING + static + no audio | Play | `play_pause` (paused video d1 missed) |
+| d1: PLAYING + static + audio flowing | None | Music stream with static image (lo-fi) |
+| d1: PAUSED + **audio flowing** | **None (audio veto)** | d1 misclassified — see *Autonomous Mode d1-Misclassification Traps* in Known Issues |
+| d1: PAUSED + no audio | Play | `play_pause` key |
+| d1: DIALOG | Dismiss | `back` (avoids selecting Sign in / toggling play_pause) |
+| d1: MENU + **audio flowing** | **None (audio veto)** | Video is playing, refuses to interrupt — see Known Issues |
+| d1: MENU + no audio + **player overlay visible** | **`play_pause`** | Paused video showing player overlay (Description/cc/Up next + `\d+:\d{2}`) → resume with play_pause (NOT `down+select`, would land on Sign in; NOT `back`, would exit). See Known Issues. |
+| d1: MENU + no audio + no overlay | Select video | `down` + `select` (real menu) |
+| d1: SCREENSAVER | Wake + launch | `wakeup` + launch YouTube |
 | Roku: screensaver overlay | Dismiss | `select` (wake from screensaver) |
 | Roku: not on YouTube | Relaunch | `launch_app('youtube')` |
 
@@ -1055,14 +1055,14 @@ Autonomous Mode keeps YouTube playing on streaming devices during scheduled hour
 - **YouTube app ID**: 837
 
 **OCR-based screen detection:**
-VLM often misclassifies static YouTube screens (login, home) as "PLAYING". OCR keywords provide more reliable detection:
+d1 often misclassifies static YouTube screens (login, home) as "PLAYING". OCR keywords provide more reliable detection:
 
 | Screen | Keywords | Action |
 |--------|----------|--------|
 | Login/account selection | `watch as guest`, `watchas guest`, `add a kid account`, `kid account`, `choose account`, `switch account` | `down` + `select` to choose account |
 | Home/browse | `new to you`, `newtoyou`, `trending`, `subscriptions`, `library`, `views`, `year ago`, `month ago` | `down` + `select` to pick a video |
 
-Login screen detection runs before VLM query. Home screen detection runs when VLM says "PLAYING" but frames are static.
+Login screen detection runs before d1 query. Home screen detection runs when d1 says "PLAYING" but frames are static.
 
 **Frame-change verification (pause detection):**
 - dHash (difference hash) compares two frames 3 seconds apart
@@ -1072,7 +1072,7 @@ Login screen detection runs before VLM query. Home screen detection runs when VL
 - Static frames + audio flowing = music stream (not paused) — prevents false play_pause
 - Static frames + no audio = truly paused — sends play_pause after 2 consecutive checks
 
-**VLM Screen Query Prompt:**
+**d1 Screen Query Prompt:**
 ```
 Look at this TV screen and classify it into exactly one category.
 Answer with ONLY one of these words:
@@ -1091,9 +1091,9 @@ This structured prompt returns in ~1.0s (vs 5-22s with descriptive prompts).
 
 **System settings:** `/home/radxa/.minus_system_settings.json`
 ```json
-{"vlm_preload": true}
+{"d1_preload": true}
 ```
-VLM preload loads the model at startup before HDMI signal arrives (configurable in Settings tab).
+d1 preload loads the model at startup before HDMI signal arrives (configurable in Settings tab).
 
 **API endpoints:**
 - `GET /api/autonomous` - Current status (active, schedule, stats, device_type, device_connected)
@@ -1101,19 +1101,19 @@ VLM preload loads the model at startup before HDMI signal arrives (configurable 
 - `POST /api/autonomous/start` - Start immediately (manual override)
 - `POST /api/autonomous/schedule` - Set hours and always_on flag
 - `GET /api/autonomous/logs` - Recent log entries
-- `GET/POST /api/settings/vlm-preload` - VLM preload toggle
+- `GET/POST /api/settings/d1-preload` - d1 preload toggle
 - `GET/POST /api/settings/optimization` - Toggle block-duration falloff, HDMI reconnect grace, and greyscale preview. POST body: `{"key": "block_falloff"|"hdmi_reconnect_grace"|"greyscale_preview"|"block_requires_audio"|"block_only_with_sound", "enabled": true|false}`. Persisted to `~/.minus_system_settings.json`. Setting `greyscale_preview` here propagates to the running ad_blocker immediately via `/blocking/set?preview_grayscale=...` so the current block updates on the fly.
 - `GET/POST /api/settings/replacement-modes` - Which content kinds the blocking overlay rolls into. POST body: `{"modes": ["vocab","fact","photos"]}`. Photos-only is allowed (the roll falls back to vocab at runtime if the photo pool is empty); only a fully-empty selection forces `vocab` back on. Persisted with the rest of system settings.
 - `GET/POST /api/media/photos` - List all uploaded photos (GET) or upload a new one (POST multipart with `file` field). Server re-encodes to JPEG (max 1920px long edge, quality 85) under `~/.minus_media/photos/`. Count cap 200, size cap 200 MB (oldest evicted on add).
 - `GET/DELETE /api/media/photos/<id>` - Download JPEG bytes inline (GET) or remove by id (DELETE). Id is sanitized to hex to prevent path traversal.
 
-**Web UI:** Toggle button, schedule time selectors, 24/7 checkbox (auto-enables mode), stats display in Settings tab, VLM preload toggle.
+**Web UI:** Toggle button, schedule time selectors, 24/7 checkbox (auto-enables mode), stats display in Settings tab, d1 preload toggle.
 
 **24h stability test results (Apr 10-11, 2026):**
 - Memory: stable at ~1.65GB RSS, no leak (tested 21+ hours continuous)
 - FD count: stable at ~35, no leak
 - Autonomous actions: 10+ DIALOG dismissals, 6+ screensaver auto-dismissals, all successful
-- Ads blocked: 15+ ad breaks (OCR+VLM), all legitimate
+- Ads blocked: 15+ ad breaks (OCR+d1), all legitimate
 - Audio-aware static detection: prevented 100+ false play_pause commands on lo-fi streams
 - Audio restarts: 3 total (isolated, all self-recovered)
 - Zero errors throughout
@@ -1257,7 +1257,7 @@ A 3-pin IR receiver (TSOP38238 / VS1838B class) was evaluated on header pin **3*
 - `tests/test_status_leds_ui.py` — Playwright UI tests (live service)
 - `docs/STATUS_LEDS.md` — full docs
 
-**Future work:** per-LED subsystem indicators (OCR / VLM / audio / HDMI / wifi / autonomous each get one LED), one-shot detection-event flashes, automatic `autonomous` state on autonomous-mode entry/exit.
+**Future work:** per-LED subsystem indicators (OCR / d1 / audio / HDMI / wifi / autonomous each get one LED), one-shot detection-event flashes, automatic `autonomous` state on autonomous-mode entry/exit.
 
 ## Streaming Device Configuration
 
@@ -1491,7 +1491,7 @@ The service:
 - No X11 required - pure DRM/KMS display
 - Color correction via GStreamer videobalance (not V4L2 controls)
 - Health monitor runs every 5 seconds in background thread
-- VLM frame files use PID-based naming to avoid permission conflicts
+- d1 frame files use PID-based naming to avoid permission conflicts
 - Snapshots scaled to 960x540 before OCR (model uses 960x960 anyway, smaller = faster)
 - ustreamer quality set to 80% for balance of quality and CPU load
 - FPS tracked via GStreamer identity element with pad probe
@@ -1544,7 +1544,7 @@ tests/run_box_e2e.sh --all                      # + live Playwright UI tests + s
   act for real (the IR test presses Power on the IR blaster); IR/LED settings
   are restored and the HDMI signal is reported before/after.
 - `--source-cycle` sleeps the Fire TV with adb (root's ADB key, so no prompt
-  on the TV), checks NO SIGNAL holds for 45 s, wakes it and checks OCR/VLM
+  on the TV), checks NO SIGNAL holds for 45 s, wakes it and checks OCR/d1
   resume with no Traceback. Autonomous mode is disabled for the cycle and put
   back. `FIRE_TV_IP` overrides the IP read from the journal.
 - Baseline 2026-10-19 (PR #54): 1499 passed / 4 skipped; live UI 9 + 25 + 14
@@ -1558,7 +1558,7 @@ tests/run_box_e2e.sh --all                      # + live Playwright UI tests + s
 Headless rig for tuning the blocking decision engine. Plays Big Buck Bunny
 in a Python loop, lets the test orchestrator inject "AD"-style overlay
 text on/off at controlled timestamps, and measures detect / recover
-latency end-to-end through the production OCR + VLM workers + a faithful
+latency end-to-end through the production OCR + d1 workers + a faithful
 mirror of `minus.py`'s blocking decision logic. No HDMI, no ustreamer,
 no DRM, no audio.
 
@@ -1566,14 +1566,14 @@ no DRM, no audio.
 # Place a video file at /home/radxa/test_assets/bbb.mp4 first.
 python3 tests/block_latency_harness.py round1   # 9 detect/recover combos
 python3 tests/block_latency_harness.py round4   # realistic ad-break shapes
-python3 tests/block_latency_harness.py round5   # VLM state machine (injected verdicts)
+python3 tests/block_latency_harness.py round5   # d1 state machine (injected verdicts)
 python3 tests/block_latency_harness.py round6   # user-bug pause-on-ad regression
-python3 tests/block_latency_harness.py round7   # production-shaped, OCR + VLM corroborated
+python3 tests/block_latency_harness.py round7   # production-shaped, OCR + d1 corroborated
 ```
 
-`use_real_vlm=False` mode uses injected VLM verdicts so the engine's
+`use_real_d1=False` mode uses injected d1 verdicts so the engine's
 sliding-window state machine can be driven deterministically without the
-~30s real-VLM model load. Override `PARAMS` from a small wrapper script
+~30s real-d1 model load. Override `PARAMS` from a small wrapper script
 to A/B-test tuning candidates; the in-rig defaults mirror the locked-in
 production values.
 
@@ -1619,7 +1619,7 @@ production values.
 | `src/screenshots.py` | TestScreenshotDedup | dHash, blank rejection, rate limiting, per-category |
 | Memory | TestMemoryManagement | Hash buffer caps, resource cleanup |
 | HDCP | TestHDCPHandling | Encrypted frame handling, blank frame rejection |
-| `src/autonomous_mode.py` | TestAutonomousMode | Schedule, VLM actions, state, persistence (separate file) |
+| `src/autonomous_mode.py` | TestAutonomousMode | Schedule, d1 actions, state, persistence (separate file) |
 | Review UI | TestReviewModal* | Playwright: desktop/mobile swipe, modal, API (separate file) |
 
 **Test Design:**
@@ -1653,6 +1653,16 @@ The codebase has been refactored from monolithic files into smaller, focused mod
 
 ## Known Issues / Fixed
 
+### VLM names renamed to d1 (Dec 2026)
+
+When d1 replaced the Axera VLM the code kept its `vlm` names; in Dec 2026 they were all renamed to d1: `self.d1`, `/api/status` keys (`d1_ready`, `d1_disabled`, ...), routes (`/api/d1/*`, `/api/settings/d1-preload`), settings (`d1_preload`), blocking source `'d1'`, constants (`D1_STOP_THRESHOLD`, ...), env vars (`MINUS_D1_ALONE_THRESHOLD`, ...), the contributed-frame engine label (`minus-tv/d1`), and `screenshots/d1_spastic/`. What already exists on boxes keeps working:
+- `/api/status` still reports **`vlm_ready`** next to `d1_ready`: the updater of a box that hasn't updated yet waits for it after the restart and rolls back without it. `tools/minus_update.py` reads either name, and asks for `/api/settings/d1-preload` then the old `vlm-preload` route of the Minus it is updating from.
+- Saved `vlm_*` settings load as `d1_*` (`_load_system_settings`; a `d1_*` key wins if both exist).
+- `screenshots/vlm_spastic/` is moved to `d1_spastic/` at startup, file names unchanged (review records are keyed by file name). New files are named `d1_spastic_*`.
+- `MINUS_*VLM*` env vars are copied to their `MINUS_*D1*` names when unset (`src/config.py`).
+- `tools/ad_block_monitor.py` reads journals from before the rename (`VLM` in log lines).
+Tests: `tests/test_d1_rename_compat.py`.
+
 ### Axera VLM replaced by d1 on the RK3588 NPU (Nov 2026)
 
 minus-v0.2 (LFM2.5-VL-450M) needed a ~$150 Axera AX-M1 M.2 card. d1-omni-600M fine-tuned on the same
@@ -1662,8 +1672,8 @@ shadow mode next to the live pipeline (98.8% agreement with Minus; the disagreem
 starts and silent sponsored end cards that "No Blocking Without Sound" skips), then live as the decider
 in autonomous mode (384×384 from 2026-11-28 09:00, 320×320 from 13:10 ET: 6,000+ decisions, 0 timeouts).
 On the November test frames where d1 and v0.2 disagreed, OCR caught all 27 ads d1 missed. `src/vlm.py`,
-the AX-M1 card check and the axcl-smi telemetry are gone; internal `vlm_*` names stayed (they now mean
-d1). Open: screen state is d1's weakest number (93.8% vs 95.9%; more PAUSED / DIALOG / SCREENSAVER
+the AX-M1 card check and the axcl-smi telemetry are gone; internal `vlm_*` names stayed
+(renamed to d1 in Dec 2026). Open: screen state is d1's weakest number (93.8% vs 95.9%; more PAUSED / DIALOG / SCREENSAVER
 labels would help), and pressing skip during YouTube's "Skip in" countdown pauses the video (seen live;
 autonomous mode recovered it).
 
@@ -1686,7 +1696,7 @@ autonomous mode recovered it).
 - RKNN inference outputs are now explicitly copied and dereferenced in `src/ocr.py`
 - Periodic `gc.collect()` runs every 100 OCR frames and every 50 VLM frames
 - Health monitor triggers emergency cleanup at 90% memory usage
-- Frame buffers (`prev_frame`, `vlm_prev_frame`) are cleared during memory critical events
+- Frame buffers (`prev_frame`, `d1_prev_frame`) are cleared during memory critical events
 
 **ThreadPoolExecutor fix (Jan 2026):**
 - **CRITICAL:** The OCR worker was creating a new `ThreadPoolExecutor` on every iteration, causing massive file descriptor and memory leaks (~12GB after 12 hours)
@@ -1915,7 +1925,7 @@ sudo systemctl daemon-reload
 
 **Follow-up — post-skip re-arm (Fixed - May 2026):** the 1.5s force-unblock above reset detection state but had **no grace window**, so the very next OCR frame re-read the skipped ad's lingering sponsored end-card / transition and *immediately re-armed the block*. Observed on minus-2: skip sent at T, `[SKIP] Forcing unblock` at T+1s, but OCR still `[BLOCKING OCR]` at T+2s and the block did not actually clear until **T+12s** (a Mint Mobile "Sponsored ·$15/Month … skip" end-card kept matching; `'skip in'` was recent so weak-`'sponsored'` suppression didn't engage). Root cause: the reset is a one-shot; nothing stops the lingering end-card from re-triggering. Fix: `SKIP_UNBLOCK_GRACE_SECONDS` (env `MINUS_SKIP_UNBLOCK_GRACE`). For that window after a successful skip, OCR ad frames are routed into no-ad accounting (so the block **decays and cannot re-arm**, not merely reset once) and the `_update_blocking_state` start gate refuses to (re)start — mirrors the `is_in_hdmi_reconnect_grace()` pattern.
 
-**Follow-up 2 — grace was too long, delayed pod ad #2 (Fixed - May 2026):** at 8s the grace caused a **detection-latency regression**: ad pods (skip ad 1 → ad 2 starts ~1-2s later) are extremely common, and the grace suppressed the *next* ad's start for up to 8s — logs showed VLM flagging ad 2 at `agreement: 100% of 3` but `AD BLOCKING STARTED` withheld 2-3s by the grace. Root cause: the 8s was sized as a multi-minute backstop, now redundant (the universal `MAX_BLOCKING_DURATION` cap + weak-keyword suppression + transition-hold cap independently prevent long false holds). Fix: (1) grace **8s → 3s** (covers the typical skipped-ad end-card only); (2) the `_update_blocking_state` post-skip gate now bypasses suppression when `self.vlm_ad_detected` is set — a VLM sliding-window-confirmed detection (3+ decisions ≥80%) right after a skip is a real new pod ad, not the dying end-card (which can't sustain that); the OCR-accounting-site grace still neutralises the lingering end-card text. Files: `minus.py` (`SKIP_UNBLOCK_GRACE_SECONDS`, OCR-accounting `suppress_reason`, `_update_blocking_state` gate).
+**Follow-up 2 — grace was too long, delayed pod ad #2 (Fixed - May 2026):** at 8s the grace caused a **detection-latency regression**: ad pods (skip ad 1 → ad 2 starts ~1-2s later) are extremely common, and the grace suppressed the *next* ad's start for up to 8s — logs showed VLM flagging ad 2 at `agreement: 100% of 3` but `AD BLOCKING STARTED` withheld 2-3s by the grace. Root cause: the 8s was sized as a multi-minute backstop, now redundant (the universal `MAX_BLOCKING_DURATION` cap + weak-keyword suppression + transition-hold cap independently prevent long false holds). Fix: (1) grace **8s → 3s** (covers the typical skipped-ad end-card only); (2) the `_update_blocking_state` post-skip gate now bypasses suppression when `self.d1_ad_detected` is set — a VLM sliding-window-confirmed detection (3+ decisions ≥80%) right after a skip is a real new pod ad, not the dying end-card (which can't sustain that); the OCR-accounting-site grace still neutralises the lingering end-card text. Files: `minus.py` (`SKIP_UNBLOCK_GRACE_SECONDS`, OCR-accounting `suppress_reason`, `_update_blocking_state` gate).
 
 ### GStreamer Bus Signal Watch FD Leak (Fixed - Apr 2026)
 
@@ -2073,7 +2083,7 @@ This prevents false zombie detection when the audio thread is actually alive and
 
 ### VLMProcess Cross-Thread Race (Fixed - Apr 2026)
 
-**Symptom:** Intermittent `too many values to unpack (expected 2)` from `[AutonomousMode] VLM screen query failed`, plus a sustained worker restart cycle (~15–40 hard kills per 15 min) that the soft/hard timeout logic could not damp on its own.
+**Symptom:** Intermittent `too many values to unpack (expected 2)` from `[AutonomousMode] d1 screen query failed`, plus a sustained worker restart cycle (~15–40 hard kills per 15 min) that the soft/hard timeout logic could not damp on its own.
 
 **Root Cause:** `DeciderProcess (then VLMProcess).detect_ad` (called from the detection-loop thread) and `DeciderProcess (then VLMProcess).query_image` (called from the autonomous-mode thread) shared the same request/response `multiprocessing.Queue` with no request-to-response correlation and no lock around the queue or the shared state (`_consecutive_timeouts`, `_pending_response`, `_recent_latencies`). When both threads called concurrently:
 
@@ -2136,7 +2146,7 @@ To find the commit that made this change: `git log --all --oneline --grep='disab
 4. The queue was now permanently off-by-one. Every subsequent `get()` returned the prior frame's verdict.
 5. After a pause-on-ad (where the queue accumulated several "ad" verdicts during the pause), the entire backlog was delivered against post-unpause "show is playing" frames → 10–20 seconds of phantom blocking.
 
-The shared `/dev/shm/minus_vlm_frame_<pid>.jpg` path made it worse — the file was always the most recently written frame, so even the worker's view of "what was frame N" could be stale.
+The shared `/dev/shm/minus_d1_frame_<pid>.jpg` path made it worse — the file was always the most recently written frame, so even the worker's view of "what was frame N" could be stale.
 
 **Solution:**
 1. **Drain ALL stale responses** at function entry using a `get_nowait()` loop (was a single `get(timeout=0.1)`).
@@ -2472,13 +2482,13 @@ marketing markers. Live, it suppressed REAL ads VLM was sure about
 100% — the spoken copy just lacked explicit markers). ASR now NEVER
 suppresses at start (a VLM-alone detection always blocks; ASR `confirm`
 only upgrades the label). The mid-block product-placement rescue
-(`source==vlm` + ASR veto ≥4s → force-stop) is now GATED on `ad_ratio <
+(`source==d1` + ASR veto ≥4s → force-stop) is now GATED on `ad_ratio <
 0.5` so it can only end a block once **VLM itself has weakened** — a
 confident visual detection is always trusted. The `tests/test_asr.py`
 decision-engine cases were updated to assert the new behaviour
 (`TestDecisionEngineASRGate`: VLM-alone blocks despite ASR veto with
-base source `vlm`; `confirm` only flips `blocking_asr_confirmed` so the
-DISPLAY label becomes `vlm+asr`); `test_get_status_keys` now matches the
+base source `d1`; `confirm` only flips `blocking_asr_confirmed` so the
+DISPLAY label becomes `d1+asr`); `test_get_status_keys` now matches the
 default engine (`MINUS_ASR_ENGINE`, default `moonshine`) instead of
 hard-coding `faster-whisper`.
 
@@ -2489,12 +2499,12 @@ sponsor phrases plus a written-URL regex (`brand.com`) — the spoken
 feed CONFIRM (veto is gone), so additions are low-risk.
 
 **5. ASR block labels.** New `blocking_asr_confirmed` flag (kept SEPARATE
-from `blocking_source`, which stays the base `ocr`/`vlm`/`both` for all
-stop-logic). Display source → `ocr+asr` / `vlm+asr` / `both+asr`; overlay
+from `blocking_source`, which stays the base `ocr`/`d1`/`both` for all
+stop-logic). Display source → `ocr+asr` / `d1+asr` / `both+asr`; overlay
 headers `[ BLOCKING // OCR+ASR ]` etc.; set at start from the verdict and
 **upgraded mid-block** when ASR later confirms (the common path). Also
-fixed the prior `vlm+asr` source value that fell through to a blank
-`[ BLOCKING ]` and didn't match the `== "vlm"` stop checks. Exposed as
+fixed the prior `d1+asr` source value that fell through to a blank
+`[ BLOCKING ]` and didn't match the `== "d1"` stop checks. Exposed as
 `blocking_source_display` in `/api/status`.
 
 **6. ASR audio without HDMI-TX (partial).** Audio pipeline falls back to
@@ -3094,19 +3104,19 @@ autonomous 237/237, color/wifi green.
 emitted one INFO line in the worker process
 (`VLM(LFM2): NO-AD p_yes=… y_logit=… n_logit=… T=… lat=…`) and another in
 the parent detection loop
-(`VLM #N: 0.4s [NO-AD] conf=92% "No (p=…)"`). Measured over 10.4h:
+(`d1 #N: 0.4s [NO-AD] conf=92% "No (p=…)"`). Measured over 10.4h:
 23,579 + 23,575 = **61% of the entire journal**. The parent line already
 carries the verdict, latency, confidence and the *same* p_yes — the only
 datum unique to the worker line is the raw pre-softmax logits. The worker
 line now logs at DEBUG by default (the root logger is pinned at INFO, so it
-costs nothing) and `MINUS_VLM_VERBOSE=1` restores it at INFO without a code
+costs nothing) and `MINUS_D1_VERBOSE=1` restores it at INFO without a code
 change, for model-validation work. Measured after: duplicate gone, ~26% of
 live journal volume removed.
 
 `query_image()`'s worker line is duplicated the same way — `autonomous_mode`
-already logs `[AutonomousMode] VLM screen query (0.3s): MENU` for every
+already logs `[AutonomousMode] d1 screen query (0.3s): MENU` for every
 call — so it rides the same flag. Its unique content is the per-class score
-margins; set `MINUS_VLM_VERBOSE=1` and restart when investigating
+margins; set `MINUS_D1_VERBOSE=1` and restart when investigating
 screen-state misclassification.
 
 ### Stuck watching Shorts in music mode — TV-layout Shorts detection + Fire TV music seeds (Fixed - Aug 2026)

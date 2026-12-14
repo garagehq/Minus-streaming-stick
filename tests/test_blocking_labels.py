@@ -14,12 +14,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 
-def _m(ad=True, ocr=False, vlm=False, asr=False, static=False, source='ocr'):
+def _m(ad=True, ocr=False, d1=False, asr=False, static=False, source='ocr'):
     import minus as minus_mod
     m = minus_mod.Minus.__new__(minus_mod.Minus)
     m.ad_detected = ad
     m.ocr_ad_detected = ocr
-    m.vlm_ad_detected = vlm
+    m.d1_ad_detected = d1
     m.blocking_asr_confirmed = asr
     m.static_blocking_suppressed = static
     m.blocking_source = source
@@ -36,13 +36,13 @@ class TestOcrLogBlockingTag(unittest.TestCase):
 
     def test_without_asr_unchanged(self):
         self.assertEqual(_m(ocr=True)._ocr_log_blocking_tag(), " [BLOCKING OCR]")
-        self.assertEqual(_m(vlm=True)._ocr_log_blocking_tag(), " [BLOCKING d1]")
-        self.assertEqual(_m(ocr=True, vlm=True)._ocr_log_blocking_tag(), " [BLOCKING OCR+d1]")
+        self.assertEqual(_m(d1=True)._ocr_log_blocking_tag(), " [BLOCKING d1]")
+        self.assertEqual(_m(ocr=True, d1=True)._ocr_log_blocking_tag(), " [BLOCKING OCR+d1]")
 
     def test_asr_confirmed_is_named(self):
         self.assertEqual(_m(ocr=True, asr=True)._ocr_log_blocking_tag(), " [BLOCKING OCR+ASR]")
-        self.assertEqual(_m(vlm=True, asr=True)._ocr_log_blocking_tag(), " [BLOCKING d1+ASR]")
-        self.assertEqual(_m(ocr=True, vlm=True, asr=True)._ocr_log_blocking_tag(),
+        self.assertEqual(_m(d1=True, asr=True)._ocr_log_blocking_tag(), " [BLOCKING d1+ASR]")
+        self.assertEqual(_m(ocr=True, d1=True, asr=True)._ocr_log_blocking_tag(),
                          " [BLOCKING OCR+d1+ASR]")
 
     def test_held_block_with_only_asr(self):

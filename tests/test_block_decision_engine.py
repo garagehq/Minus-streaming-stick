@@ -30,7 +30,7 @@ def _params(**overrides):
     p.setdefault('DYNAMIC_COOLDOWN', 1.5)
     p.setdefault('scene_change_threshold', 0.001)
     p.setdefault('disable_static_suppression', False)
-    p.setdefault('VLM_STOP_THRESHOLD', 2)
+    p.setdefault('D1_STOP_THRESHOLD', 2)
     p.update(overrides)
     return p
 
@@ -121,15 +121,15 @@ class TestDynamicCooldownClearsState(unittest.TestCase):
         e.update_static(scene_did_change=True, now=101.6)
         self.assertEqual(e.ocr_ad_detection_count, 0)
 
-    def test_cooldown_clears_vlm_history(self):
+    def test_cooldown_clears_d1_history(self):
         e = DecisionEngine(_params())
-        e.vlm_ad_detected = True
-        e.vlm_decision_history = [(t, True, 0.75) for t in range(5)]
+        e.d1_ad_detected = True
+        e.d1_decision_history = [(t, True, 0.75) for t in range(5)]
         e.static_blocking_suppressed = True
         e.screen_became_dynamic_time = 100.0
         e.update_static(scene_did_change=True, now=101.6)
-        self.assertEqual(e.vlm_decision_history, [])
-        self.assertFalse(e.vlm_ad_detected)
+        self.assertEqual(e.d1_decision_history, [])
+        self.assertFalse(e.d1_ad_detected)
 
     def test_default_cooldown_is_1_5s(self):
         from config import MinusConfig
@@ -150,28 +150,28 @@ class TestSceneChangeThresholdTuning(unittest.TestCase):
                          "production default should be 0.001 (was 0.01)")
 
 
-class TestVLMOnlyStopFastPath(unittest.TestCase):
-    """d1-only blocking uses consecutive vlm_no_ad_count for the stop
+class TestD1OnlyStopFastPath(unittest.TestCase):
+    """d1-only blocking uses consecutive d1_no_ad_count for the stop
     decision (production minus.py:2275). Mirrored in DecisionEngine."""
 
-    def test_vlm_only_stop_takes_2_consecutive_no_ad(self):
+    def test_d1_only_stop_takes_2_consecutive_no_ad(self):
         e = DecisionEngine(_params())
         # Build d1-only block: 4+ ad votes hit start threshold (95% cap)
         for _ in range(5):
-            e.on_vlm(True, 0.75)
-        self.assertTrue(e.vlm_ad_detected)
+            e.on_d1(True, 0.75)
+        self.assertTrue(e.d1_ad_detected)
         # blocking activates
         is_blocking, source = e.compute_blocking(now=10.0)
         self.assertTrue(is_blocking)
-        self.assertEqual(source, 'vlm')
+        self.assertEqual(source, 'd1')
         # Advance past MIN_BLOCKING_DURATION
         e.blocking_start_time = 0
         # 1 no-ad — not enough
-        e.on_vlm(False, 0.75)
+        e.on_d1(False, 0.75)
         is_blocking, _ = e.compute_blocking(now=10.0)
         self.assertTrue(is_blocking, "1 no-ad should not stop a d1-only block")
         # 2 no-ads — should clear
-        e.on_vlm(False, 0.75)
+        e.on_d1(False, 0.75)
         is_blocking, _ = e.compute_blocking(now=10.0)
         self.assertFalse(is_blocking, "2 consecutive no-ad votes should clear")
 

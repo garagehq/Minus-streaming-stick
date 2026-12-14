@@ -381,7 +381,7 @@ install -m 644 "${SCRIPT_DIR}/journald/90-minus.conf" /etc/systemd/journald.conf
 systemctl restart systemd-journald
 journalctl --vacuum-size=200M --vacuum-time=1month >/dev/null 2>&1 || true
 echo "    journal: $(journalctl --disk-usage 2>/dev/null | grep -o '[0-9.]*[KMG]' | head -1) (max 200M)"
-for d in ads non_ads vlm_spastic static; do
+for d in ads non_ads d1_spastic static; do
     mkdir -p "${SCRIPT_DIR}/screenshots/${d}"
 done
 chown -R "${RUN_USER}:${RUN_USER}" "${SCRIPT_DIR}/screenshots" 2>/dev/null || true

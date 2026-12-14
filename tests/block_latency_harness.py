@@ -2,7 +2,7 @@
 
 Plays Big Buck Bunny in a Python loop, lets the test orchestrator inject
 "AD"-style overlay text on/off at controlled timestamps, and measures how
-long the production OCR + VLM workers take to flip a blocking-state
+long the production OCR + d1 workers take to flip a blocking-state
 machine that mirrors minus's logic.
 
 No HDMI, no ustreamer, no DRM, no audio. The full HDMI pipeline is bypassed
@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.join(ROOT, 'src'))
 import cv2  # noqa: E402
 
 from ocr_worker import OCRProcess  # noqa: E402  - real production OCR
-from decider_worker import DeciderProcess  # noqa: E402  - real production VLM
+from decider_worker import DeciderProcess  # noqa: E402  - real production d1
 
 
 # ---------------------------------------------------------------------------
@@ -51,14 +51,14 @@ PARAMS = {
     'OCR_INTERVAL_S': 0.5,         # how often the OCR worker is invoked
     'OCR_STOP_THRESHOLD': 3,       # 4 -> 2 -> 3; see minus.py for the flap data
     # d1 (mirrors minus.py; d1 answers in ~0.8 s, so ~1 decision/s)
-    'VLM_INTERVAL_S': 1.0,
-    'vlm_history_window': 8.0,     # a long window kept stale content votes
-    'vlm_min_decisions': 3,
-    'vlm_start_agreement': 0.70,   # +0.10 hysteresis = 0.80 effective
-    'vlm_stop_agreement': 0.75,
-    'vlm_hysteresis_boost': 0.10,
-    'vlm_start_threshold_cap': 0.95,
-    'VLM_STOP_THRESHOLD': 2,       # consecutive no-ad VLM votes (fast-stop path)
+    'D1_INTERVAL_S': 1.0,
+    'd1_history_window': 8.0,     # a long window kept stale content votes
+    'd1_min_decisions': 3,
+    'd1_start_agreement': 0.70,   # +0.10 hysteresis = 0.80 effective
+    'd1_stop_agreement': 0.75,
+    'd1_hysteresis_boost': 0.10,
+    'd1_start_threshold_cap': 0.95,
+    'D1_STOP_THRESHOLD': 2,       # consecutive no-ad d1 votes (fast-stop path)
     # Static / cooldown / blocking
     'STATIC_TIME_THRESHOLD': 2.5,
     'STATIC_OCR_THRESHOLD': 4,
@@ -86,10 +86,10 @@ class DecisionEngine:
         self.ocr_ad_detected = False
         self.ocr_ad_detection_count = 0
         self.ocr_no_ad_count = 0
-        # VLM
-        self.vlm_ad_detected = False
-        self.vlm_decision_history = []  # (time, is_ad, confidence)
-        self.vlm_no_ad_count = 0  # consecutive no-ad VLM verdicts (fast-stop path)
+        # d1
+        self.d1_ad_detected = False
+        self.d1_decision_history = []  # (time, is_ad, confidence)
+        self.d1_no_ad_count = 0  # consecutive no-ad d1 verdicts (fast-stop path)
         # Combined / blocking
         self.ad_detected = False
         self.blocking_source = None
@@ -140,13 +140,13 @@ class DecisionEngine:
                 self.static_blocking_suppressed = False
                 self.screen_became_dynamic_time = 0
                 # Clear stale detection state from static + cooldown
-                if (self.ocr_ad_detected or self.vlm_ad_detected
+                if (self.ocr_ad_detected or self.d1_ad_detected
                         or self.ocr_ad_detection_count > 0):
                     self.ocr_ad_detected = False
                     self.ocr_no_ad_count = 0
                     self.ocr_ad_detection_count = 0
-                    self.vlm_ad_detected = False
-                    self.vlm_decision_history.clear()
+                    self.d1_ad_detected = False
+                    self.d1_decision_history.clear()
                     cooldown_completed = True
         return cooldown_completed
 
@@ -163,74 +163,74 @@ class DecisionEngine:
             if self.ocr_ad_detected and self.ocr_no_ad_count >= self.p['OCR_STOP_THRESHOLD']:
                 self.ocr_ad_detected = False
 
-    # ----- VLM -----
-    def on_vlm(self, is_ad, confidence):
+    # ----- d1 -----
+    def on_d1(self, is_ad, confidence):
         # Update consecutive-count counter (used for fast-stop path).
         # Mirrors production minus.py:2806/2813.
         if is_ad:
-            self.vlm_no_ad_count = 0
+            self.d1_no_ad_count = 0
         else:
-            self.vlm_no_ad_count += 1
+            self.d1_no_ad_count += 1
 
-        # Update sliding-window state (used for VLM-internal start/stop).
+        # Update sliding-window state (used for d1-internal start/stop).
         now = time.time()
-        self.vlm_decision_history.append((now, is_ad, confidence))
-        cutoff = now - self.p['vlm_history_window']
-        self.vlm_decision_history = [e for e in self.vlm_decision_history if e[0] >= cutoff]
+        self.d1_decision_history.append((now, is_ad, confidence))
+        cutoff = now - self.p['d1_history_window']
+        self.d1_decision_history = [e for e in self.d1_decision_history if e[0] >= cutoff]
 
-        ad_w = sum(c for _, ad, c in self.vlm_decision_history if ad)
-        no_ad_w = sum(c for _, ad, c in self.vlm_decision_history if not ad)
+        ad_w = sum(c for _, ad, c in self.d1_decision_history if ad)
+        no_ad_w = sum(c for _, ad, c in self.d1_decision_history if not ad)
         total_w = ad_w + no_ad_w
         if total_w == 0:
             return
         ad_ratio = ad_w / total_w
         no_ad_ratio = no_ad_w / total_w
-        n = len(self.vlm_decision_history)
-        if n < self.p['vlm_min_decisions']:
+        n = len(self.d1_decision_history)
+        if n < self.p['d1_min_decisions']:
             return
 
-        if not self.vlm_ad_detected:
-            threshold = self.p['vlm_start_agreement'] + self.p['vlm_hysteresis_boost']
-            threshold = min(threshold, self.p['vlm_start_threshold_cap'])
+        if not self.d1_ad_detected:
+            threshold = self.p['d1_start_agreement'] + self.p['d1_hysteresis_boost']
+            threshold = min(threshold, self.p['d1_start_threshold_cap'])
             if ad_ratio >= threshold:
-                self.vlm_ad_detected = True
+                self.d1_ad_detected = True
         else:
-            threshold = self.p['vlm_stop_agreement'] + self.p['vlm_hysteresis_boost']
+            threshold = self.p['d1_stop_agreement'] + self.p['d1_hysteresis_boost']
             if no_ad_ratio >= threshold:
-                self.vlm_ad_detected = False
+                self.d1_ad_detected = False
 
     # ----- combined / blocking -----
     def compute_blocking(self, now):
         # START
-        ad_now_to_start = self.ocr_ad_detected or self.vlm_ad_detected
+        ad_now_to_start = self.ocr_ad_detected or self.d1_ad_detected
         if ad_now_to_start and not self.ad_detected:
             self.ad_detected = True
             self.blocking_start_time = now
-            if self.ocr_ad_detected and self.vlm_ad_detected:
+            if self.ocr_ad_detected and self.d1_ad_detected:
                 self.blocking_source = 'both'
             elif self.ocr_ad_detected:
                 self.blocking_source = 'ocr'
             else:
-                self.blocking_source = 'vlm'
+                self.blocking_source = 'd1'
         # STOP — mirror production's two-path stop logic in minus.py:2270.
         # OCR-triggered (or both): OCR is authoritative, uses ocr_no_ad_count.
-        # VLM-triggered alone: VLM consecutive-count is authoritative
-        # (sliding-window self.vlm_ad_detected may lag; consecutive count
+        # d1-triggered alone: d1 consecutive-count is authoritative
+        # (sliding-window self.d1_ad_detected may lag; consecutive count
         # gives the fast recovery the user actually feels).
         elif self.ad_detected:
             duration = now - self.blocking_start_time
             if duration >= self.p['MIN_BLOCKING_DURATION']:
-                if self.blocking_source == 'vlm':
-                    should_stop = self.vlm_no_ad_count >= self.p['VLM_STOP_THRESHOLD']
+                if self.blocking_source == 'd1':
+                    should_stop = self.d1_no_ad_count >= self.p['D1_STOP_THRESHOLD']
                 else:
                     should_stop = self.ocr_no_ad_count >= self.p['OCR_STOP_THRESHOLD']
                 if should_stop:
                     self.ad_detected = False
                     self.blocking_source = None
-                    # Production also clears the VLM internal state on stop.
-                    self.vlm_ad_detected = False
-                    self.vlm_decision_history.clear()
-                    self.vlm_no_ad_count = 0
+                    # Production also clears the d1 internal state on stop.
+                    self.d1_ad_detected = False
+                    self.d1_decision_history.clear()
+                    self.d1_no_ad_count = 0
         is_blocking = self.ad_detected and not self.static_blocking_suppressed
         return is_blocking, self.blocking_source
 
@@ -258,34 +258,34 @@ def render_ad_overlay(frame, text):
 # Harness
 # ---------------------------------------------------------------------------
 class Harness:
-    def __init__(self, params, video_path=VIDEO_PATH, use_real_vlm=True):
+    def __init__(self, params, video_path=VIDEO_PATH, use_real_d1=True):
         self.p = params
         self.video_path = video_path
         self.engine = DecisionEngine(params)
         self.ocr = OCRProcess()
-        self.use_real_vlm = use_real_vlm
-        self.vlm = DeciderProcess() if use_real_vlm else None
+        self.use_real_d1 = use_real_d1
+        self.d1 = DeciderProcess() if use_real_d1 else None
         # control
         self.overlay_text = None
         self.overlay_lock = threading.Lock()
         self._freeze_source = False  # for "pause" tests
         self.stop_event = threading.Event()
-        # VLM injection: when set, the harness will use this verdict in place
-        # of (or in addition to) the real VLM model. This lets us drive the
-        # decision engine's VLM state machine deterministically without
+        # d1 injection: when set, the harness will use this verdict in place
+        # of (or in addition to) the real d1 model. This lets us drive the
+        # decision engine's d1 state machine deterministically without
         # depending on what the real model thinks of synthetic frames.
-        self._vlm_inject = None  # None = real VLM; ('ad', conf) or ('no-ad', conf) = injected
-        self._vlm_inject_lock = threading.Lock()
+        self._d1_inject = None  # None = real d1; ('ad', conf) or ('no-ad', conf) = injected
+        self._d1_inject_lock = threading.Lock()
         # event log
         self.events = []  # list of dicts
         self.event_lock = threading.Lock()
         self.last_blocking = False
-        # vlm async
-        self._vlm_inflight = False
-        self._vlm_lock = threading.Lock()
+        # d1 async
+        self._d1_inflight = False
+        self._d1_lock = threading.Lock()
         # bookkeeping
         self.last_ocr_at = 0.0
-        self.last_vlm_at = 0.0
+        self.last_d1_at = 0.0
         self.frames_processed = 0
 
     # public API
@@ -293,28 +293,28 @@ class Harness:
         print("[harness] starting OCR worker...")
         if not self.ocr.start():
             raise RuntimeError("OCR worker failed to start")
-        if self.use_real_vlm:
-            print("[harness] starting VLM worker (~30s for first load)...")
-            if not self.vlm.start():
-                raise RuntimeError("VLM worker failed to start")
+        if self.use_real_d1:
+            print("[harness] starting d1 worker (~30s for first load)...")
+            if not self.d1.start():
+                raise RuntimeError("d1 worker failed to start")
         else:
-            print("[harness] VLM disabled — using injected verdicts only")
+            print("[harness] d1 disabled — using injected verdicts only")
         print("[harness] workers ready")
 
     def reset_state(self):
         """Wipe the engine state so the next scenario starts clean.
 
-        Without this, residual VLM history / static-suppression bookkeeping
+        Without this, residual d1 history / static-suppression bookkeeping
         from one scenario leaks into the next and corrupts the measurements.
         """
         self.engine = DecisionEngine(self.p)
         self.last_blocking = False
         self.last_ocr_at = 0.0
-        self.last_vlm_at = 0.0
+        self.last_d1_at = 0.0
         with self.overlay_lock:
             self.overlay_text = None
-        with self._vlm_inject_lock:
-            self._vlm_inject = None
+        with self._d1_inject_lock:
+            self._d1_inject = None
         self._freeze_source = False
         self._log('reset_state', None)
 
@@ -322,25 +322,25 @@ class Harness:
         self.stop_event.set()
         with contextlib.suppress(Exception):
             self.ocr.kill()
-        if self.vlm:
+        if self.d1:
             with contextlib.suppress(Exception):
-                self.vlm.kill()
+                self.d1.kill()
 
-    def inject_vlm(self, verdict, confidence=0.75):
-        """Force the next VLM cycle (and any after) to use this verdict.
+    def inject_d1(self, verdict, confidence=0.75):
+        """Force the next d1 cycle (and any after) to use this verdict.
 
-        verdict: 'ad' / 'no-ad' / None (None reverts to real VLM model).
-        This bypasses the actual VLM model so we can drive the engine's
+        verdict: 'ad' / 'no-ad' / None (None reverts to real d1 model).
+        This bypasses the actual d1 model so we can drive the engine's
         sliding-window state machine deterministically. The injection
-        applies on every VLM_INTERVAL_S tick until cleared.
+        applies on every D1_INTERVAL_S tick until cleared.
         """
-        with self._vlm_inject_lock:
+        with self._d1_inject_lock:
             if verdict is None:
-                self._vlm_inject = None
+                self._d1_inject = None
             else:
                 assert verdict in ('ad', 'no-ad'), verdict
-                self._vlm_inject = (verdict == 'ad', confidence)
-        self._log('vlm_inject', {'verdict': verdict, 'confidence': confidence})
+                self._d1_inject = (verdict == 'ad', confidence)
+        self._log('d1_inject', {'verdict': verdict, 'confidence': confidence})
 
     def set_overlay(self, text):
         with self.overlay_lock:
@@ -412,28 +412,28 @@ class Harness:
                     'static_suppressed': self.engine.static_blocking_suppressed,
                 })
 
-            # VLM (rate-limited, async — call_lock prevents overlap).
+            # d1 (rate-limited, async — call_lock prevents overlap).
             # If a verdict has been injected, the engine sees the injection
             # without going through the real model; the real model is only
-            # called for logging/observability when use_real_vlm=True.
-            if (now - self.last_vlm_at) >= self.p['VLM_INTERVAL_S']:
-                self.last_vlm_at = now
-                with self._vlm_inject_lock:
-                    inject = self._vlm_inject
+            # called for logging/observability when use_real_d1=True.
+            if (now - self.last_d1_at) >= self.p['D1_INTERVAL_S']:
+                self.last_d1_at = now
+                with self._d1_inject_lock:
+                    inject = self._d1_inject
                 if inject is not None:
                     is_ad_inj, conf_inj = inject
-                    self.engine.on_vlm(is_ad_inj, conf_inj)
-                    self._log('vlm_injected', {
+                    self.engine.on_d1(is_ad_inj, conf_inj)
+                    self._log('d1_injected', {
                         'is_ad': is_ad_inj, 'confidence': conf_inj,
                     })
-                elif self.use_real_vlm:
-                    with self._vlm_lock:
-                        if not self._vlm_inflight:
-                            self._vlm_inflight = True
-                            path = '/dev/shm/test_vlm_frame.jpg'
+                elif self.use_real_d1:
+                    with self._d1_lock:
+                        if not self._d1_inflight:
+                            self._d1_inflight = True
+                            path = '/dev/shm/test_d1_frame.jpg'
                             cv2.imwrite(path, frame)
                             threading.Thread(
-                                target=self._do_vlm,
+                                target=self._do_d1,
                                 args=(path,),
                                 daemon=True,
                             ).start()
@@ -453,24 +453,24 @@ class Harness:
                 next_t = time.time()
         cap.release()
 
-    def _do_vlm(self, path):
+    def _do_d1(self, path):
         try:
-            is_ad, response, elapsed, confidence = self.vlm.detect_ad(path)
+            is_ad, response, elapsed, confidence = self.d1.detect_ad(path)
             if response and response.upper() in ('TIMEOUT', 'PENDING', 'KILLED'):
-                self._log('vlm_skip', {'response': response})
+                self._log('d1_skip', {'response': response})
             else:
-                self.engine.on_vlm(is_ad, confidence)
-                self._log('vlm', {
+                self.engine.on_d1(is_ad, confidence)
+                self._log('d1', {
                     'is_ad': is_ad,
                     'response': (response or '')[:30],
                     'elapsed': round(elapsed, 2),
                     'confidence': confidence,
                 })
         except Exception as e:
-            self._log('vlm_error', repr(e))
+            self._log('d1_error', repr(e))
         finally:
-            with self._vlm_lock:
-                self._vlm_inflight = False
+            with self._d1_lock:
+                self._d1_inflight = False
 
 
 # ---------------------------------------------------------------------------
@@ -490,7 +490,7 @@ def scenario_detect_recover(harness, text, hold_seconds, settle_after=2.0, deadl
     """One overlay-on / overlay-off cycle. Returns dict with timings.
 
     Also flags 'early_off' when blocking goes off DURING the hold (overlay
-    still on) — that's the static-suppression / VLM-no-ad / OCR-stop artifact
+    still on) — that's the static-suppression / d1-no-ad / OCR-stop artifact
     that produces a misleading recover=0.00 reading.
     """
     print(f"\n--- scenario: '{text}' on for {hold_seconds}s ---")
@@ -744,102 +744,102 @@ def scenario_real_pause_on_ad(harness, pause_seconds, ad_ends_during_pause=True,
             'detect': detect, 'recover': recover}
 
 
-def scenario_vlm_only_trigger(harness, deadline=20.0):
-    """No OCR overlay; inject VLM='ad' votes only. Measure how long until
-    vlm_ad_detected → True and blocking fires.
+def scenario_d1_only_trigger(harness, deadline=20.0):
+    """No OCR overlay; inject d1='ad' votes only. Measure how long until
+    d1_ad_detected → True and blocking fires.
 
-    With vlm_min_decisions=4 and VLM_INTERVAL=2s, theoretical floor is 8s
+    With d1_min_decisions=4 and D1_INTERVAL=2s, theoretical floor is 8s
     (4 votes × 2s). Plus the cycle wait → ~8-10s typical."""
-    print(f"\n--- scenario VLM_ONLY_TRIGGER: no OCR, inject VLM='ad' until block ---")
+    print(f"\n--- scenario D1_ONLY_TRIGGER: no OCR, inject d1='ad' until block ---")
     while harness.get_blocking():
         _wait_until(lambda: not harness.get_blocking(), timeout=20)
 
     harness.set_overlay(None)  # no OCR signal
-    harness.inject_vlm('ad', confidence=0.75)
+    harness.inject_d1('ad', confidence=0.75)
     t = time.time()
     detect = _wait_until(harness.get_blocking, timeout=deadline)
     if detect is None:
-        print(f"  ✗ DETECT FAILED — VLM didn't trigger blocking within {deadline}s")
+        print(f"  ✗ DETECT FAILED — d1 didn't trigger blocking within {deadline}s")
     else:
-        print(f"  detect (VLM-only): {detect:.2f}s")
+        print(f"  detect (d1-only): {detect:.2f}s")
     # cleanup
-    harness.inject_vlm(None)
+    harness.inject_d1(None)
     harness.set_overlay(None)
     time.sleep(2)
-    return {'kind': 'vlm_only_trigger', 'detect': detect}
+    return {'kind': 'd1_only_trigger', 'detect': detect}
 
 
-def scenario_vlm_only_recover(harness, deadline=30.0):
-    """Get VLM into ad_detected, then stop injecting ad votes (inject no-ad)
-    and measure how long until VLM clears.
+def scenario_d1_only_recover(harness, deadline=30.0):
+    """Get d1 into ad_detected, then stop injecting ad votes (inject no-ad)
+    and measure how long until d1 clears.
 
-    With vlm_stop_agreement=0.75 + hysteresis 0.10 = 0.85, after N ad votes
+    With d1_stop_agreement=0.75 + hysteresis 0.10 = 0.85, after N ad votes
     we need M no-ad votes such that M/(N+M) >= 0.85 → M >= 5.67*N. So with
     4 ad votes: ~23 no-ad votes ≈ 46s at 2s interval. Probably bad.
     """
-    print(f"\n--- scenario VLM_ONLY_RECOVER: build ad votes then flip to no-ad ---")
+    print(f"\n--- scenario D1_ONLY_RECOVER: build ad votes then flip to no-ad ---")
     while harness.get_blocking():
         _wait_until(lambda: not harness.get_blocking(), timeout=20)
 
     harness.set_overlay(None)
-    harness.inject_vlm('ad', confidence=0.75)
+    harness.inject_d1('ad', confidence=0.75)
     t_inj = time.time()
     detect = _wait_until(harness.get_blocking, timeout=20)
     if detect is None:
-        print(f"  ✗ failed to set up — couldn't get VLM-only block")
-        harness.inject_vlm(None)
-        return {'kind': 'vlm_only_recover', 'setup': 'fail'}
-    print(f"  set up VLM-only block in {detect:.2f}s")
+        print(f"  ✗ failed to set up — couldn't get d1-only block")
+        harness.inject_d1(None)
+        return {'kind': 'd1_only_recover', 'setup': 'fail'}
+    print(f"  set up d1-only block in {detect:.2f}s")
 
     # Now flip to no-ad votes; measure recovery
     t_flip = time.time()
-    harness.inject_vlm('no-ad', confidence=0.75)
+    harness.inject_d1('no-ad', confidence=0.75)
     recover = _wait_until(lambda: not harness.get_blocking(), timeout=deadline)
     if recover is None:
         print(f"  ✗ RECOVER FAILED after {deadline}s of no-ad votes")
     else:
-        print(f"  recover (VLM-only): {recover:.2f}s")
-    harness.inject_vlm(None)
+        print(f"  recover (d1-only): {recover:.2f}s")
+    harness.inject_d1(None)
     time.sleep(2)
-    return {'kind': 'vlm_only_recover', 'setup_detect': detect, 'recover': recover}
+    return {'kind': 'd1_only_recover', 'setup_detect': detect, 'recover': recover}
 
 
-def scenario_ocr_plus_vlm_corroborate(harness, deadline=15.0):
-    """OCR finds ad AND VLM votes ad. Both signals align — should fire fast
-    (OCR triggers, VLM corroborates → source = 'both')."""
-    print(f"\n--- scenario OCR+VLM corroborate: both fire ---")
+def scenario_ocr_plus_d1_corroborate(harness, deadline=15.0):
+    """OCR finds ad AND d1 votes ad. Both signals align — should fire fast
+    (OCR triggers, d1 corroborates → source = 'both')."""
+    print(f"\n--- scenario OCR+d1 corroborate: both fire ---")
     while harness.get_blocking():
         _wait_until(lambda: not harness.get_blocking(), timeout=20)
 
-    harness.inject_vlm('ad', confidence=0.75)
+    harness.inject_d1('ad', confidence=0.75)
     harness.set_overlay('AD 0:15')
     t = time.time()
     detect = _wait_until(harness.get_blocking, timeout=deadline)
     print(f"  detect: {detect}")
-    # let the VLM corroboration accumulate (4+ votes → vlm_ad_detected=True)
+    # let the d1 corroboration accumulate (4+ votes → d1_ad_detected=True)
     time.sleep(10)
     # Now check the source
     src = harness.engine.blocking_source
-    vlm_det = harness.engine.vlm_ad_detected
+    d1_det = harness.engine.d1_ad_detected
     ocr_det = harness.engine.ocr_ad_detected
-    print(f"  after 10s: ocr_ad_detected={ocr_det}, vlm_ad_detected={vlm_det}, source={src}")
+    print(f"  after 10s: ocr_ad_detected={ocr_det}, d1_ad_detected={d1_det}, source={src}")
     # cleanup
-    harness.inject_vlm(None)
+    harness.inject_d1(None)
     harness.set_overlay(None)
     recover = _wait_until(lambda: not harness.get_blocking(), timeout=deadline)
     print(f"  recover (after both stop): {recover}")
     time.sleep(2)
-    return {'kind': 'ocr_vlm_corroborate', 'detect': detect, 'source_after_10s': src,
-            'vlm_detected_after_10s': vlm_det, 'recover': recover}
+    return {'kind': 'ocr_d1_corroborate', 'detect': detect, 'source_after_10s': src,
+            'd1_detected_after_10s': d1_det, 'recover': recover}
 
 
-def scenario_ocr_only_vlm_dissents(harness, deadline=15.0):
-    """OCR finds ad. VLM votes no-ad. Blocking must persist via OCR."""
-    print(f"\n--- scenario OCR-only + VLM dissents: OCR triggers, VLM disagrees ---")
+def scenario_ocr_only_d1_dissents(harness, deadline=15.0):
+    """OCR finds ad. d1 votes no-ad. Blocking must persist via OCR."""
+    print(f"\n--- scenario OCR-only + d1 dissents: OCR triggers, d1 disagrees ---")
     while harness.get_blocking():
         _wait_until(lambda: not harness.get_blocking(), timeout=20)
 
-    harness.inject_vlm('no-ad', confidence=0.75)
+    harness.inject_d1('no-ad', confidence=0.75)
     harness.set_overlay('AD 0:15')
     t = time.time()
     detect = _wait_until(harness.get_blocking, timeout=deadline)
@@ -847,76 +847,76 @@ def scenario_ocr_only_vlm_dissents(harness, deadline=15.0):
     # blocking should still be on after 8s (OCR keeps matching)
     time.sleep(8)
     still_on = harness.get_blocking()
-    print(f"  after 8s of OCR-yes / VLM-no: blocking={still_on}")
+    print(f"  after 8s of OCR-yes / d1-no: blocking={still_on}")
     # cleanup
-    harness.inject_vlm(None)
+    harness.inject_d1(None)
     harness.set_overlay(None)
     recover = _wait_until(lambda: not harness.get_blocking(), timeout=deadline)
     print(f"  recover: {recover}")
     time.sleep(2)
-    return {'kind': 'ocr_yes_vlm_no', 'detect': detect, 'still_on_at_8s': still_on,
+    return {'kind': 'ocr_yes_d1_no', 'detect': detect, 'still_on_at_8s': still_on,
             'recover': recover}
 
 
-def scenario_vlm_stuck_after_pause(harness, pause_seconds=6, deadline=20.0):
-    """The user-reported case but at the VLM layer: ad detected (OCR+VLM),
+def scenario_d1_stuck_after_pause(harness, pause_seconds=6, deadline=20.0):
+    """The user-reported case but at the d1 layer: ad detected (OCR+d1),
     user pauses, ad ends offscreen during pause, user unpauses on real
-    content. Does VLM's sliding-window history keep blocking active?"""
-    print(f"\n--- scenario VLM_STUCK_AFTER_PAUSE: build block, pause {pause_seconds}s, unpause to clean content ---")
+    content. Does d1's sliding-window history keep blocking active?"""
+    print(f"\n--- scenario D1_STUCK_AFTER_PAUSE: build block, pause {pause_seconds}s, unpause to clean content ---")
     while harness.get_blocking():
         _wait_until(lambda: not harness.get_blocking(), timeout=20)
 
-    # Set up: both OCR and VLM say ad
-    harness.inject_vlm('ad', confidence=0.75)
+    # Set up: both OCR and d1 say ad
+    harness.inject_d1('ad', confidence=0.75)
     harness.set_overlay('AD 0:15')
     detect = _wait_until(harness.get_blocking, timeout=deadline)
     print(f"  initial detect: {detect}")
 
-    # Let VLM accumulate ad votes (4+) so it's truly vlm_ad_detected=True
+    # Let d1 accumulate ad votes (4+) so it's truly d1_ad_detected=True
     time.sleep(10)
-    print(f"  before pause: vlm_ad_detected={harness.engine.vlm_ad_detected}, "
-          f"history={len(harness.engine.vlm_decision_history)} entries")
+    print(f"  before pause: d1_ad_detected={harness.engine.d1_ad_detected}, "
+          f"history={len(harness.engine.d1_decision_history)} entries")
 
     # User pauses
     harness.freeze_source(True)
     time.sleep(pause_seconds)
 
     # Unpause: simulate "ad ended during pause" — clear OCR overlay AND
-    # flip VLM injection to no-ad
+    # flip d1 injection to no-ad
     t_unpause = time.time()
     harness.freeze_source(False)
     harness.set_overlay(None)
-    harness.inject_vlm('no-ad', confidence=0.75)
+    harness.inject_d1('no-ad', confidence=0.75)
 
     recover = _wait_until(lambda: not harness.get_blocking(), timeout=deadline)
     if recover is not None:
         print(f"  recover after unpause: {recover:.2f}s")
     else:
         print(f"  ✗ RECOVER FAILED after {deadline}s")
-    harness.inject_vlm(None)
+    harness.inject_d1(None)
     time.sleep(2)
-    return {'kind': 'vlm_stuck_after_pause', 'pause_seconds': pause_seconds,
+    return {'kind': 'd1_stuck_after_pause', 'pause_seconds': pause_seconds,
             'detect': detect, 'recover': recover}
 
 
 def run_round5(harness):
-    """Round 5: VLM state machine via injected verdicts.
+    """Round 5: d1 state machine via injected verdicts.
 
     State is reset between scenarios so they don't pollute each other.
     """
-    print("\n=== ROUND 5: VLM state machine (injected verdicts) ===")
+    print("\n=== ROUND 5: d1 state machine (injected verdicts) ===")
     out = []
     for fn in [
-        scenario_vlm_only_trigger,
-        scenario_vlm_only_recover,
-        scenario_ocr_plus_vlm_corroborate,
-        scenario_ocr_only_vlm_dissents,
+        scenario_d1_only_trigger,
+        scenario_d1_only_recover,
+        scenario_ocr_plus_d1_corroborate,
+        scenario_ocr_only_d1_dissents,
     ]:
         harness.reset_state()
         out.append(fn(harness))
     for ps in [3, 6, 15]:
         harness.reset_state()
-        out.append(scenario_vlm_stuck_after_pause(harness, pause_seconds=ps))
+        out.append(scenario_d1_stuck_after_pause(harness, pause_seconds=ps))
     print("\n=== ROUND 5 SUMMARY ===")
     for r in out:
         print(r)
@@ -928,7 +928,7 @@ def run_round5(harness):
 def scenario_user_bug_pause_on_ad(harness, deadline=15.0):
     """Recreate the user's scenario:
 
-      - Real ad detected (OCR + VLM agree), blocking on for ~5s
+      - Real ad detected (OCR + d1 agree), blocking on for ~5s
       - User pauses (3s — long enough to fire static suppression at the
         2.5s STATIC_TIME_THRESHOLD default, short enough to see the
         post-cooldown re-check behavior)
@@ -943,7 +943,7 @@ def scenario_user_bug_pause_on_ad(harness, deadline=15.0):
     print(f"\n--- USER BUG SCENARIO: 5s ad → 3s pause-during-ad → unpause to clean content ---")
 
     # Phase 1: ad starts, both signals say ad
-    harness.inject_vlm('ad', confidence=0.75)
+    harness.inject_d1('ad', confidence=0.75)
     harness.set_overlay('AD 0:15')
     detect = _wait_until(harness.get_blocking, timeout=deadline)
     print(f"  detect: {detect}")
@@ -959,7 +959,7 @@ def scenario_user_bug_pause_on_ad(harness, deadline=15.0):
     t_unpause = time.time()
     harness.freeze_source(False)
     harness.set_overlay(None)
-    harness.inject_vlm('no-ad', confidence=0.75)
+    harness.inject_d1('no-ad', confidence=0.75)
 
     # Measure: how long after unpause does the SCREEN actually become unblocked?
     recover = _wait_until(lambda: not harness.get_blocking(), timeout=deadline)
@@ -979,19 +979,19 @@ def scenario_user_bug_pause_on_ad(harness, deadline=15.0):
         print(f"  ⚠ phantom RE-BLOCK at {re_block_at:.2f}s after unpause "
               f"(this is the user-reported bug)")
 
-    harness.inject_vlm(None)
+    harness.inject_d1(None)
     time.sleep(2)
     return {'kind': 'user_bug', 'detect': detect, 'recover_after_unpause': recover,
             'phantom_re_block_at': re_block_at}
 
 
-def scenario_no_ad_no_vlm_no_block(harness, hold=15.0):
+def scenario_no_ad_no_d1_no_block(harness, hold=15.0):
     """False-positive resistance: BBB plays for 15s with no overlay and no
-    VLM injection. Blocking must stay off the entire time."""
+    d1 injection. Blocking must stay off the entire time."""
     harness.reset_state()
-    print(f"\n--- scenario NO_AD_NO_VLM: {hold}s of clean BBB, must stay unblocked ---")
+    print(f"\n--- scenario NO_AD_NO_D1: {hold}s of clean BBB, must stay unblocked ---")
     harness.set_overlay(None)
-    harness.inject_vlm(None)
+    harness.inject_d1(None)
     end_at = time.time() + hold
     blocked_at = None
     while time.time() < end_at:
@@ -1003,16 +1003,16 @@ def scenario_no_ad_no_vlm_no_block(harness, hold=15.0):
         print(f"  ✓ stayed clean for {hold}s (no false-positive blocking)")
     else:
         print(f"  ✗ FALSE POSITIVE: blocked at {blocked_at:.2f}s")
-    return {'kind': 'no_ad_no_vlm', 'hold': hold, 'false_positive_at': blocked_at}
+    return {'kind': 'no_ad_no_d1', 'hold': hold, 'false_positive_at': blocked_at}
 
 
-def scenario_realistic_multi_ad_with_vlm(harness, deadline=15.0):
-    """3-ad break with both OCR overlay AND VLM injection 'ad' throughout
+def scenario_realistic_multi_ad_with_d1(harness, deadline=15.0):
+    """3-ad break with both OCR overlay AND d1 injection 'ad' throughout
     the break. Mirrors what production sees on a real Netflix/Hulu break:
-    OCR sees the timestamp + 'Skip Ad', VLM sees the visual ad content."""
+    OCR sees the timestamp + 'Skip Ad', d1 sees the visual ad content."""
     harness.reset_state()
-    print(f"\n--- scenario REALISTIC_MULTI_AD: 3-ad break with VLM corroborating ---")
-    harness.inject_vlm('ad', confidence=0.75)
+    print(f"\n--- scenario REALISTIC_MULTI_AD: 3-ad break with d1 corroborating ---")
+    harness.inject_d1('ad', confidence=0.75)
     sequence = [('AD 1 of 3 - 0:15', 8), (None, 0.5),
                 ('AD 2 of 3 - 0:10', 6), (None, 0.5),
                 ('AD 3 of 3 - 0:08', 5)]
@@ -1038,22 +1038,22 @@ def scenario_realistic_multi_ad_with_vlm(harness, deadline=15.0):
             time.sleep(0.05)
     # End the break
     harness.set_overlay(None)
-    harness.inject_vlm('no-ad', confidence=0.75)
+    harness.inject_d1('no-ad', confidence=0.75)
     recover = _wait_until(lambda: not harness.get_blocking(), timeout=deadline)
     print(f"  recover after break end: {recover:.2f}s  (source was {harness.engine.blocking_source or 'cleared'})")
-    harness.inject_vlm(None)
+    harness.inject_d1(None)
     time.sleep(2)
     return {'kind': 'realistic_multi_ad', 'detects': detect_latencies,
             'flaps': flap_count, 'recover': recover,
             'total_break': time.time() - t_break}
 
 
-def scenario_long_ad_with_vlm(harness, deadline=15.0):
-    """30s ad with both OCR + VLM. Should stay blocked the full 30s
+def scenario_long_ad_with_d1(harness, deadline=15.0):
+    """30s ad with both OCR + d1. Should stay blocked the full 30s
     without spurious early-off."""
     harness.reset_state()
-    print(f"\n--- scenario LONG_AD_WITH_VLM: 30s sustained ad + VLM corroborating ---")
-    harness.inject_vlm('ad', confidence=0.75)
+    print(f"\n--- scenario LONG_AD_WITH_D1: 30s sustained ad + d1 corroborating ---")
+    harness.inject_d1('ad', confidence=0.75)
     harness.set_overlay('AD 0:30')
     detect = _wait_until(harness.get_blocking, timeout=deadline)
     print(f"  detect: {detect}")
@@ -1070,22 +1070,22 @@ def scenario_long_ad_with_vlm(harness, deadline=15.0):
         time.sleep(0.05)
     print(f"  flaps during 30s: {flap_count}")
     harness.set_overlay(None)
-    harness.inject_vlm('no-ad', confidence=0.75)
+    harness.inject_d1('no-ad', confidence=0.75)
     recover = _wait_until(lambda: not harness.get_blocking(), timeout=deadline)
     print(f"  recover: {recover}")
-    harness.inject_vlm(None)
+    harness.inject_d1(None)
     time.sleep(2)
-    return {'kind': 'long_ad_with_vlm', 'detect': detect, 'flaps': flap_count,
+    return {'kind': 'long_ad_with_d1', 'detect': detect, 'flaps': flap_count,
             'recover': recover}
 
 
 def run_round7(harness):
-    """Round 7: realistic production scenarios with both OCR + VLM signals."""
+    """Round 7: realistic production scenarios with both OCR + d1 signals."""
     print("\n=== ROUND 7: realistic production-shaped scenarios ===")
     out = []
-    out.append(scenario_no_ad_no_vlm_no_block(harness, hold=15))
-    out.append(scenario_realistic_multi_ad_with_vlm(harness))
-    out.append(scenario_long_ad_with_vlm(harness))
+    out.append(scenario_no_ad_no_d1_no_block(harness, hold=15))
+    out.append(scenario_realistic_multi_ad_with_d1(harness))
+    out.append(scenario_long_ad_with_d1(harness))
     print("\n=== ROUND 7 SUMMARY ===")
     for r in out:
         print(r)

@@ -191,11 +191,11 @@ class TestMinusThermalSwap(unittest.TestCase):
         m.ad_blocker = MagicMock()
         # Production defaults (mirrors __init__)
         m.OCR_STOP_THRESHOLD = 2
-        m.VLM_STOP_THRESHOLD = 2
+        m.D1_STOP_THRESHOLD = 2
         m.MIN_BLOCKING_DURATION_BASE = 3.0
         m.MIN_BLOCKING_DURATION_FLOOR_OCR = 1.0
         m.MIN_BLOCKING_DURATION_FLOOR_BOTH = 1.5
-        m.MIN_BLOCKING_DURATION_FLOOR_VLM = 0.5
+        m.MIN_BLOCKING_DURATION_FLOOR_D1 = 0.5
         return m
 
     def test_enter_swaps_all_params(self):
@@ -207,9 +207,9 @@ class TestMinusThermalSwap(unittest.TestCase):
         self.assertEqual(m.OCR_STOP_THRESHOLD,
                          type(m).THERMAL_DEGRADED_PARAMS['OCR_STOP_THRESHOLD'])
         self.assertGreater(m.OCR_STOP_THRESHOLD, 3)
-        self.assertEqual(m.VLM_STOP_THRESHOLD, 3)
+        self.assertEqual(m.D1_STOP_THRESHOLD, 3)
         self.assertEqual(m.MIN_BLOCKING_DURATION_BASE, 5.0)
-        self.assertEqual(m.MIN_BLOCKING_DURATION_FLOOR_VLM, 1.5)
+        self.assertEqual(m.MIN_BLOCKING_DURATION_FLOOR_D1, 1.5)
         m.ad_blocker.set_thermal_fps_cap.assert_called_once_with(True)
 
     def test_exit_restores_exact_originals(self):
@@ -218,11 +218,11 @@ class TestMinusThermalSwap(unittest.TestCase):
         m._on_thermal_change(False, {'temp_c': 70, 'throttled': False})
         self.assertFalse(m.thermal_degraded)
         self.assertEqual(m.OCR_STOP_THRESHOLD, 2)
-        self.assertEqual(m.VLM_STOP_THRESHOLD, 2)
+        self.assertEqual(m.D1_STOP_THRESHOLD, 2)
         self.assertEqual(m.MIN_BLOCKING_DURATION_BASE, 3.0)
         self.assertEqual(m.MIN_BLOCKING_DURATION_FLOOR_OCR, 1.0)
         self.assertEqual(m.MIN_BLOCKING_DURATION_FLOOR_BOTH, 1.5)
-        self.assertEqual(m.MIN_BLOCKING_DURATION_FLOOR_VLM, 0.5)
+        self.assertEqual(m.MIN_BLOCKING_DURATION_FLOOR_D1, 0.5)
         self.assertIsNone(m._thermal_saved_params)
         m.ad_blocker.set_thermal_fps_cap.assert_called_with(False)
 
@@ -402,11 +402,11 @@ class TestThermalCaptureFps(unittest.TestCase):
         m._thermal_saved_params = None
         m.ad_blocker = MagicMock()
         m.OCR_STOP_THRESHOLD = 2
-        m.VLM_STOP_THRESHOLD = 2
+        m.D1_STOP_THRESHOLD = 2
         m.MIN_BLOCKING_DURATION_BASE = 3.0
         m.MIN_BLOCKING_DURATION_FLOOR_OCR = 1.0
         m.MIN_BLOCKING_DURATION_FLOOR_BOTH = 1.5
-        m.MIN_BLOCKING_DURATION_FLOOR_VLM = 0.5
+        m.MIN_BLOCKING_DURATION_FLOOR_D1 = 0.5
         m.THERMAL_CAPTURE_FPS = 30
         m._system_settings = {"capture_fps": 0}   # adaptive mode (opt-in since 2026-10-18)
         m.CAPTURE_FPS_SWITCH_MIN_S = 600.0

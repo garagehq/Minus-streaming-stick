@@ -1146,7 +1146,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
     text-shadow: 0 0 5px rgba(0, 255, 65, 0.5);
 }
 
-.detection-source.vlm,
+.detection-source.d1,
 .detection-source.d1 {
     border: 1px solid var(--purple);
     color: var(--purple);
@@ -2029,8 +2029,8 @@ input:checked + .toggle-slider:before {
     text-align: center;
 }
 
-/* VLM Status */
-.vlm-status {
+/* d1 Status */
+.d1-status {
     margin-top: 0.5rem;
     padding: 0.5rem;
     background: var(--bg-secondary);
@@ -2038,11 +2038,11 @@ input:checked + .toggle-slider:before {
     font-size: 0.8rem;
 }
 
-.vlm-status .status-text {
+.d1-status .status-text {
     color: var(--text-secondary);
 }
 
-.vlm-status #vlm-status-text {
+.d1-status #d1-status-text {
     color: var(--accent);
     font-weight: 500;
 }
@@ -2620,7 +2620,7 @@ input:checked + .toggle-slider:before {
     text-shadow: none;
 }
 
-[data-theme="light"] .detection-source.vlm,
+[data-theme="light"] .detection-source.d1,
 [data-theme="light"] .detection-source.d1 {
     text-shadow: none;
 }

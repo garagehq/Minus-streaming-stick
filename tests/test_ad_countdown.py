@@ -508,7 +508,7 @@ class TestVetoAppliesToEverySource(unittest.TestCase):
     def test_veto_runs_before_the_per_source_branches(self):
         body = self._body()
         veto = body.index('_ad_clock_says_playing')
-        branch = body.index('should_stop = vlm_says_stop')
+        branch = body.index('should_stop = d1_says_stop')
         self.assertLess(veto, branch,
                         'the veto must precede d1/OCR/both branches')
 

@@ -243,43 +243,43 @@ class TestCaptureCadence(unittest.TestCase):
 class TestOCRDegradedFallback(unittest.TestCase):
     """A permanently wedged OCR must not hold an OCR-source block forever."""
 
-    def _minus(self, streak, vlm_no_ad):
+    def _minus(self, streak, d1_no_ad):
         from minus import Minus
         m = Minus.__new__(Minus)
         m.OCR_DEGRADED_STREAK = 3
-        m.VLM_STOP_THRESHOLD = 2
+        m.D1_STOP_THRESHOLD = 2
         m.ocr_failure_streak = streak
-        m.vlm_no_ad_count = vlm_no_ad
+        m.d1_no_ad_count = d1_no_ad
         return m
 
     def _should_stop(self, m, ocr_says_stop=False):
-        vlm_says_stop = m.vlm_no_ad_count >= m.VLM_STOP_THRESHOLD
+        d1_says_stop = m.d1_no_ad_count >= m.D1_STOP_THRESHOLD
         should_stop = ocr_says_stop
         if (not should_stop
                 and m.ocr_failure_streak >= m.OCR_DEGRADED_STREAK
-                and vlm_says_stop):
+                and d1_says_stop):
             should_stop = True
         return should_stop
 
     def test_healthy_ocr_keeps_authority(self):
         """d1 dissent must not end an OCR-source block while OCR still works."""
-        m = self._minus(streak=0, vlm_no_ad=5)
+        m = self._minus(streak=0, d1_no_ad=5)
         self.assertFalse(self._should_stop(m))
 
     def test_brief_failure_streak_keeps_authority(self):
-        m = self._minus(streak=2, vlm_no_ad=5)
+        m = self._minus(streak=2, d1_no_ad=5)
         self.assertFalse(self._should_stop(m))
 
-    def test_degraded_ocr_defers_to_vlm(self):
-        m = self._minus(streak=3, vlm_no_ad=2)
+    def test_degraded_ocr_defers_to_d1(self):
+        m = self._minus(streak=3, d1_no_ad=2)
         self.assertTrue(self._should_stop(m))
 
-    def test_degraded_ocr_still_needs_vlm_to_agree(self):
-        m = self._minus(streak=10, vlm_no_ad=1)
+    def test_degraded_ocr_still_needs_d1_to_agree(self):
+        m = self._minus(streak=10, d1_no_ad=1)
         self.assertFalse(self._should_stop(m))
 
     def test_ocr_stop_still_wins_regardless(self):
-        m = self._minus(streak=0, vlm_no_ad=0)
+        m = self._minus(streak=0, d1_no_ad=0)
         self.assertTrue(self._should_stop(m, ocr_says_stop=True))
 
 

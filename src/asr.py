@@ -8,7 +8,7 @@ Role in the detection stack:
 
 ASR is intentionally NOT a primary trigger. It only:
   (1) CONFIRMS a d1-alone block when marketing keywords are heard
-      (becomes blocking_source "vlm+asr" — higher confidence label).
+      (becomes blocking_source "d1+asr" — higher confidence label).
   (2) VETOES a d1-alone block start, OR force-stops an active d1-only
       block, when the audio is clearly show dialog with no marketing
       language (zero marker hits over the rolling window).

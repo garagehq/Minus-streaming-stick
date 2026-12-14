@@ -113,7 +113,7 @@ class TestBlockStartsWithCleanEvidence(unittest.TestCase):
         anchor = 'logger.warning(f"AD BLOCKING STARTED'
         seg = body[body.index('if should_start:'):body.index(anchor)]
         self.assertIn('self.ocr_no_ad_count = 0', seg)
-        self.assertIn('self.vlm_no_ad_count = 0', seg)
+        self.assertIn('self.d1_no_ad_count = 0', seg)
 
     def test_counters_cleared_before_the_block_is_announced(self):
         """Ordering matters: clear the tally, then start."""

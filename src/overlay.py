@@ -649,31 +649,31 @@ class SystemNotification(NotificationOverlay):
         # Scale increased 20% from 2 to 3
         self._scale = 3
 
-    def show_vlm_loading(self):
+    def show_d1_loading(self):
         """Show d1 loading notification."""
         try:
-            from config import D1_MODEL_LABEL as VLM_MODEL_NAME
+            from config import D1_MODEL_LABEL as D1_MODEL_NAME
         except Exception:
-            VLM_MODEL_NAME = "d1 model"
-        text = f"[ LOADING D1 ]\n\n{VLM_MODEL_NAME}"
+            D1_MODEL_NAME = "d1 model"
+        text = f"[ LOADING D1 ]\n\n{D1_MODEL_NAME}"
         self.show(text, duration=None)
 
-    def show_vlm_ready(self):
+    def show_d1_ready(self):
         """Show d1 ready notification (auto-hides)."""
         text = "[ D1 READY ]\n\nDETECTION ACTIVE"
         self.show(text, duration=5.0)
 
-    def show_vlm_failed(self):
+    def show_d1_failed(self):
         """Show d1 load failure notification (auto-hides)."""
         text = "[ D1 FAILED ]\n\nOCR-ONLY MODE"
         self.show(text, duration=8.0)
 
-    def show_vlm_unloading(self):
+    def show_d1_unloading(self):
         """Show d1 unloading notification."""
         text = "[ UNLOADING D1 ]\n\nReleasing NPU..."
         self.show(text, duration=None)
 
-    def show_vlm_disabled(self):
+    def show_d1_disabled(self):
         """Show d1 disabled notification (auto-hides)."""
         text = "[ D1 DISABLED ]\n\nOCR-ONLY MODE"
         self.show(text, duration=5.0)
