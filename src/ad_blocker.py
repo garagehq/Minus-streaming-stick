@@ -2638,8 +2638,14 @@ class DRMAdBlocker:
             self._stop_debug_thread()
             self._clear_ad_countdown()
             # Keep the locked content kind valid for the cooldown window so
-            # a fresh ad shortly after this one reuses the same style.
-            self._content_kind_lock_until = time.time() + self.CONTENT_KIND_COOLDOWN_SECONDS
+            # a fresh ad shortly after this one reuses the same style. Only
+            # when a block actually ended: the detection loop calls hide()
+            # on every cycle with nothing showing, and renewing the window
+            # there meant it never lapsed -- the first style rolled after a
+            # restart was reused for every ad until the next restart (photos
+            # all night, 2026-12-12; 227 of 230 blocks "reused" over 2 days).
+            if was_visible:
+                self._content_kind_lock_until = time.time() + self.CONTENT_KIND_COOLDOWN_SECONDS
 
             if self._current_block_start:
                 self._total_blocking_time += time.time() - self._current_block_start

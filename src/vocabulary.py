@@ -1,7 +1,7 @@
 """
 Spanish vocabulary for the ad-block overlay.
 
-1291 words and phrases, 5062 example sentences. Each entry is
+1491 words and phrases, 5662 example sentences. Each entry is
     (spanish, pronunciation, english, (example, example, ...))
 Pronunciation: simplified phonetics, the stressed syllable in CAPITALS.
 Each showing picks two of an entry's examples at random, and vocab_picker's
@@ -7661,6 +7661,1008 @@ SPANISH_VOCABULARY = [
         'La confianza se gana poco a poco.',
         'Tienes que tener confianza en ti.',
         '¿Hay confianza entre ustedes?',
+    )),
+    # 2026-12-13: 200 more (money, travel, home, work, school, media,
+    # feelings, family, sports, outdoors, connectors and set phrases).
+    ('tener ganas de', 'teh-NEHR GAH-nahs deh', 'to feel like (doing)', (
+        'Tengo ganas de ir a la playa.',
+        '¿Tienes ganas de bailar?',
+        'No tenía ganas de cocinar anoche.',
+    )),
+    ('el ahorro', 'ehl ah-OH-rroh', 'savings', (
+        'Tengo algunos ahorros en el banco.',
+        'El ahorro es importante.',
+        'Gastamos los ahorros en el viaje.',
+    )),
+    ('la herencia', 'lah eh-REHN-syah', 'inheritance, heritage', (
+        'Recibió una herencia de su abuelo.',
+        'La herencia cultural es muy rica.',
+        'No hubo pelea por la herencia.',
+    )),
+    ('la deuda', 'lah DEH-oo-dah', 'debt', (
+        'Por fin pagué mi deuda.',
+        'Tiene muchas deudas con el banco.',
+        'Vivir sin deudas es un alivio.',
+    )),
+    ('la ganga', 'lah GAHN-gah', 'bargain', (
+        '¡Estos zapatos fueron una ganga!',
+        'En el mercado hay muchas gangas.',
+        'Buscamos gangas en internet.',
+    )),
+    ('la glorieta', 'lah gloh-RYEH-tah', 'roundabout', (
+        'Toma la segunda salida en la glorieta.',
+        'Hay una fuente en la glorieta.',
+        'Me perdí en la glorieta.',
+    )),
+    ('la escala', 'lah ehs-KAH-lah', 'layover; scale', (
+        'El vuelo tiene una escala en Lima.',
+        'Prefiero vuelos sin escala.',
+        'Hicimos escala en Madrid.',
+    )),
+    ('facturar', 'fahk-too-RAR', 'to check in (luggage)', (
+        'Tenemos que facturar las maletas.',
+        '¿Vas a facturar esa mochila?',
+        'Facturé la maleta en el aeropuerto.',
+    )),
+    ('el equipaje de mano', 'ehl eh-kee-PAH-heh deh MAH-noh', 'carry-on luggage', (
+        'Solo llevo equipaje de mano.',
+        'El equipaje de mano pesa poco.',
+        '¿Cabe esto en el equipaje de mano?',
+    )),
+    ('la reserva', 'lah rreh-SEHR-bah', 'reservation', (
+        'Tengo una reserva a las ocho.',
+        'Cancelaron nuestra reserva.',
+        '¿A nombre de quién está la reserva?',
+    )),
+    ('el madrugador', 'ehl mah-droo-gah-DOR', 'early riser', (
+        'Mi padre es muy madrugador.',
+        'Los madrugadores ven el amanecer.',
+        'No soy nada madrugadora.',
+    )),
+    ('la siesta', 'lah SYEHS-tah', 'nap', (
+        'Siempre duermo la siesta.',
+        'Una siesta corta da energía.',
+        'El niño no quiere hacer la siesta.',
+    )),
+    ('el insomnio', 'ehl een-SOHM-nyoh', 'insomnia', (
+        'El café me da insomnio.',
+        'Sufro de insomnio desde hace meses.',
+        'El insomnio me deja agotado.',
+    )),
+    ('bostezar', 'bohs-teh-SAR', 'to yawn', (
+        'No dejas de bostezar.',
+        'Bostecé durante toda la reunión.',
+        'Bostezar es contagioso.',
+    )),
+    ('el despertador', 'ehl dehs-pehr-tah-DOR', 'alarm clock', (
+        'No sonó el despertador.',
+        'Pon el despertador a las seis.',
+        'Apagué el despertador sin querer.',
+    )),
+    ('la cita', 'lah SEE-tah', 'appointment; date', (
+        'Tengo cita con el médico.',
+        '¿Cómo fue tu primera cita?',
+        'Cambié la cita para el viernes.',
+    )),
+    ('la venda', 'lah BEHN-dah', 'bandage', (
+        'Ponte una venda en la herida.',
+        'Llevaba una venda en el brazo.',
+        'Necesito vendas nuevas.',
+    )),
+    ('el dolor de cabeza', 'ehl doh-LOR deh kah-BEH-sah', 'headache', (
+        'Tengo dolor de cabeza.',
+        'El ruido me da dolor de cabeza.',
+        'Se me quitó el dolor de cabeza.',
+    )),
+    ('mejorarse', 'meh-hoh-RAR-seh', 'to get better', (
+        '¡Que te mejores pronto!',
+        'Mi madre ya se mejoró.',
+        'Me mejoré con el descanso.',
+    )),
+    ('el ombligo', 'ehl ohm-BLEE-goh', 'belly button', (
+        'El bebé se mira el ombligo.',
+        'Se cree el ombligo del mundo.',
+        'Tiene un tatuaje cerca del ombligo.',
+    )),
+    ('la pestaña', 'lah pehs-TAH-nyah', 'eyelash; tab', (
+        'Pide un deseo con la pestaña.',
+        'Tiene pestañas muy largas.',
+        'Abre una pestaña nueva.',
+    )),
+    ('estar como pez en el agua', 'ehs-TAR KOH-moh pehs ehn ehl AH-gwah', "to be in one's element", (
+        'En la cocina está como pez en el agua.',
+        'Con niños estoy como pez en el agua.',
+        'Se sintió como pez en el agua.',
+    )),
+    ('volver a', 'bohl-BEHR ah', 'to (do) again', (
+        'Vuelve a intentarlo.',
+        'No volveré a llegar tarde.',
+        'Volvimos a vernos en junio.',
+    )),
+    ('hacerse', 'ah-SEHR-seh', 'to become (by effort)', (
+        'Se hizo médica a los treinta.',
+        'Nos hicimos amigos en el colegio.',
+        'Quiere hacerse famoso.',
+    )),
+    ('volverse', 'bohl-BEHR-seh', 'to become (a change)', (
+        'Se volvió muy serio.',
+        'La ciudad se ha vuelto cara.',
+        'Me estoy volviendo loco.',
+    )),
+    ('hacer cola', 'ah-SEHR KOH-lah', 'to wait in line', (
+        'Hicimos cola una hora.',
+        'Odio hacer cola en el banco.',
+        '¿Hay que hacer cola aquí?',
+    )),
+    ('darse cuenta de', 'DAR-seh KWEHN-tah deh', 'to realize', (
+        'Me di cuenta del error tarde.',
+        '¿Te das cuenta de lo que dices?',
+        'No se dio cuenta de nada.',
+    )),
+    ('el desafío', 'ehl deh-sah-FEE-oh', 'challenge', (
+        'Aprender chino es un gran desafío.',
+        'Aceptamos el desafío.',
+        'Cada día trae un desafío nuevo.',
+    )),
+    ('el logro', 'ehl LOH-groh', 'achievement', (
+        'Terminar la carrera fue un logro.',
+        'Celebramos tus logros.',
+        'Es el mayor logro del equipo.',
+    )),
+    ('el ascenso', 'ehl ah-SEHN-soh', 'promotion; ascent', (
+        'Le dieron un ascenso.',
+        'Espero un ascenso este año.',
+        'El ascenso a la montaña fue duro.',
+    )),
+    ('la jubilación', 'lah hoo-bee-lah-SYOHN', 'retirement', (
+        'Mi padre disfruta su jubilación.',
+        'Ahorra para la jubilación.',
+        'Le quedan dos años para la jubilación.',
+    )),
+    ('el compañero de trabajo', 'ehl kohm-pah-NYEH-roh deh trah-BAH-hoh', 'coworker', (
+        'Mi compañero de trabajo es simpático.',
+        'Comí con mis compañeros de trabajo.',
+        'Es mi compañera de trabajo.',
+    )),
+    ('el sindicato', 'ehl seen-dee-KAH-toh', 'labor union', (
+        'El sindicato pidió mejores sueldos.',
+        'Se afilió al sindicato.',
+        'Hubo una huelga del sindicato.',
+    )),
+    ('la huelga', 'lah WEHL-gah', 'strike', (
+        'Hay huelga de metro hoy.',
+        'Los médicos están en huelga.',
+        'La huelga duró una semana.',
+    )),
+    ('la red social', 'lah rrehd soh-SYAHL', 'social network', (
+        'Paso poco tiempo en redes sociales.',
+        'Lo vi en una red social.',
+        'Cerré mi cuenta en esa red social.',
+    )),
+    ('el vecindario', 'ehl beh-seen-DAH-ryoh', 'neighborhood', (
+        'Es un vecindario tranquilo.',
+        'Conozco a todo el vecindario.',
+        'Abrieron una panadería en el vecindario.',
+    )),
+    ('el inquilino', 'ehl een-kee-LEE-noh', 'tenant', (
+        'El inquilino paga a tiempo.',
+        'Buscamos un inquilino nuevo.',
+        'Los inquilinos se quejaron del ruido.',
+    )),
+    ('el alquiler', 'ehl ahl-kee-LEHR', 'rent', (
+        'El alquiler es muy caro aquí.',
+        'Pago el alquiler cada mes.',
+        'Subieron el alquiler otra vez.',
+    )),
+    ('la mudanza', 'lah moo-DAHN-sah', 'move (house)', (
+        'La mudanza es el sábado.',
+        'Ayúdame con la mudanza.',
+        'Odio las mudanzas.',
+    )),
+    ('fregar', 'freh-GAR', 'to scrub; to wash dishes', (
+        'Hoy te toca fregar los platos.',
+        'Friego el suelo los sábados.',
+        '¿Quién fregó la sartén?',
+    )),
+    ('tender la ropa', 'tehn-DEHR lah RROH-pah', 'to hang out the laundry', (
+        'Voy a tender la ropa al sol.',
+        '¿Tendiste la ropa?',
+        'Tiende la ropa antes de que llueva.',
+    )),
+    ('el sabor', 'ehl sah-BOR', 'flavor', (
+        'Este helado tiene sabor a mango.',
+        'Me encanta el sabor del café.',
+        '¿Qué sabor prefieres?',
+    )),
+    ('soso', 'SOH-soh', 'bland; dull', (
+        'La sopa está un poco sosa.',
+        'Le falta sal; está soso.',
+        'La película fue muy sosa.',
+    )),
+    ('estar lleno', 'ehs-TAR YEH-noh', 'to be full (food)', (
+        'No puedo más, estoy lleno.',
+        'Los niños ya están llenos.',
+        'Estoy llena, gracias.',
+    )),
+    ('la merienda', 'lah meh-RYEHN-dah', 'afternoon snack', (
+        'Para la merienda hay fruta.',
+        'Los niños esperan la merienda.',
+        'Tomamos chocolate de merienda.',
+    )),
+    ('el aperitivo', 'ehl ah-peh-ree-TEE-boh', 'appetizer; aperitif', (
+        'Pedimos unos aperitivos.',
+        'El aperitivo fue lo mejor.',
+        'Quedamos para el aperitivo.',
+    )),
+    ('la temporada', 'lah tehm-poh-RAH-dah', 'season (period)', (
+        'Es temporada de fresas.',
+        'Ya salió la nueva temporada.',
+        'En temporada alta todo es caro.',
+    )),
+    ('el desenlace', 'ehl deh-sehn-LAH-seh', 'ending, outcome', (
+        'El desenlace me sorprendió.',
+        'No me cuentes el desenlace.',
+        'Fue un desenlace triste.',
+    )),
+    ('el reparto', 'ehl rreh-PAR-toh', 'cast; delivery', (
+        'El reparto de la serie es genial.',
+        'Trabaja en el reparto de paquetes.',
+        'Hay un actor nuevo en el reparto.',
+    )),
+    ('el anuncio', 'ehl ah-NOON-syoh', 'advertisement', (
+        'Odio los anuncios en la tele.',
+        'Vi un anuncio muy gracioso.',
+        'Pusieron un anuncio en el periódico.',
+    )),
+    ('la entrada', 'lah ehn-TRAH-dah', 'ticket; entrance', (
+        'Compramos las entradas en línea.',
+        'Te espero en la entrada.',
+        'Las entradas se agotaron.',
+    )),
+    ('el empate', 'ehl ehm-PAH-teh', 'tie, draw', (
+        'El partido terminó en empate.',
+        'Un empate no nos sirve.',
+        'Fue un empate a dos.',
+    )),
+    ('marcar un gol', 'mar-KAR oon gohl', 'to score a goal', (
+        'Marcó un gol en el último minuto.',
+        '¿Quién marcó el gol?',
+        'Nunca he marcado un gol.',
+    )),
+    ('el entrenamiento', 'ehl ehn-treh-nah-MYEHN-toh', 'training, practice', (
+        'Tengo entrenamiento a las seis.',
+        'El entrenamiento fue duro.',
+        'No faltes al entrenamiento.',
+    )),
+    ('estar en forma', 'ehs-TAR ehn FOR-mah', 'to be in shape', (
+        'Quiero estar en forma este verano.',
+        'Mi abuelo está en forma.',
+        'Corro para estar en forma.',
+    )),
+    ('el esfuerzo', 'ehl ehs-FWEHR-soh', 'effort', (
+        'Gracias por tu esfuerzo.',
+        'Con esfuerzo todo se logra.',
+        'Hizo un gran esfuerzo.',
+    )),
+    ('la paciencia', 'lah pah-SYEHN-syah', 'patience', (
+        'Ten paciencia con los niños.',
+        'Se me acabó la paciencia.',
+        'La paciencia es una virtud.',
+    )),
+    ('los celos', 'lohs SEH-lohs', 'jealousy', (
+        'Tiene celos de su hermano.',
+        'Los celos arruinan relaciones.',
+        'No me des celos.',
+    )),
+    ('el alivio', 'ehl ah-LEE-byoh', 'relief', (
+        '¡Qué alivio que estés bien!',
+        'Sentí un gran alivio.',
+        'Fue un alivio terminar.',
+    )),
+    ('el agradecimiento', 'ehl ah-grah-deh-see-MYEHN-toh', 'gratitude', (
+        'Te escribo con agradecimiento.',
+        'Les mostró su agradecimiento.',
+        'Mi agradecimiento a todos.',
+    )),
+    ('asustarse', 'ah-soos-TAR-seh', 'to get scared', (
+        'Me asusté con el trueno.',
+        'No te asustes, soy yo.',
+        'Los niños se asustaron.',
+    )),
+    ('alegrarse de', 'ah-leh-GRAR-seh deh', 'to be glad about', (
+        'Me alegro de verte.',
+        'Nos alegramos de tu éxito.',
+        'Se alegró de la noticia.',
+    )),
+    ('confiar en', 'kohn-fee-AR ehn', 'to trust', (
+        'Confío en ti.',
+        'No confíes en desconocidos.',
+        '¿Puedo confiar en ella?',
+    )),
+    ('el consejo', 'ehl kohn-SEH-hoh', 'advice', (
+        'Te doy un consejo.',
+        'Gracias por el consejo.',
+        'Siempre pide consejo a su padre.',
+    )),
+    ('la sugerencia', 'lah soo-heh-REHN-syah', 'suggestion', (
+        '¿Alguna sugerencia para la cena?',
+        'Acepto tu sugerencia.',
+        'Fue una buena sugerencia.',
+    )),
+    ('la queja', 'lah KEH-hah', 'complaint', (
+        'Tengo una queja sobre el servicio.',
+        'Recibieron muchas quejas.',
+        'Escribí una queja formal.',
+    )),
+    ('el malentendido', 'ehl mahl-ehn-tehn-DEE-doh', 'misunderstanding', (
+        'Fue un malentendido.',
+        'Aclaremos el malentendido.',
+        'Hubo un malentendido con la hora.',
+    )),
+    ('pedir perdón', 'peh-DEER pehr-DOHN', 'to apologize', (
+        'Te pido perdón.',
+        'Pidió perdón a su hermana.',
+        'Nunca es tarde para pedir perdón.',
+    )),
+    ('el chisme', 'ehl CHEES-meh', 'gossip', (
+        'No me cuentes chismes.',
+        'Le encantan los chismes.',
+        'Ese chisme no es verdad.',
+    )),
+    ('el apodo', 'ehl ah-POH-doh', 'nickname', (
+        'Mi apodo es Pepe.',
+        '¿Por qué tienes ese apodo?',
+        'Le pusieron un apodo gracioso.',
+    )),
+    ('el suegro', 'ehl SWEH-groh', 'father-in-law', (
+        'Mi suegro es muy divertido.',
+        'Visitamos a mis suegros.',
+        'Mi suegra hace un pastel rico.',
+    )),
+    ('el nieto', 'ehl NYEH-toh', 'grandson', (
+        'Mi abuela tiene diez nietos.',
+        'Su nieta nació ayer.',
+        'Juega con sus nietos los domingos.',
+    )),
+    ('criar', 'kree-AR', 'to raise (children)', (
+        'Me crió mi abuela.',
+        'Criar hijos no es fácil.',
+        'Crían gallinas en el campo.',
+    )),
+    ('la boda', 'lah BOH-dah', 'wedding', (
+        'La boda es en junio.',
+        'Bailamos toda la noche en la boda.',
+        'Me invitaron a una boda.',
+    )),
+    ('el cumpleaños', 'ehl koom-pleh-AH-nyohs', 'birthday', (
+        '¡Feliz cumpleaños!',
+        'Mi cumpleaños cae en domingo.',
+        'Celebramos su cumpleaños en casa.',
+    )),
+    ('el brindis', 'ehl BREEN-dees', 'toast (drink)', (
+        '¡Un brindis por los novios!',
+        'Hizo un brindis muy bonito.',
+        'Levantemos las copas para el brindis.',
+    )),
+    ('el regalo', 'ehl rreh-GAH-loh', 'gift', (
+        'Gracias por el regalo.',
+        'Compré un regalo para mamá.',
+        'Envuelve bien el regalo.',
+    )),
+    ('sorprender', 'sor-prehn-DEHR', 'to surprise', (
+        'Me sorprendió tu llamada.',
+        'Queremos sorprenderla.',
+        'Nada me sorprende ya.',
+    )),
+    ('el paisaje', 'ehl pay-SAH-heh', 'landscape', (
+        'El paisaje es precioso.',
+        'Pinta paisajes de montaña.',
+        'Paramos a ver el paisaje.',
+    )),
+    ('la orilla', 'lah oh-REE-yah', 'shore, bank', (
+        'Paseamos por la orilla del mar.',
+        'Se sentó a la orilla del río.',
+        'La orilla estaba llena de conchas.',
+    )),
+    ('la sequía', 'lah seh-KEE-ah', 'drought', (
+        'La sequía afecta a los cultivos.',
+        'Llevamos dos años de sequía.',
+        'Por la sequía hay menos agua.',
+    )),
+    ('el medio ambiente', 'ehl MEH-dyoh ahm-BYEHN-teh', 'the environment', (
+        'Hay que proteger el medio ambiente.',
+        'Reciclar ayuda al medio ambiente.',
+        'Trabaja por el medio ambiente.',
+    )),
+    ('desperdiciar', 'dehs-pehr-dee-SYAR', 'to waste', (
+        'No desperdicies la comida.',
+        'Desperdiciamos mucho tiempo.',
+        'Es triste desperdiciar agua.',
+    )),
+    ('el ruido', 'ehl RRWEE-doh', 'noise', (
+        'Hay mucho ruido en la calle.',
+        '¿Qué fue ese ruido?',
+        'No hagas ruido, el bebé duerme.',
+    )),
+    ('la tranquilidad', 'lah trahn-kee-lee-DAHD', 'calm, peace', (
+        'Busco tranquilidad en el campo.',
+        'Con tranquilidad todo sale mejor.',
+        'Me encanta la tranquilidad de aquí.',
+    )),
+    ('el lío', 'ehl LEE-oh', 'mess, trouble', (
+        '¡Qué lío de cables!',
+        'Me metí en un lío.',
+        'No me líes más.',
+    )),
+    ('el desorden', 'ehl deh-SOR-dehn', 'mess, disorder', (
+        'Tu cuarto es un desorden.',
+        'Perdona el desorden.',
+        'Hay desorden en los papeles.',
+    )),
+    ('la búsqueda', 'lah BOOS-keh-dah', 'search', (
+        'Seguimos en la búsqueda.',
+        'Hice una búsqueda en internet.',
+        'La búsqueda de trabajo es dura.',
+    )),
+    ('acordarse de', 'ah-kor-DAR-seh deh', 'to remember', (
+        '¿Te acuerdas de mí?',
+        'No me acuerdo de su nombre.',
+        'Acuérdate de llamar al médico.',
+    )),
+    ('olvidarse de', 'ohl-bee-DAR-seh deh', 'to forget', (
+        'Me olvidé de tu cumpleaños.',
+        'No te olvides de las llaves.',
+        'Se olvidó del paraguas.',
+    )),
+    ('aun así', 'ah-OON ah-SEE', 'even so', (
+        'Estaba cansado y aun así vino.',
+        'Aun así, gracias por intentarlo.',
+        'Es difícil, pero aun así lo haré.',
+    )),
+    ('¿me haces un favor?', 'meh AH-sehs oon fah-BOR', 'can you do me a favor?', (
+        '¿Me haces un favor? Cierra la puerta.',
+        'Oye, ¿me haces un favor?',
+        '¿Me haces un favor pequeñito?',
+    )),
+    ('estar de acuerdo', 'ehs-TAR deh ah-KWEHR-doh', 'to agree', (
+        'Estoy de acuerdo contigo.',
+        'No estamos de acuerdo.',
+        '¿Estás de acuerdo con el plan?',
+    )),
+    ('cambiar de opinión', 'kahm-BYAR deh oh-pee-NYOHN', "to change one's mind", (
+        'Cambié de opinión.',
+        'Si cambias de opinión, avísame.',
+        'Nunca cambia de opinión.',
+    )),
+    ('tener prisa', 'teh-NEHR PREE-sah', 'to be in a hurry', (
+        'Lo siento, tengo prisa.',
+        '¿Tienes prisa o tomamos algo?',
+        'Siempre tiene prisa.',
+    )),
+    ('tener cuidado', 'teh-NEHR kwee-DAH-doh', 'to be careful', (
+        'Ten cuidado, el suelo está mojado.',
+        'Tengan cuidado en la carretera.',
+        'Tuve cuidado de no despertarla.',
+    )),
+    ('tener suerte', 'teh-NEHR SWEHR-teh', 'to be lucky', (
+        '¡Qué suerte tienes!',
+        'Tuvimos suerte con el tiempo.',
+        'Ojalá tengas suerte mañana.',
+    )),
+    ('tener miedo', 'teh-NEHR MYEH-doh', 'to be afraid', (
+        'Tengo miedo a las arañas.',
+        'No tengas miedo.',
+        'El niño tenía miedo a la oscuridad.',
+    )),
+    ('tener éxito', 'teh-NEHR EHK-see-toh', 'to be successful', (
+        'Quiero tener éxito en mi trabajo.',
+        'La obra tuvo mucho éxito.',
+        'Tendrás éxito, ya verás.',
+    )),
+    ('hace un siglo', 'AH-seh oon SEE-gloh', 'ages ago', (
+        'No te veo desde hace un siglo.',
+        'Eso pasó hace un siglo.',
+        'Hace un siglo que no como paella.',
+    )),
+    ('el finde', 'ehl FEEN-deh', 'the weekend (informal)', (
+        '¿Qué haces este finde?',
+        'El finde fuimos a la sierra.',
+        'Nos vemos el finde.',
+    )),
+    ('la sobremesa', 'lah soh-breh-MEH-sah', 'after-meal chat at the table', (
+        'La sobremesa duró dos horas.',
+        'En la sobremesa hablamos de todo.',
+        'Me encantan las sobremesas largas.',
+    )),
+    ('el madrileño', 'ehl mah-dree-LEH-nyoh', 'person from Madrid', (
+        'Mi amigo es madrileño.',
+        'Los madrileños cenan tarde.',
+        'Es una costumbre madrileña.',
+    )),
+    ('la vuelta', 'lah BWEHL-tah', 'turn; return; change (money)', (
+        'Vamos a dar una vuelta.',
+        'Quédese con la vuelta.',
+        'A la vuelta te llamo.',
+    )),
+    ('el paseo', 'ehl pah-SEH-oh', 'walk, stroll', (
+        'Un paseo por la playa me relaja.',
+        'Fuimos de paseo con el perro.',
+        'Damos un paseo cada tarde.',
+    )),
+    ('el mirador', 'ehl mee-rah-DOR', 'viewpoint', (
+        'Desde el mirador se ve toda la ciudad.',
+        'Subimos al mirador al atardecer.',
+        'Hay un mirador en la montaña.',
+    )),
+    ('el destornillador', 'ehl dehs-tor-nee-yah-DOR', 'screwdriver', (
+        'Pásame el destornillador.',
+        'Necesito un destornillador pequeño.',
+        'Abrí la radio con un destornillador.',
+    )),
+    ('el martillo', 'ehl mar-TEE-yoh', 'hammer', (
+        'Cuelga el cuadro con el martillo.',
+        'Me di con el martillo en el dedo.',
+        '¿Dónde dejaste el martillo?',
+    )),
+    ('el tornillo', 'ehl tor-NEE-yoh', 'screw', (
+        'Falta un tornillo en la silla.',
+        'Se aflojó un tornillo de la mesa.',
+        'A ese le falta un tornillo.',
+    )),
+    ('el pegamento', 'ehl peh-gah-MEHN-toh', 'glue', (
+        'Arreglé la taza con pegamento.',
+        'El pegamento tarda en secar.',
+        'Compra pegamento fuerte.',
+    )),
+    ('la aguja', 'lah ah-GOO-hah', 'needle; clock hand', (
+        'Enhebra la aguja, por favor.',
+        'Es como buscar una aguja en un pajar.',
+        'La aguja marca las tres.',
+    )),
+    ('coser', 'koh-SEHR', 'to sew', (
+        'Mi abuela me enseñó a coser.',
+        '¿Me coses este botón?',
+        'Cosí un vestido para la fiesta.',
+    )),
+    ('la cremallera', 'lah kreh-mah-YEH-rah', 'zipper', (
+        'Se rompió la cremallera.',
+        'Súbete la cremallera, hace frío.',
+        'La cremallera está atascada.',
+    )),
+    ('el bolsillo', 'ehl bohl-SEE-yoh', 'pocket', (
+        'Tengo las llaves en el bolsillo.',
+        'Saca las manos de los bolsillos.',
+        'Lo pagué de mi bolsillo.',
+    )),
+    ('la plancha', 'lah PLAHN-chah', 'iron; griddle', (
+        'Desenchufa la plancha.',
+        'Pescado a la plancha, por favor.',
+        'La plancha está muy caliente.',
+    )),
+    ('el cepillo de dientes', 'ehl seh-PEE-yoh deh DYEHN-tehs', 'toothbrush', (
+        'Olvidé el cepillo de dientes.',
+        'Cambia el cepillo de dientes cada mes.',
+        'Compré un cepillo de dientes nuevo.',
+    )),
+    ('el espejo', 'ehl ehs-PEH-hoh', 'mirror', (
+        'Se mira mucho en el espejo.',
+        'Rompí el espejo del baño.',
+        'Hay un espejo en la entrada.',
+    )),
+    ('la manta', 'lah MAHN-tah', 'blanket', (
+        'Tráeme otra manta, tengo frío.',
+        'Vimos la peli bajo la manta.',
+        'Esta manta es muy suave.',
+    )),
+    ('la sábana', 'lah SAH-bah-nah', 'bed sheet', (
+        'Cambia las sábanas el domingo.',
+        'Las sábanas están recién lavadas.',
+        'Se me pegaron las sábanas.',
+    )),
+    ('pegarse las sábanas', 'peh-GAR-seh lahs SAH-bah-nahs', 'to oversleep', (
+        'Hoy se me pegaron las sábanas.',
+        'Llegó tarde: se le pegaron las sábanas.',
+        'Que no se te peguen las sábanas.',
+    )),
+    ('la alfombra', 'lah ahl-FOHM-brah', 'rug, carpet', (
+        'El gato duerme en la alfombra.',
+        'Derramé café en la alfombra.',
+        'Compramos una alfombra roja.',
+    )),
+    ('el sótano', 'ehl SOH-tah-noh', 'basement', (
+        'Guardamos las cajas en el sótano.',
+        'El sótano está muy oscuro.',
+        'Hay humedad en el sótano.',
+    )),
+    ('el tejado', 'ehl teh-HAH-doh', 'roof', (
+        'Hay un gato en el tejado.',
+        'Arreglaron el tejado tras la tormenta.',
+        'La lluvia sonaba en el tejado.',
+    )),
+    ('la chimenea', 'lah chee-meh-NEH-ah', 'fireplace; chimney', (
+        'Encendimos la chimenea.',
+        'Leímos junto a la chimenea.',
+        'Sale humo de la chimenea.',
+    )),
+    ('el ascensor', 'ehl ah-sehn-SOR', 'elevator', (
+        'El ascensor no funciona.',
+        'Subimos en ascensor al sexto piso.',
+        'Me quedé atrapado en el ascensor.',
+    )),
+    ('el buzón', 'ehl boo-SOHN', 'mailbox', (
+        'Hay una carta en el buzón.',
+        'Revisa el buzón al llegar.',
+        'El buzón está lleno de publicidad.',
+    )),
+    ('el timbre', 'ehl TEEM-breh', 'doorbell', (
+        'Sonó el timbre dos veces.',
+        'Toca el timbre del segundo.',
+        'El timbre no funciona.',
+    )),
+    ('la cerradura', 'lah seh-rrah-DOO-rah', 'lock', (
+        'Cambiamos la cerradura.',
+        'La llave no entra en la cerradura.',
+        'La cerradura está oxidada.',
+    )),
+    ('la mancha', 'lah MAHN-chah', 'stain', (
+        'Tengo una mancha en la camisa.',
+        'Esta mancha no sale.',
+        'Quita la mancha con agua fría.',
+    )),
+    ('el polvo', 'ehl POHL-boh', 'dust', (
+        'Hay polvo en los muebles.',
+        'Quita el polvo de la estantería.',
+        'El polvo me hace estornudar.',
+    )),
+    ('la fianza', 'lah FYAHN-sah', 'deposit (rent); bail', (
+        'Pagamos dos meses de fianza.',
+        'Nos devolvieron la fianza.',
+        'Salió bajo fianza.',
+    )),
+    ('el trámite', 'ehl TRAH-mee-teh', 'paperwork, procedure', (
+        'Los trámites tardan semanas.',
+        'Hice el trámite en línea.',
+        'Es un simple trámite.',
+    )),
+    ('la multa', 'lah MOOL-tah', 'fine, ticket', (
+        'Me pusieron una multa.',
+        'La multa es de cien euros.',
+        'Paga la multa a tiempo.',
+    )),
+    ('el pinchazo', 'ehl peen-CHAH-soh', 'flat tire; jab', (
+        'Tuvimos un pinchazo en la autopista.',
+        'Cambié la rueda tras el pinchazo.',
+        'Sentí un pinchazo en la espalda.',
+    )),
+    ('el maletero', 'ehl mah-leh-TEH-roh', 'car trunk', (
+        'Pon las maletas en el maletero.',
+        'El maletero está lleno.',
+        'Abre el maletero, por favor.',
+    )),
+    ('el volante', 'ehl boh-LAHN-teh', 'steering wheel', (
+        'Agarra bien el volante.',
+        'Mi padre no suelta el volante.',
+        '¿Te pones tú al volante?',
+    )),
+    ('frenar', 'freh-NAR', 'to brake', (
+        'Frena, que viene un peatón.',
+        'Frenó justo a tiempo.',
+        'No frenes de golpe.',
+    )),
+    ('adelantar', 'ah-deh-lahn-TAR', 'to overtake; to move forward', (
+        'No adelantes en curva.',
+        'Adelantamos la reunión a las nueve.',
+        'Adelanta el reloj una hora.',
+    )),
+    ('aparcar', 'ah-par-KAR', 'to park', (
+        'Aquí es imposible aparcar.',
+        '¿Dónde aparcaste el coche?',
+        'Aparqué frente a la tienda.',
+    )),
+    ('el peatón', 'ehl peh-ah-TOHN', 'pedestrian', (
+        'El peatón tiene prioridad.',
+        'Es una calle para peatones.',
+        'Un peatón cruzó sin mirar.',
+    )),
+    ('el paso de cebra', 'ehl PAH-soh deh SEH-brah', 'crosswalk', (
+        'Los coches paran en el paso de cebra.',
+        'Para en el paso de cebra.',
+        'Pintaron un paso de cebra nuevo.',
+    )),
+    ('el transbordo', 'ehl trahns-BOR-doh', 'transfer (transport)', (
+        'Hay que hacer transbordo en Sol.',
+        'El viaje no tiene transbordos.',
+        'Perdí el tren del transbordo.',
+    )),
+    ('retrasarse', 'rreh-trah-SAR-seh', 'to be delayed', (
+        'El vuelo se retrasó dos horas.',
+        'Perdona, me retrasé un poco.',
+        'Las obras se retrasaron.',
+    )),
+    ('la taquilla', 'lah tah-KEE-yah', 'box office; locker', (
+        'Compra las entradas en taquilla.',
+        'La película arrasó en taquilla.',
+        'Deja la mochila en la taquilla.',
+    )),
+    ('el mostrador', 'ehl mohs-trah-DOR', 'counter, desk', (
+        'Pregunta en el mostrador.',
+        'Dejé el paquete en el mostrador.',
+        'Hay cola en el mostrador.',
+    )),
+    ('el reembolso', 'ehl rreh-ehm-BOHL-soh', 'refund', (
+        'Pedí un reembolso.',
+        'El reembolso tarda una semana.',
+        'Me dieron el reembolso completo.',
+    )),
+    ('las rebajas', 'lahs rreh-BAH-hahs', 'sales (discounts)', (
+        'Compré el abrigo en rebajas.',
+        'Las rebajas empiezan en enero.',
+        'En rebajas las tiendas se llenan.',
+    )),
+    ('el escaparate', 'ehl ehs-kah-pah-RAH-teh', 'shop window', (
+        'Vi ese vestido en el escaparate.',
+        'Decoraron el escaparate para Navidad.',
+        'Nos paramos frente al escaparate.',
+    )),
+    ('el probador', 'ehl proh-bah-DOR', 'fitting room', (
+        '¿Dónde están los probadores?',
+        'Hay cola en el probador.',
+        'Me lo pruebo en el probador.',
+    )),
+    ('la talla', 'lah TAH-yah', 'size (clothing)', (
+        '¿Qué talla usas?',
+        '¿Tiene una talla más grande?',
+        'Esta talla me queda pequeña.',
+    )),
+    ('quedar bien', 'keh-DAR byehn', 'to fit well; to look good', (
+        'Ese color te queda bien.',
+        'Los pantalones no me quedan bien.',
+        'Quedé bien con mis suegros.',
+    )),
+    ('hacer juego', 'ah-SEHR HWEH-goh', 'to match', (
+        'Los zapatos hacen juego con el bolso.',
+        'Esas cortinas no hacen juego.',
+        'Busco una corbata que haga juego.',
+    )),
+    ('en efectivo', 'ehn eh-fehk-TEE-boh', 'in cash', (
+        '¿Paga con tarjeta o en efectivo?',
+        'Aquí solo se paga en efectivo.',
+        'Llevo poco dinero en efectivo.',
+    )),
+    ('la hipoteca', 'lah ee-poh-TEH-kah', 'mortgage', (
+        'Pagamos la hipoteca cada mes.',
+        'Nos dieron la hipoteca.',
+        'La hipoteca dura treinta años.',
+    )),
+    ('el préstamo', 'ehl PREHS-tah-moh', 'loan', (
+        'Pidió un préstamo al banco.',
+        'Devolví el préstamo antes.',
+        'El préstamo tiene intereses altos.',
+    )),
+    ('los impuestos', 'lohs eem-PWEHS-tohs', 'taxes', (
+        'Los impuestos subieron este año.',
+        'Hay que pagar los impuestos.',
+        'El precio incluye impuestos.',
+    )),
+    ('el emprendedor', 'ehl ehm-prehn-deh-DOR', 'entrepreneur', (
+        'Es un joven emprendedor.',
+        'Hay ayudas para emprendedores.',
+        'Mi hermana es muy emprendedora.',
+    )),
+    ('estar en paro', 'ehs-TAR ehn PAH-roh', 'to be unemployed (Spain)', (
+        'Estuve en paro seis meses.',
+        'Mi primo está en paro.',
+        'Mucha gente joven está en paro.',
+    )),
+    ('las horas extra', 'lahs OH-rahs EHKS-trah', 'overtime', (
+        'Hice muchas horas extra.',
+        '¿Te pagan las horas extra?',
+        'No quiero hacer horas extra hoy.',
+    )),
+    ('el turno', 'ehl TOOR-noh', 'shift; turn', (
+        'Trabajo en el turno de noche.',
+        'Es tu turno.',
+        'Pide turno en la carnicería.',
+    )),
+    ('el becario', 'ehl beh-KAH-ryoh', 'intern', (
+        'El becario prepara el café.',
+        'Empecé como becaria.',
+        'Buscan dos becarios.',
+    )),
+    ('la matrícula', 'lah mah-TREE-koo-lah', 'enrollment; license plate', (
+        'La matrícula cierra el viernes.',
+        'Anotó la matrícula del coche.',
+        'Pagué la matrícula de la universidad.',
+    )),
+    ('tomar apuntes', 'toh-MAR ah-POON-tehs', 'to take notes', (
+        'Tomo apuntes en cada clase.',
+        '¿Me pasas tus apuntes?',
+        'No tomé apuntes en la reunión.',
+    )),
+    ('la tesis', 'lah TEH-sees', 'thesis', (
+        'Está escribiendo la tesis.',
+        'Defendió su tesis en mayo.',
+        'Mi tesis trata de música.',
+    )),
+    ('las oposiciones', 'lahs oh-poh-see-SYOH-nehs', 'civil-service exams (Spain)', (
+        'Estudia para las oposiciones.',
+        'Aprobó las oposiciones de profesor.',
+        'Las oposiciones son muy duras.',
+    )),
+    ('el sacapuntas', 'ehl sah-kah-POON-tahs', 'pencil sharpener', (
+        '¿Tienes un sacapuntas?',
+        'Se me perdió el sacapuntas.',
+        'Este sacapuntas no afila bien.',
+    )),
+    ('la goma', 'lah GOH-mah', 'eraser; rubber band', (
+        'Préstame la goma, por favor.',
+        'Átalo con una goma.',
+        'Borré el dibujo con la goma.',
+    )),
+    ('adjuntar', 'ahd-hoon-TAR', 'to attach (a file)', (
+        'Te adjunto el documento.',
+        'Olvidé adjuntar la foto.',
+        'Adjunta el contrato al correo.',
+    )),
+    ('reenviar', 'rreh-ehn-BYAR', 'to forward', (
+        'Te reenvío el mensaje.',
+        'Reenvía el correo a todo el equipo.',
+        'No reenvíes cadenas.',
+    )),
+    ('el altavoz', 'ehl ahl-tah-BOHS', 'loudspeaker', (
+        'Pon el móvil en altavoz.',
+        'El altavoz suena fatal.',
+        'Anunciaron el vuelo por altavoz.',
+    )),
+    ('el mando a distancia', 'ehl MAHN-doh ah dees-TAHN-syah', 'remote control', (
+        '¿Dónde está el mando a distancia?',
+        'El mando no tiene pilas.',
+        'Siempre pierdo el mando a distancia.',
+    )),
+    ('zapear', 'sah-peh-AR', 'to channel-surf', (
+        'Deja de zapear, elige algo.',
+        'Zapeando encontré una peli buena.',
+        'Mi padre zapea sin parar.',
+    )),
+    ('el telediario', 'ehl teh-leh-DYAH-ryoh', 'TV news (Spain)', (
+        'Vemos el telediario al cenar.',
+        'Lo dijeron en el telediario.',
+        'El telediario empieza a las nueve.',
+    )),
+    ('el titular', 'ehl tee-too-LAR', 'headline; holder', (
+        'Solo leí los titulares.',
+        'Es el titular de la cuenta.',
+        'El titular era muy exagerado.',
+    )),
+    ('la encuesta', 'lah ehn-KWEHS-tah', 'survey, poll', (
+        'Respondí una encuesta en línea.',
+        'Según la encuesta, gana el sí.',
+        'La encuesta es anónima.',
+    )),
+    ('votar', 'boh-TAR', 'to vote', (
+        '¿Ya votaste?',
+        'Voté por primera vez a los dieciocho.',
+        'Votamos en el colegio del barrio.',
+    )),
+    ('el alcalde', 'ehl ahl-KAHL-deh', 'mayor', (
+        'El alcalde inauguró el parque.',
+        'Hablé con la alcaldesa.',
+        'Eligieron un alcalde nuevo.',
+    )),
+    ('la manifestación', 'lah mah-nee-fehs-tah-SYOHN', 'protest march', (
+        'Hubo una manifestación en el centro.',
+        'Fuimos a la manifestación.',
+        'Cortaron calles por la manifestación.',
+    )),
+    ('el ciudadano', 'ehl syoo-dah-DAH-noh', 'citizen', (
+        'Es un derecho de todo ciudadano.',
+        'Los ciudadanos pidieron cambios.',
+        'Soy ciudadana de dos países.',
+    )),
+    ('la lengua materna', 'lah LEHN-gwah mah-TEHR-nah', 'mother tongue', (
+        'Mi lengua materna es el inglés.',
+        '¿Cuál es tu lengua materna?',
+        'Sueña en su lengua materna.',
+    )),
+    ('deletrear', 'deh-leh-treh-AR', 'to spell (out)', (
+        '¿Me deletrea su apellido?',
+        'Deletreó la palabra despacio.',
+        'Siempre tengo que deletrear mi nombre.',
+    )),
+    ('pronunciar', 'proh-noon-SYAR', 'to pronounce', (
+        '¿Cómo se pronuncia esta palabra?',
+        'Pronuncias muy bien la erre.',
+        'No sé pronunciar su nombre.',
+    )),
+    ('el refrán', 'ehl rreh-FRAHN', 'proverb, saying', (
+        'Como dice el refrán...',
+        'Mi abuela sabe mil refranes.',
+        'Ese refrán tiene mucha razón.',
+    )),
+    ('el trabalenguas', 'ehl trah-bah-LEHN-gwahs', 'tongue twister', (
+        'Di este trabalenguas rápido.',
+        'Los niños aman los trabalenguas.',
+        'Me trabé con el trabalenguas.',
+    )),
+    ('la adivinanza', 'lah ah-dee-bee-NAHN-sah', 'riddle', (
+        'Te tengo una adivinanza.',
+        'No adiviné la adivinanza.',
+        'Jugamos a las adivinanzas.',
+    )),
+    ('el chiste', 'ehl CHEES-teh', 'joke', (
+        'Cuéntame un chiste.',
+        'No entendí el chiste.',
+        'Ese chiste es muy malo.',
+    )),
+    ('la carcajada', 'lah kar-kah-HAH-dah', 'burst of laughter', (
+        'Soltó una carcajada.',
+        'Nos reímos a carcajadas.',
+        'Se oían carcajadas en la sala.',
+    )),
+    ('guiñar', 'gee-NYAR', 'to wink', (
+        'Me guiñó un ojo.',
+        'No sé guiñar con el ojo izquierdo.',
+        'Le guiñó el ojo al camarero.',
+    )),
+    ('el abrazo', 'ehl ah-BRAH-soh', 'hug', (
+        'Dame un abrazo.',
+        'Un abrazo fuerte para todos.',
+        'Nos dimos un abrazo al despedirnos.',
+    )),
+    ('despedirse', 'dehs-peh-DEER-seh', 'to say goodbye', (
+        'Se fue sin despedirse.',
+        'Nos despedimos en la estación.',
+        'Despídete de la abuela.',
+    )),
+    ('el desconocido', 'ehl dehs-koh-noh-SEE-doh', 'stranger', (
+        'No hables con desconocidos.',
+        'Un desconocido me ayudó.',
+        'Para mí es un desconocido.',
+    )),
+    ('el prometido', 'ehl proh-meh-TEE-doh', 'fiancé', (
+        'Te presento a mi prometido.',
+        'Su prometida es médica.',
+        'Viajó con su prometido.',
+    )),
+    ('dar a luz', 'dar ah loos', 'to give birth', (
+        'Mi hermana dio a luz ayer.',
+        'Dio a luz a gemelos.',
+        'Está a punto de dar a luz.',
+    )),
+    ('el bebé', 'ehl beh-BEH', 'baby', (
+        'El bebé por fin se durmió.',
+        '¿Cuánto pesó el bebé?',
+        'Esperan un bebé en abril.',
+    )),
+    ('el pañal', 'ehl pah-NYAHL', 'diaper', (
+        'Hay que cambiar el pañal.',
+        'Compra pañales en la farmacia.',
+        'Ya no usa pañal.',
+    )),
+    ('la cuna', 'lah KOO-nah', 'crib, cradle', (
+        'El bebé duerme en la cuna.',
+        'Montamos la cuna ayer.',
+        'Es de buena cuna.',
+    )),
+    ('la guardería', 'lah gwar-deh-REE-ah', 'daycare', (
+        'Lo dejo en la guardería a las ocho.',
+        'Le gusta mucho la guardería.',
+        'La guardería cierra en agosto.',
+    )),
+    ('el columpio', 'ehl koh-LOOM-pyoh', 'swing (playground)', (
+        'Los niños se suben al columpio.',
+        'Empújame en el columpio.',
+        'El parque tiene columpios nuevos.',
+    )),
+    ('el rompecabezas', 'ehl rrohm-peh-kah-BEH-sahs', 'jigsaw puzzle', (
+        'Hicimos un rompecabezas de mil piezas.',
+        'Falta una pieza del rompecabezas.',
+        'Este caso es un rompecabezas.',
+    )),
+    ('el juguete', 'ehl hoo-GEH-teh', 'toy', (
+        'Recoge tus juguetes.',
+        'Le regalamos un juguete.',
+        'Era mi juguete favorito.',
     )),
 ]
 
