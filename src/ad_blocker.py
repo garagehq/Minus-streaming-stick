@@ -123,7 +123,7 @@ class DRMAdBlocker:
         self._stop_rotation = threading.Event()
 
         # Debug overlay
-        self._debug_overlay_enabled = True
+        self._debug_overlay_enabled = False  # Minus pushes the saved setting
         self._debug_thread = None
         self._stop_debug = threading.Event()
         self._debug_interval = 2.0
@@ -1867,7 +1867,8 @@ class DRMAdBlocker:
         if source == 'no_hdmi_device':
             return "[ NO SIGNAL ]\n\nWAITING FOR HDMI..."
         if not self._debug_overlay_enabled:
-            header = ""
+            # Debug off: say what is happening, not why
+            header = "[ BLOCKING ADS ]"
         elif source == 'ocr':
             header = "[ BLOCKING // OCR ]"
         elif source == 'ocr+asr':

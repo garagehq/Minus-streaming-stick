@@ -504,7 +504,7 @@ Unlike the old GStreamer approach (limited to ~4fps), the ustreamer blocking mod
 - Hardware-accelerated scaling in the MPP encoder
 - Automatic resolution handling (works at 1080p, 2K, 4K)
 
-**Web UI Toggles:** *Ad Preview Window* and *Debug* toggleable via Settings (both default ON). The unified *Debug* toggle controls all three on-screen debug elements together — header, bottom-left stats dashboard, and top-right OCR trigger snippet — and is persisted to `~/.minus_system_settings.json` (`debug_overlay`) so off survives a service restart.
+**Web UI Toggles:** *Ad Preview Window* (default on) and *Debug* (default **off**) in Settings. *Debug* is the box-wide technical-detail switch (persisted as `debug_overlay` in `~/.minus_system_settings.json`); see *Debug off: plain wording for testers* under Known Issues.
 
 **Recursion safety for the OCR snippet:** OCR consumes `/snapshot/raw` (`src/capture.py:134`), which the patched ustreamer serves from `us_blocking_store_raw_frame()` *before* the blocking composite is applied. The new top-right text — and every other element on the blocking overlay — is therefore invisible to OCR, so the displayed `(Ad) 0:30 left` cannot loop back into detection. Don't break this: if you ever route OCR through `/snapshot` (the composited path), all of these debug texts will become self-triggering.
 
@@ -1653,6 +1653,25 @@ The codebase has been refactored from monolithic files into smaller, focused mod
 
 ## Known Issues / Fixed
 
+### Debug off: plain wording for testers (Dec 2026)
+
+Before handing boxes to testers everything was too technical. One switch, Settings → *Debug* (`debug_overlay`, now default **off**; boxes that saved `true` keep it), controls all of it. `/api/status` reports it as `debug`.
+- **Debug on** = the full technical view (unchanged).
+- **Debug off:**
+  - The blocking overlay header says `[ BLOCKING ADS ]`, with no detector names, stats or OCR snippet.
+  - INITIALIZING shows three lines: Picture / Sound / Ad blocker (`Minus._boot_status_lines_simple`), with no model, device or format names.
+  - The d1 load/unload notices are not shown on the TV (`overlay.set_debug_provider`), and turning Debug off takes down a stuck loading notice.
+  - The web UI hides every `.debug-only` element via `html:not(.debug-mode)` in style.css, and `.simple-only` holds plain replacement text. The page applies the last state from `localStorage` (`minusDebug`) before drawing, then follows `/api/status`.
+  - What the web UI hides:
+    - the Screenshots tab;
+    - FPS/uptime, the test-block, snapshot, ASR/OCR Live, Recent Detections and system badges on Home;
+    - System Updates, Detection Settings, the three blocking-tuning switches, Autonomous Mode (IR, LEDs), Fire TV keep-alive, Network, ADB keys, Service and Logs in Settings;
+    - the hotspot buttons, Restart Video and the update component list.
+
+  New hidden things go behind `class="debug-only"`.
+
+Tests: `tests/test_simple_mode.py`.
+
 ### VLM names renamed to d1 (Dec 2026)
 
 When d1 replaced the Axera VLM the code kept its `vlm` names; in Dec 2026 they were all renamed to d1: `self.d1`, `/api/status` keys (`d1_ready`, `d1_disabled`, ...), routes (`/api/d1/*`, `/api/settings/d1-preload`), settings (`d1_preload`), blocking source `'d1'`, constants (`D1_STOP_THRESHOLD`, ...), env vars (`MINUS_D1_ALONE_THRESHOLD`, ...), the contributed-frame engine label (`minus-tv/d1`), and `screenshots/d1_spastic/`. What already exists on boxes keeps working:
@@ -2313,7 +2332,7 @@ Both look static + have ad-ish text. The 2.5s `STATIC_TIME_THRESHOLD` is too tig
 
 The blocking overlay grew a third debug element: a top-right `(Ad) 0:30 left` snippet showing the OCR text that triggered the block, with the matched keyword wrapped in parens. The existing *Debug Dashboard* settings toggle was unified into a single *Debug* toggle that gates three things together: the `[ BLOCKING // ... ]` header (top), the bottom-left stats dashboard, and this new top-right OCR snippet.
 
-**Persistence:** the toggle is a system setting (`debug_overlay`, default `True`) in `~/.minus_system_settings.json`. Pushed into `ad_blocker.set_debug_overlay_enabled()` at startup so off survives a service restart.
+**Persistence:** the toggle is a system setting (`debug_overlay`; default `True` then, `False` since Dec 2026) in `~/.minus_system_settings.json`. Pushed into `ad_blocker.set_debug_overlay_enabled()` at startup so off survives a service restart.
 
 **Recursion concern (resolved by existing architecture):** the natural worry is that putting the OCR trigger text back on screen would make OCR keep seeing "Ad" forever. That cannot happen because OCR consumes `/snapshot/raw` (`src/capture.py:134`), which the patched ustreamer serves from `us_blocking_store_raw_frame()` *before* the blocking composite runs (`ustreamer-garagehq/src/ustreamer/http/server.c:1026`). The new top-right text — and every other element on the blocking overlay — is therefore invisible to OCR. **Do not change OCR to read `/snapshot` (the composited path)** without first stripping the debug texts; otherwise the displayed snippet becomes self-triggering. The `Minus Overlay Text Triggering False Positive Ad Detection` fix in this same Known Issues list is the cautionary tale — the *notification* overlay (`/overlay`, distinct from `/blocking`) DOES composite before the snapshot and required keyword exclusions to suppress recursion.
 

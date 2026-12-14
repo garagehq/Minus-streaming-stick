@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>MINUS</title>
     <link rel="stylesheet" href="/static/style.css">
+    <script>
+        // Debug mode (Settings -> Debug) shows the technical panels; the
+        // last known state is applied before the page draws.
+        try { if (localStorage.getItem('minusDebug') === '1') document.documentElement.classList.add('debug-mode'); } catch (e) {}
+    </script>
 </head>
 <body>
     <div class="container">
@@ -23,7 +28,7 @@
         <nav class="tab-nav">
             <button class="tab-nav-btn active" onclick="showTab('home')">Home</button>
             <button class="tab-nav-btn" onclick="showTab('remote')">Remote</button>
-            <button class="tab-nav-btn" onclick="showTab('screenshots')">Screenshots</button>
+            <button class="tab-nav-btn debug-only" onclick="showTab('screenshots')">Screenshots</button>
             <button class="tab-nav-btn" onclick="showTab('replace')">Replace</button>
             <button class="tab-nav-btn" onclick="showTab('settings')">Settings</button>
         </nav>
@@ -121,7 +126,7 @@
                     <span id="blocking-timer" class="blocking-timer hidden"></span>
                 </div>
                 <div class="status-details">
-                    <div class="stat">
+                    <div class="stat debug-only">
                         <span class="stat-label">FPS</span>
                         <div class="fps-dual">
                             <div class="fps-col fps-capture">
@@ -143,7 +148,7 @@
                         <span class="stat-label">Time Saved</span>
                         <span id="time-saved-value" class="stat-value">0s</span>
                     </div>
-                    <div class="stat">
+                    <div class="stat debug-only">
                         <span class="stat-label">Uptime</span>
                         <span id="uptime-value" class="stat-value">--</span>
                     </div>
@@ -184,7 +189,7 @@
             </section>
 
             <!-- Test Controls -->
-            <section class="test-section">
+            <section class="debug-only test-section">
                 <div class="test-controls">
                     <span class="test-label">Test blocking:</span>
                     <div class="test-buttons">
@@ -199,9 +204,9 @@
             <!-- Audio Controls -->
             <section class="test-section">
                 <div class="test-controls">
-                    <span class="test-label">Audio:</span>
+                    <span class="test-label"><span class="debug-only">Audio:</span><span class="simple-only">No sound?</span></span>
                     <div class="test-buttons">
-                        <button onclick="checkAudio()" class="test-btn" id="audio-check-btn">Check Audio</button>
+                        <button onclick="checkAudio()" class="test-btn debug-only" id="audio-check-btn">Check Audio</button>
                         <button onclick="restartAudio()" class="test-btn" id="audio-restart-btn">Restart Audio</button>
                     </div>
                 </div>
@@ -209,7 +214,7 @@
             </section>
 
             <!-- Debug Snapshot -->
-            <section class="debug-section">
+            <section class="debug-section debug-only">
                 <div class="debug-controls">
                     <span class="debug-label">Debug:</span>
                     <div class="debug-buttons">
@@ -255,7 +260,7 @@
             </section>
 
             <!-- Recent Detections -->
-            <section class="detections-section">
+            <section class="debug-only detections-section">
                 <h2>Recent Detections</h2>
                 <div id="detections-list" class="detections-list">
                     <div class="empty-state">No detections yet</div>
@@ -263,7 +268,7 @@
             </section>
 
             <!-- System Info -->
-            <section class="system-section">
+            <section class="debug-only system-section">
                 <div class="system-info">
                     <span id="ocr-status" class="system-badge">OCR: --</span>
                     <span id="d1-status" class="system-badge">d1: --</span>
@@ -450,7 +455,7 @@
                 </div>
                 <div class="generic-info">
                     <p>Apple TV remote control is not yet implemented.</p>
-                    <p class="help-text">Apple TV requires the pyatv library and PIN pairing. Ad blocking will still work.</p>
+                    <p class="help-text">Ad blocking still works. Use the Apple TV remote to control it.</p>
                 </div>
             </section>
 
@@ -508,7 +513,7 @@
         <div id="tab-replace" class="tab-content">
             <section class="settings-section">
                 <h2>Replace</h2>
-                <p class="help-text">What shows in place of the ad. One kind is rolled per ad break and sticks for that break (30s cooldown before a new roll). The greyscaled preview of the ad stays in the bottom-right corner for every mode.</p>
+                <p class="help-text">What shows on screen instead of the ad. Each ad break picks one of the ones you turn on and keeps it for the whole break. A small preview of the ad stays in the corner.</p>
 
                 <div class="setting-item">
                     <span class="setting-label">Spanish Vocabulary</span>
@@ -538,7 +543,7 @@
 
             <section class="settings-section">
                 <h2>Photos</h2>
-                <p class="help-text">Uploads are auto-converted to JPEG at up to 1920px (long edge). EXIF orientation is honoured, transparency flattened, any format Pillow can open (HEIC/PNG/WebP/GIF/...) is accepted. Cap: 200 photos / 200 MB (oldest evicted when full).</p>
+                <p class="help-text">Most photo formats work, including iPhone photos. Up to 200 photos; when it is full, the oldest one is removed.</p>
                 <form id="photo-upload-form" onsubmit="return uploadPhoto(event)">
                     <input type="file" id="photo-upload-input" accept="image/*" multiple onchange="updatePhotoPickerLabel()" />
                     <label for="photo-upload-input" class="file-picker-btn">Choose files</label>
@@ -563,13 +568,14 @@
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <div class="setting-item" title="Header, bottom-left stats dashboard, and top-right OCR snippet on the blocking overlay">
+                <div class="setting-item" title="Technical details on the TV and in this app">
                     <span class="setting-label">Debug</span>
                     <label class="toggle-switch">
-                        <input type="checkbox" id="debug-toggle" checked onchange="toggleDebugOverlay(this.checked)">
+                        <input type="checkbox" id="debug-toggle" onchange="toggleDebugOverlay(this.checked)">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
+                <p class="help-text">Shows the technical details: what detected each ad, model and system status on the TV, and the diagnostic panels and settings in this app.</p>
                 <div class="setting-item">
                     <span class="setting-label">Browser Notifications</span>
                     <label class="toggle-switch">
@@ -634,9 +640,9 @@
                     <span class="setting-label">A/V Sync</span>
                     <button onclick="resetAVSync()" class="action-btn" id="av-sync-btn">Reset Sync</button>
                 </div>
-                <p class="help-text">If audio is out of sync with video, click to reset. Causes ~300ms audio dropout.</p>
+                <p class="help-text">If the sound is out of step with the picture, press Reset Sync. The sound cuts out for a moment.</p>
                 <div class="setting-item">
-                    <span class="setting-label">Audio Delay Trim</span>
+                    <span class="setting-label">Sound Timing</span>
                     <span class="av-trim">
                         <button onclick="nudgeAVTrim(-20)" class="action-btn" title="Sound earlier">&minus;</button>
                         <span id="av-trim-value">0 ms</span>
@@ -649,7 +655,7 @@
             <!-- Release checks: code, ustreamer, d1 model (src/updates.py) -->
             <section class="settings-section">
                 <h2>Minus Updates</h2>
-                <div id="updates-list" class="updates-list"><span class="status-text">Checking...</span></div>
+                <div id="updates-list" class="updates-list debug-only"><span class="status-text">Checking...</span></div>
                 <div class="d1-status" id="updates-status-info">
                     <span class="status-text">Status: <span id="updates-status-text">Loading...</span></span>
                 </div>
@@ -657,12 +663,13 @@
                     <button class="asr-live-btn" id="updates-check-btn" onclick="checkUpdates()">Check now</button>
                     <button class="asr-live-btn" id="updates-apply-btn" onclick="applyUpdates()" disabled>Update now</button>
                 </div>
-                <div id="updates-run" class="asr-live-transcript hidden" style="margin-top: 0.5rem; white-space: pre-line;"></div>
-                <p class="help-text">Compares this box with the latest published release on GitHub (or, when running from source, the latest commit on its branch), and checks the installed d1 model against the checksums the code pins (Minus v0.3, from Hugging Face; when the code moves to a new model, it downloads that one). <strong>Update now</strong> pulls what's new, rebuilds ustreamer if needed, downloads the new model if needed, and restarts Minus (about a minute without picture). If Minus doesn't come back up, everything is rolled back automatically. It never overwrites local changes.</p>
+                <div id="updates-run" class="asr-live-transcript hidden debug-only" style="margin-top: 0.5rem; white-space: pre-line;"></div>
+                <p class="help-text simple-only">Checks for a newer version of Minus. <strong>Update now</strong> installs it and restarts Minus (about a minute without picture). If anything goes wrong, the previous version comes back on its own.</p>
+                <p class="help-text debug-only">Compares this box with the latest published release on GitHub (or, when running from source, the latest commit on its branch), and checks the installed d1 model against the checksums the code pins (Minus v0.3, from Hugging Face; when the code moves to a new model, it downloads that one). <strong>Update now</strong> pulls what's new, rebuilds ustreamer if needed, downloads the new model if needed, and restarts Minus (about a minute without picture). If Minus doesn't come back up, everything is rolled back automatically. It never overwrites local changes.</p>
             </section>
 
             <!-- Detection Settings -->
-            <section class="settings-section">
+            <section class="debug-only settings-section">
                 <h2>System Updates</h2>
                 <div class="setting-item">
                     <span class="setting-label">Unattended Security Upgrades</span>
@@ -677,7 +684,7 @@
                 <p class="help-text">Applies Debian <em>security</em> updates automatically once a day via <code>unattended-upgrades</code>. It never reboots on its own, and never touches the kernel, u-boot, Rockchip MPP/RGA, GStreamer, Mesa, RKNN or Tailscale packages the video path was validated against &mdash; those are updated deliberately. If the status says the package is missing, install it with <code>sudo apt-get install unattended-upgrades</code> (or re-run <code>sudo ./install.sh</code>) and this toggle will activate.</p>
             </section>
 
-            <section class="settings-section">
+            <section class="debug-only settings-section">
                 <h2>Detection Settings</h2>
                 <div class="setting-item">
                     <span class="setting-label">d1 (decision model)</span>
@@ -729,33 +736,33 @@
 
             <!-- Blocking Optimizations -->
             <section class="settings-section">
-                <h2>Blocking Optimizations</h2>
-                <div class="setting-item">
+                <h2><span class="debug-only">Blocking Optimizations</span><span class="simple-only">Blocking Options</span></h2>
+                <div class="debug-only setting-item">
                     <span class="setting-label">Block-duration Falloff</span>
                     <label class="toggle-switch">
                         <input type="checkbox" id="block-falloff-toggle" checked onchange="toggleOptimization('block_falloff', this.checked)">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text">Minimum blocking time shrinks 3.0s &rarr; 1.0s as consecutive ads fire (floor 1.5s when OCR+d1 both agree). Lets the block end right as the ad does instead of holding for a full 3s every time.</p>
+                <p class="help-text debug-only">Minimum blocking time shrinks 3.0s &rarr; 1.0s as consecutive ads fire (floor 1.5s when OCR+d1 both agree). Lets the block end right as the ad does instead of holding for a full 3s every time.</p>
 
-                <div class="setting-item" style="margin-top: 1rem;">
+                <div class="debug-only setting-item" style="margin-top: 1rem;">
                     <span class="setting-label">HDMI Reconnect Grace (90s)</span>
                     <label class="toggle-switch">
                         <input type="checkbox" id="hdmi-grace-toggle" checked onchange="toggleOptimization('hdmi_reconnect_grace', this.checked)">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text">After the TV reconnects, suppress ad blocking for 90 seconds so you can navigate menus without overlays jumping in.</p>
+                <p class="help-text debug-only">After the TV reconnects, suppress ad blocking for 90 seconds so you can navigate menus without overlays jumping in.</p>
 
-                <div class="setting-item" style="margin-top: 1rem;">
+                <div class="debug-only setting-item" style="margin-top: 1rem;">
                     <span class="setting-label">Only Block When There's Sound (picture-only detections)</span>
                     <label class="toggle-switch">
                         <input type="checkbox" id="block-requires-audio-toggle" checked onchange="toggleOptimization('block_requires_audio', this.checked)">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text">Menus, home-screen banners and paused videos are silent. When only the picture model thinks it sees an ad and the input has been silent for 3 seconds, no block starts (and such a block ends after 10 seconds of silence). Ads whose on-screen text Minus can read are blocked either way.</p>
+                <p class="help-text debug-only">Menus, home-screen banners and paused videos are silent. When only the picture model thinks it sees an ad and the input has been silent for 3 seconds, no block starts (and such a block ends after 10 seconds of silence). Ads whose on-screen text Minus can read are blocked either way.</p>
 
                 <div class="setting-item" style="margin-top: 1rem;">
                     <span class="setting-label">No Blocking Without Sound (all ads)</span>
@@ -764,7 +771,8 @@
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text">Nothing is blocked unless the input has had sound in the last 3 seconds, even ads Minus can read on screen, so browsing web pages on the streaming stick isn't blacked out by their ads. A block also ends after 10 seconds of silence. Silent ads (frozen end cards, still image ads) stay on screen while this is on.</p>
+                <p class="help-text simple-only">Only blocks while there is sound, so web pages and menus with ads on them aren't covered up. Silent ads (still pictures) stay on screen while this is on.</p>
+                <p class="help-text debug-only">Nothing is blocked unless the input has had sound in the last 3 seconds, even ads Minus can read on screen, so browsing web pages on the streaming stick isn't blacked out by their ads. A block also ends after 10 seconds of silence. Silent ads (frozen end cards, still image ads) stay on screen while this is on.</p>
 
                 <div class="setting-item" style="margin-top: 1rem;">
                     <span class="setting-label">Greyscale Ad Preview</span>
@@ -782,11 +790,12 @@
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text">The Home live feed pulls a full-rate 4K MJPEG stream — about 175&nbsp;Mbit/s per viewer, sent at the capture frame rate even when the picture is paused. This replaces it with a few-frames-per-second snapshot poll (~12-20x less WiFi traffic), which matters because the radio shares the SoC's thermal budget. Choppier, but far cooler. Stored per browser.</p>
+                <p class="help-text simple-only">Makes the live picture on the Home tab choppier but uses much less WiFi. Saved in this browser only.</p>
+                <p class="help-text debug-only">The Home live feed pulls a full-rate 4K MJPEG stream — about 175&nbsp;Mbit/s per viewer, sent at the capture frame rate even when the picture is paused. This replaces it with a few-frames-per-second snapshot poll (~12-20x less WiFi traffic), which matters because the radio shares the SoC's thermal budget. Choppier, but far cooler. Stored per browser.</p>
             </section>
 
             <!-- Autonomous Mode Settings -->
-            <section class="settings-section">
+            <section class="debug-only settings-section">
                 <h2>Autonomous Mode</h2>
                 <div class="setting-item">
                     <span class="setting-label">Enable</span>
@@ -910,7 +919,7 @@
             </section>
 
             <!-- Fire TV Settings (hidden when not using Fire TV) -->
-            <section class="settings-section" id="firetv-settings-section">
+            <section class="debug-only settings-section" id="firetv-settings-section">
                 <h2>Fire TV Settings</h2>
                 <div class="setting-item">
                     <span class="setting-label">Keep-Alive Pings</span>
@@ -927,14 +936,15 @@
                 <h2>System</h2>
                 <div class="system-actions">
                     <button onclick="restartService()" class="action-btn danger" id="restart-btn">
-                        &#x21bb; Restart Service
+                        &#x21bb; <span class="debug-only">Restart Service</span><span class="simple-only">Restart Minus</span>
                     </button>
-                    <button onclick="restartVideoPipeline()" class="action-btn" id="restart-video-btn">
+                    <button onclick="restartVideoPipeline()" class="action-btn debug-only" id="restart-video-btn">
                         &#x25B6; Restart Video
                     </button>
                 </div>
-                <p class="help-text">Restart Service: Full service restart (~15s downtime). Restart Video: Just the video pipeline (~3s).</p>
-                <div class="system-info">
+                <p class="help-text simple-only">If something isn't working, restarting Minus usually fixes it. The picture goes away for about 15 seconds.</p>
+                <p class="help-text debug-only">Restart Service: Full service restart (~15s downtime). Restart Video: Just the video pipeline (~3s).</p>
+                <div class="system-info debug-only">
                     <span class="stat-label">Uptime:</span>
                     <span id="system-uptime">--</span>
                     <span class="stat-label" style="margin-left: 1rem;">Memory:</span>
@@ -969,8 +979,8 @@
                 <!-- AP Mode Controls -->
                 <div class="wifi-ap-controls">
                     <button onclick="disconnectWifi()" class="action-btn" id="wifi-disconnect-btn" style="display:none;">Disconnect</button>
-                    <button onclick="startApMode()" class="action-btn" id="wifi-start-ap-btn" style="display:none;">Start AP Mode</button>
-                    <button onclick="stopApMode()" class="warning-btn" id="wifi-stop-ap-btn" style="display:none;">Stop AP Mode</button>
+                    <button onclick="startApMode()" class="debug-only action-btn" id="wifi-start-ap-btn" style="display:none;">Start AP Mode</button>
+                    <button onclick="stopApMode()" class="debug-only warning-btn" id="wifi-stop-ap-btn" style="display:none;">Stop AP Mode</button>
                 </div>
 
                 <div class="wifi-tabs">
@@ -984,11 +994,11 @@
                     <button onclick="scanWifi()" class="scan-btn">Scan for Networks</button>
                     <div id="wifi-scan-results"></div>
                 </div>
-                <p class="help-text">AP Mode creates a "Minus" hotspot for WiFi configuration via captive portal.</p>
+                <p class="help-text debug-only">AP Mode creates a "Minus" hotspot for WiFi configuration via captive portal.</p>
             </section>
 
             <!-- Network Info -->
-            <section class="network-section">
+            <section class="debug-only network-section">
                 <h2>Network</h2>
                 <div id="network-info" class="network-info">
                     <div class="empty-state">Loading...</div>
@@ -996,7 +1006,7 @@
             </section>
 
             <!-- ADB Keys (hidden when not using Fire TV) -->
-            <section class="adb-section" id="adb-keys-section">
+            <section class="debug-only adb-section" id="adb-keys-section">
                 <h2>ADB Keys (Fire TV)</h2>
                 <div id="adb-key-info" class="adb-key-info">
                     <div class="empty-state">Loading...</div>
@@ -1009,7 +1019,7 @@
             </section>
 
             <!-- Service Controls -->
-            <section class="service-section">
+            <section class="debug-only service-section">
                 <h2>Service</h2>
                 <div class="service-actions">
                     <button onclick="restartService()" class="warning-btn">Restart Service</button>
@@ -1019,7 +1029,7 @@
             </section>
 
             <!-- Logs -->
-            <section class="logs-section">
+            <section class="debug-only logs-section">
                 <h2>Logs</h2>
                 <div id="logs-content" class="logs-content">
                     Loading logs...
@@ -1319,6 +1329,7 @@
 
                 const status = await response.json();
                 lastStatus = status;
+                if (typeof status.debug === 'boolean' && status.debug !== isDebugMode()) setDebugMode(status.debug);
 
                 // Connection indicator
                 document.getElementById('connection-status').classList.remove('disconnected');
@@ -1334,7 +1345,7 @@
                     statusEl.className = 'blocking-status paused';
                     const mins = Math.floor(status.pause_remaining / 60);
                     const secs = status.pause_remaining % 60;
-                    statusText.textContent = `PAUSED (${mins}:${secs.toString().padStart(2, '0')})`;
+                    statusText.textContent = `${isDebugMode() ? 'PAUSED' : 'Paused'} (${mins}:${secs.toString().padStart(2, '0')})`;
                     isPaused = true;
                     pauseRemaining = status.pause_remaining;
                     blockingTimer.classList.add('hidden');
@@ -1342,18 +1353,20 @@
                 } else if (status.blocking) {
                     statusEl.className = 'blocking-status blocking';
                     const source = status.blocking_source ? status.blocking_source.toUpperCase() : '';
-                    statusText.textContent = `BLOCKING${source ? ' (' + source + ')' : ''}`;
+                    statusText.textContent = isDebugMode()
+                        ? `BLOCKING${source ? ' (' + source + ')' : ''}`
+                        : 'Blocking ads';
                     isPaused = false;
                     blockingTimer.classList.remove('hidden');
                     vocabSection.classList.remove('hidden');
 
                     // Send notification
                     if (notificationsEnabled && Notification.permission === 'granted') {
-                        new Notification('Minus - Ad Detected', { body: `Blocking via ${source}` });
+                        new Notification('Minus - Ad Detected', { body: isDebugMode() ? `Blocking via ${source}` : 'Blocking an ad' });
                     }
                 } else {
                     statusEl.className = 'blocking-status normal';
-                    statusText.textContent = 'Normal';
+                    statusText.textContent = isDebugMode() ? 'Normal' : 'Watching for ads';
                     isPaused = false;
                     blockingTimer.classList.add('hidden');
                     vocabSection.classList.add('hidden');
@@ -1603,7 +1616,7 @@
                         'both+asr': 'OCR+d1+ASR',
                     };
                     const src = srcLabels[status.blocking_source_display || status.blocking_source] || '';
-                    footerStatus.textContent = src ? `BLOCKING · ${src}` : 'BLOCKING';
+                    footerStatus.textContent = (src && isDebugMode()) ? `BLOCKING · ${src}` : 'BLOCKING ADS';
                     footerStatus.className = 'status-blocking';
                 } else if (status.paused) {
                     footerStatus.textContent = 'PAUSED';
@@ -1946,14 +1959,33 @@
             }
         }
 
+        // Debug mode: html.debug-mode shows the .debug-only panels (style.css)
+        function setDebugMode(on) {
+            on = !!on;
+            const changed = on !== isDebugMode();
+            document.documentElement.classList.toggle('debug-mode', on);
+            try { localStorage.setItem('minusDebug', on ? '1' : '0'); } catch (e) {}
+            const t = document.getElementById('debug-toggle');
+            if (t) t.checked = on;
+            if (!on && currentTab === 'screenshots') showTab('home');
+            if (changed) {   // texts written by JS in either wording
+                if (typeof loadUpdates === 'function') loadUpdates();
+                if (typeof loadAVSync === 'function') loadAVSync();
+            }
+        }
+        function isDebugMode() {
+            return document.documentElement.classList.contains('debug-mode');
+        }
+
         async function toggleDebugOverlay(enabled) {
+            setDebugMode(enabled);
             try {
                 const endpoint = enabled ? '/api/debug-overlay/enable' : '/api/debug-overlay/disable';
                 const response = await fetch(endpoint, { method: 'POST' });
                 if (!response.ok) throw new Error('Debug overlay toggle failed');
             } catch (error) {
                 console.error('Debug overlay toggle failed:', error);
-                document.getElementById('debug-toggle').checked = !enabled;
+                setDebugMode(!enabled);
             }
         }
 
@@ -1989,7 +2021,7 @@
                 const response = await fetch('/api/debug-overlay');
                 if (!response.ok) return;
                 const data = await response.json();
-                document.getElementById('debug-toggle').checked = data.debug_overlay_enabled;
+                setDebugMode(data.debug_overlay_enabled);
             } catch (error) {
                 console.error('Debug overlay state fetch failed:', error);
             }
@@ -2152,7 +2184,14 @@
                 const running = !!run && (run.state === 'running' || run.state === 'starting');
                 if (window._updRunning && !running) loadVersion();   // an update just finished
                 window._updRunning = running;
-                if (s) {
+                if (s && !isDebugMode()) {
+                    s.textContent = running ? 'Updating... (Minus restarts on its own)'
+                        : !res ? 'Checking...'
+                        : res.updatable ? 'An update is available'
+                        : res.up_to_date === true ? 'Up to date'
+                        : res.up_to_date === null ? "Couldn't check right now"
+                        : 'Up to date';
+                } else if (s) {
                     if (running) s.textContent = 'updating...';
                     else if (!res) s.textContent = d.checking ? 'checking...' : 'not checked yet';
                     else s.textContent = (res.updatable ? 'updates available'
@@ -2973,8 +3012,8 @@
             const c = d.last_calibration;
             if (c) {
                 document.getElementById('av-sync-info').textContent =
-                    `${d.display}: picture delay ${Math.round(c.video_latency_ms)} ms, sound delay ${Math.round(d.delay_ms)} ms. ` +
-                    'If voices still come early, press +; if they come late, press −. Remembered for this display.';
+                    (isDebugMode() ? `${d.display}: picture delay ${Math.round(c.video_latency_ms)} ms, sound delay ${Math.round(d.delay_ms)} ms. ` : '') +
+                    'If voices still come early, press +; if they come late, press −. Remembered for this TV.';
             }
         }
         async function loadAVSync() {
