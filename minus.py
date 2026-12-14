@@ -1482,11 +1482,14 @@ class Minus:
             if self.ad_blocker:
                 self.ad_blocker.start_loading_mode()
 
-            # Restart ustreamer first to pick up new signal
-            self._restart_ustreamer()
+            # Restart ustreamer first to pick up new signal. Not its own
+            # display restart: start() below brings the video up, and doing
+            # both rebuilt the picture twice, each with a gap (2026-12-13).
+            self._restart_ustreamer(restart_display=False)
 
-            # Wait for ustreamer to be fully ready before restarting video pipeline
-            time.sleep(2)
+            # Start the video as soon as ustreamer has frames (was a fixed 2 s
+            # on top of the 2 s inside _restart_ustreamer).
+            self._wait_for_ustreamer_frames(timeout=5.0)
 
             # Start the video pipeline (will transition from loading to live).
             # If HDMI-OUT (the TV) is still disconnected, this will fail —
@@ -1599,11 +1602,12 @@ class Minus:
         if self.audio:
             self.audio.mute()
 
-        # Restart ustreamer with the new format
-        self._restart_ustreamer()
+        # Restart ustreamer with the new format (start() below brings the
+        # video up: one rebuild, not two)
+        self._restart_ustreamer(restart_display=False)
 
         # Wait for ustreamer to be ready
-        time.sleep(2)
+        self._wait_for_ustreamer_frames(timeout=5.0)
 
         # Restart video pipeline to reconnect
         if self.ad_blocker:
@@ -1616,7 +1620,29 @@ class Minus:
 
         logger.info(f"[Recovery] Format change complete - now running at {new_format}")
 
-    def _restart_ustreamer(self, even_without_display: bool = False):
+    def _ustreamer_captured_fps(self, timeout: float = 0.5):
+        """ustreamer's captured_fps, or None when it doesn't answer."""
+        try:
+            import urllib.request
+            url = f'http://localhost:{self.config.ustreamer_port}/state'
+            with urllib.request.urlopen(url, timeout=timeout) as r:
+                return json.loads(r.read())['result']['source'].get('captured_fps', 0)
+        except Exception:
+            return None
+
+    def _wait_for_ustreamer_frames(self, timeout: float = 5.0) -> bool:
+        """Wait until ustreamer is capturing (captured_fps > 0)."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            fps = self._ustreamer_captured_fps()
+            if fps:
+                return True
+            time.sleep(0.1)
+        logger.info(f"[Recovery] ustreamer not capturing yet after {timeout:.0f}s - starting the display anyway")
+        return False
+
+    def _restart_ustreamer(self, even_without_display: bool = False,
+                           restart_display: bool = True):
         """Restart ustreamer process.
 
         even_without_display: restart even when no TV is attached (the
@@ -1687,7 +1713,11 @@ class Minus:
 
             self.ustreamer_process = ustreamer_proc.spawn(ustreamer_cmd)
 
-            time.sleep(2)
+            # Ready once its HTTP server answers (usually <1 s); was a flat 2 s.
+            deadline = time.time() + 2.0
+            while (time.time() < deadline and self.ustreamer_process.poll() is None
+                   and self._ustreamer_captured_fps(timeout=0.3) is None):
+                time.sleep(0.1)
 
             if self.ustreamer_process.poll() is None:
                 logger.info("[Recovery] ustreamer restarted successfully")
@@ -1708,7 +1738,7 @@ class Minus:
                     self._schedule_block_reapply()
                 # Also restart video pipeline to reconnect to new ustreamer
                 # (no display: the display retry loop starts it when one appears)
-                if self.ad_blocker and self.display_connected:
+                if self.ad_blocker and self.display_connected and restart_display:
                     logger.info("[Recovery] Also restarting video pipeline...")
                     self.ad_blocker.restart()
             else:
