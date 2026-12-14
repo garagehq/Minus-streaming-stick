@@ -28,7 +28,7 @@ def git(repo, *args):
 
 @pytest.fixture(autouse=True)
 def real_clock(monkeypatch):
-    """tests/test_vlm_decision_sim.py freezes the GLOBAL time.time at import;
+    """a since-removed simulation test froze the GLOBAL time.time at import;
     staleness/age logic here needs a real clock."""
     import time as _time
     from datetime import datetime

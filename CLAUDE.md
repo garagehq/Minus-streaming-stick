@@ -370,7 +370,7 @@ v4l2-ctl -d /dev/video0 --get-ctrl audio_present
 Motivating case: OCR matches an ad keyword that's actually a TV-show artifact — a billboard with "SKIP" in a movie, a news ticker passing through "BUY", a movie title containing the word "Sponsored", a paused-on-pause-screen tile. The transience guard catches the 1-frame version; this veto catches the 2-4-frame version when VLM (seeing a regular show frame) and ASR (hearing actor dialogue) both clearly disagree. env-overridable: `MINUS_OCR_TRIANGULATION_MIN_BLOCK_S`, `MINUS_OCR_TRIANGULATION_VLM_NOAD_RATIO`, `MINUS_OCR_TRUSTED_DWELL_FRAMES`.
 
 **VLM (Secondary - Anti-Waffle Protected):**
-- Uses sliding window of last **8 seconds** of VLM decisions (`vlm_history_window`). **Why 8s, not 45s:** a long window keeps stale *content* (no-ad) votes that mathematically prevent a VLM-alone ad from ever reaching the start-agreement ratio until they age out — measured VLM-only detect was ~38s with 81% of VLM-only ads missed. 8s collapses that to ~6-7s with ~0 misses and 0 phantom blocks (swept over 1920 param combos × thousands of holdout-bootstrapped scenarios; see *FastVLM-1.5B → 0.5B iter4 Logit-Threshold Migration* and `tests/test_vlm_decision_sim.py`). Stop responsiveness is governed by the consecutive counter, not the window, so shrinking it has no recovery downside.
+- Uses sliding window of last **8 seconds** of VLM decisions (`vlm_history_window`). **Why 8s, not 45s:** a long window keeps stale *content* (no-ad) votes that mathematically prevent a VLM-alone ad from ever reaching the start-agreement ratio until they age out — measured VLM-only detect was ~38s with 81% of VLM-only ads missed. 8s collapses that to ~6-7s with ~0 misses and 0 phantom blocks (found by simulation sweeps for the earlier model, kept for d1). Stop responsiveness is governed by the consecutive counter, not the window, so shrinking it has no recovery downside.
 - Only triggers blocking alone if **90%+ effective agreement** (`vlm_start_agreement` 80% + `vlm_hysteresis_boost` 10%) — hardened from 80% after real mid-Netflix-show false VLM-only triggers
 - Hysteresis: capped at 95% via `vlm_start_threshold_cap` so a few stragglers can't block forever
 - Minimum **5 decisions** in window before VLM can act (`vlm_min_decisions`; hardened from 3 — ~5s of sustained ad-agreement, not a ~3s transient burst)
@@ -380,9 +380,9 @@ Motivating case: OCR matches an ad keyword that's actually a TV-show artifact �
 **Sliding Window Parameters:**
 | Parameter | Value | Purpose |
 |-----------|-------|---------|
-| `vlm_history_window` | 8s | How far back to look at VLM decisions (was 45s; collapsed for iter4 — see migration note) |
-| `vlm_min_decisions` | 3 | Min decisions before VLM-only acts (4→3→5→**3**; iter4 hardened to 5 vs iter4-era mid-show FPs, LFM2 reverted to 3 because LFM2's ~4× lower per-frame FP rate makes that hardening unnecessary — see *FastVLM iter4 → LFM2.5-VL Migration*) |
-| `vlm_start_agreement` | 70% | VLM-only start agreement (90→80→70→80→**70**; +10% hysteresis = **80% effective**. Same LFM2 retune rationale as `vlm_min_decisions`) |
+| `vlm_history_window` | 8s | How far back to look at d1 decisions (was 45s: stale content votes kept d1-alone ads from ever reaching the start ratio) |
+| `vlm_min_decisions` | 3 | Min decisions before d1-only acts |
+| `vlm_start_agreement` | 70% | d1-only start agreement (+10% hysteresis = **80% effective**) |
 | `vlm_hysteresis_boost` | 10% | Extra agreement needed to change state |
 | `vlm_start_threshold_cap` | 95% | Maximum effective start threshold (so hysteresis can't make it unreachable) |
 | `vlm_min_state_duration` | 8s | Cooldown after VLM state change |
@@ -394,7 +394,7 @@ When blocking is active, black/solid-color frames are detected as transitions be
 - Low std deviation across frame → solid color
 - >95% pixels within 20 values of median → uniform/static
 
-**Transition-hold time cap (`_transition_hold_active`, `TRANSITION_HOLD_MAX_SECONDS`=3s, env `MINUS_TRANSITION_HOLD_MAX`):** the hold is only meant to bridge a *brief* (≤~2s) black/solid gap *between* ads. A dark/low-detail lofi music video (very common in autonomous YouTube, e.g. "WYS | Comforting You") reads as "uniform" *indefinitely*, so an uncapped hold froze `ocr_no_ad_count` / `vlm_no_ad_count` and a block never recovered — observed: a 46.9s VLM-source block held ~10s of benign content after the ad ended while VLM was firmly NO-AD. The hold is now capped: after `TRANSITION_HOLD_MAX_SECONDS` of *continuous* transition frames the no-ad counters resume so the block stops. Shared by the OCR and VLM loops; the timer resets on any non-transition or ad frame (so each real inter-ad gap gets a fresh full window). A true >3s black gap (rare) at worst causes a brief flicker — far better than multi-second false holds on uniform content. See *iter4 query_image p128 Overflow + Production FP / Slow-Recovery Fixes* under Known Issues.
+**Transition-hold time cap (`_transition_hold_active`, `TRANSITION_HOLD_MAX_SECONDS`=3s, env `MINUS_TRANSITION_HOLD_MAX`):** the hold is only meant to bridge a *brief* (≤~2s) black/solid gap *between* ads. A dark/low-detail lofi music video (very common in autonomous YouTube, e.g. "WYS | Comforting You") reads as "uniform" *indefinitely*, so an uncapped hold froze `ocr_no_ad_count` / `vlm_no_ad_count` and a block never recovered — observed: a 46.9s VLM-source block held ~10s of benign content after the ad ended while VLM was firmly NO-AD. The hold is now capped: after `TRANSITION_HOLD_MAX_SECONDS` of *continuous* transition frames the no-ad counters resume so the block stops. Shared by the OCR and VLM loops; the timer resets on any non-transition or ad frame (so each real inter-ad gap gets a fresh full window). A true >3s black gap (rare) at worst causes a brief flicker — far better than multi-second false holds on uniform content.
 
 **Starting Blocking:**
 1. OCR detects ad → blocking starts immediately (unless home screen detected)
@@ -404,7 +404,7 @@ When blocking is active, black/solid-color frames are detected as transitions be
 
 **Stopping Blocking:**
 1. **If OCR triggered alone** (source=ocr): OCR says stop (`OCR_STOP_THRESHOLD=2` no-ads) → ends (~1s). VLM dissent must NOT stop early here (OCR is authoritative). **Triangulation veto override:** if VLM agrees no-ad (≥80%) AND ASR=veto AND OCR dwell < `OCR_TRUSTED_DWELL_FRAMES` AND block ≥4s old, force-stop early — catches OCR FPs on TV-show artifacts.
-2. **If BOTH triggered** (source=both): stop on whichever clears first — `ocr_says_stop OR vlm_says_stop` (2 consecutive no-ad). Both detected the ad, so either clearing is a correct "ad ended" signal; this decouples recovery from slow OCR snapshot capture (~2.5s/frame headless) so recovery is ~1s instead of ~3s. The triangulation veto also applies here for the rare case where OCR+VLM briefly agreed on an artifact then both flipped. See *iter4 query_image p128 Overflow + Production FP / Slow-Recovery Fixes* under Known Issues.
+2. **If BOTH triggered** (source=both): stop on whichever clears first — `ocr_says_stop OR vlm_says_stop` (2 consecutive no-ad). Both detected the ad, so either clearing is a correct "ad ended" signal; this decouples recovery from slow OCR snapshot capture (~2.5s/frame headless) so recovery is ~1s instead of ~3s. The triangulation veto also applies here for the rare case where OCR+VLM briefly agreed on an artifact then both flipped.
 3. **If VLM triggered alone** (source=vlm): VLM says stop (`VLM_STOP_THRESHOLD=2` no-ads) → ends (~1-2s); 90s VLM-only safeguard.
 4. **Universal cap:** any source, `MAX_BLOCKING_DURATION` (150s, env `MINUS_MAX_BLOCKING_DURATION`) force-stops and clears all detection state — bounds the worst-case static-weak-keyword false positive. **Frozen-stream guard:** when the cap fires it sets `_safeguard_freeze_active` + snapshots the frozen OCR text (`_safeguard_freeze_text`), which suppresses *re-blocking* until the OCR text **meaningfully changes** (difflib ratio <0.7 vs the snapshot). This handles the upstream stream freezing on an ad frame (observed: stuck on "Sponsored…31 Skip in", countdown frozen, OCR byte-identical for 150s → it's a genuine ad frame so OCR+VLM correctly keep flagging it and `skip in` correctly disables static-suppression, but capping then immediately re-blocking the *same frozen frame* produced a 150s→150s churn). **Note:** the first implementation cleared on pixel `is_scene_changed()` and failed — a frozen stream still pixel-jitters (buffering spinner / compression noise) so scene-change tripped ~1s after the cap and the churn continued; the reliable "stream resumed" signal is the OCR *text* changing. A real long ad pod is unaffected (its text changes, clearing within a cycle); a stuck source keeps ~identical text → stays suppressed so autonomous mode can recover it. **Early frozen-stream detection (`FROZEN_EARLY_SECONDS`=30s, env `MINUS_FROZEN_EARLY_SECONDS`):** the 150s cap bounds a freeze but a single ~150s hold still violates the zero-multi-minute-holds goal and recurred ~daily. The OCR loop tracks text stability (`_ocr_text_frozen_for`: seconds the normalised OCR text has been unchanged, difflib >0.93, non-empty only); when a block has been active with frozen OCR text for ≥30s, the SAME proven force-stop+freeze path fires early (only the trigger time is new — reuses `_norm_alnum`/difflib/`_safeguard_freeze_*`). A real skippable ad's "Skip in N" countdown decrements every ≤3s so its text never stays identical 30s; bumpers end well before 30s — so real ads don't trip it. Worst-case rare ≥30s fully-static-text no-countdown ad unblocks at 30s (vs 150s), an acceptable trade for eliminating the multi-minute hold.
 5. VLM history cleared on stop → prevents immediate re-trigger
@@ -430,7 +430,7 @@ When blocking is active, black/solid-color frames are detected as transitions be
 - Detection state (OCR/VLM) cleared on cooldown complete to prevent false positives
 - Static ad screenshots saved to `screenshots/static/` for analysis
 - **Strong-ad-signal override (`STRONG_AD_KEYWORD_NAMES`):** suppression refuses to activate, and force-clears mid-suppression, when OCR has matched a strong keyword within the last `STRONG_AD_HOLD_SECONDS` (5s). Strong keywords: `skip ad` / `skip ads` / `skip in` / `skip ad (fuzzy*)` / `video will play after ad` / `visit advertiser` / `visitadvertiser` / `ad X of Y` / `ad countdown` / `ad with timestamp` / `ad with timestamp (cross-element)` / **`sponsored`** (promoted to STRONG 2026-05 per product decision — see *Sponsored promoted to strong* under Known Issues; bounded against static-promo holds by FROZEN_EARLY/MAX caps + home-screen detection). `Learn more` / `Shop now` / `Buy now` stay weak — those legitimately appear on home screens / paused-on-ad tiles.
-- **Weak-keyword-only OCR suppression (detection layer, not just static):** if *every* matched keyword is in `WEAK_AD_KEYWORD_NAMES` (`learn more`, `shop now` (+fuzzy), `buy now` — `sponsored` was removed when promoted to STRONG) and no `STRONG_AD_KEYWORD` was seen within `STRONG_AD_HOLD_SECONDS`, the frame is suppressed AND routed into no-ad accounting so it neither starts nor sustains a block, and an active block decays. Replaced the old `_hdmi_audio_present()` discriminator (home/promo screens carry audio → it failed, holding a 591s block on a static "Sponsored · Peel to collect" promo). Originally a bare-`'sponsored'`-only check; **generalised to the full weak set** after a 150s VLM+OCR hold on a static "Learn more · Sponsored" promo — the keyword *pair* evaded the sponsored-only test (each weak keyword alone is suppressed but two together wasn't). Real video ads always also surface a strong keyword within the hold window, and VLM independently catches genuine ad video, so OCR can stay strict. See *iter4 query_image p128 Overflow + Production FP / Slow-Recovery Fixes* under Known Issues.
+- **Weak-keyword-only OCR suppression (detection layer, not just static):** if *every* matched keyword is in `WEAK_AD_KEYWORD_NAMES` (`learn more`, `shop now` (+fuzzy), `buy now` — `sponsored` was removed when promoted to STRONG) and no `STRONG_AD_KEYWORD` was seen within `STRONG_AD_HOLD_SECONDS`, the frame is suppressed AND routed into no-ad accounting so it neither starts nor sustains a block, and an active block decays. Replaced the old `_hdmi_audio_present()` discriminator (home/promo screens carry audio → it failed, holding a 591s block on a static "Sponsored · Peel to collect" promo). Originally a bare-`'sponsored'`-only check; **generalised to the full weak set** after a 150s VLM+OCR hold on a static "Learn more · Sponsored" promo — the keyword *pair* evaded the sponsored-only test (each weak keyword alone is suppressed but two together wasn't). Real video ads always also surface a strong keyword within the hold window, and VLM independently catches genuine ad video, so OCR can stay strict.
 
 **OCR Timestamp Pattern Handling:**
 OCR frequently misreads characters in ad timestamps. The detection handles these common confusions:
@@ -1520,9 +1520,6 @@ python3 tests/test_modules.py                  # 300+ unit tests
 python3 tests/test_autonomous_mode.py          # Autonomous mode tests
 python3 tests/test_recent_features.py          # Recent feature tests
 python3 tests/test_block_decision_engine.py    # Blocking state-machine regressions
-python3 tests/test_vlm_decision_sim_lfm2.py    # Monte-Carlo sliding-window eval (bootstrapped from LFM2.5-VL holdout scores, which d1's resemble; --sweep to retune; no NPU)
-python3 tests/test_vlm_iter4_parity.py         # HISTORICAL: iter4 logit parity vs 800-img holdout — kept for reference, iter4 model no longer shipped
-python3 tests/test_vlm_decision_sim.py         # HISTORICAL: iter4-bootstrapped sim, superseded by test_vlm_decision_sim_lfm2.py
 python3 tests/test_review_ui.py                # Playwright UI tests (requires chromium)
 python3 tests/test_ir_transmitter.py           # IR transmitter unit tests (mocked sysfs)
 python3 tests/test_ir_ui.py                    # Playwright UI tests for IR remote panel
@@ -2074,46 +2071,26 @@ This prevents false zombie detection when the audio thread is actually alive and
 
 **Solution:** Removed `'ad in'` from exact keywords. The specific patterns for `"Ad N of M"`, `"Ad N"` countdown, and `"ad with timestamp"` (in both `ocr.py` and `ocr_worker.py`) already cover legitimate ad timestamps.
 
-### VLM Degraded State Auto-Recovery (Added - Apr 2026, ROOT CAUSE CORRECTED)
-
-**Symptom:** After several hours of runtime, VLM inference degrades from ~0.7s to ~15–18s per query and returns descriptive responses to short-answer prompts. Each DISCARDED (>2s) entry makes the system effectively OCR-only. Not thermal — temperatures stayed around 70°C both when healthy and when slow.
-
-**Original solution (kept as defense-in-depth):** Rolling latency window + auto-recovery in `src/vlm_worker.py`:
-- `_record_latency()` / `_maybe_auto_recover()` called after each successful inference.
-- If P95 over the last 10 queries exceeds 3.0s, trigger a worker restart.
-- If a prior recovery happened within the last 3 minutes and we're degraded again, escalate to a **deep restart** with 8s NPU-release backoff.
-- 60s cooldown prevents thrash.
-- `get_latency_stats()` exposes samples/P50/P95/max via `/api/health` under `subsystems.vlm.latency`.
-
-Axera telemetry (`axcl-smi`, `subsystems.vlm.axera`, Prometheus `minus_axera_*`) was removed with the Axera card on 2026-11-28; the latency window and auto-recovery above now guard d1.
-
-**⚠️ Correction (Apr 2026):** The "NPU drift to degraded state" framing turned out to be wrong. Controlled experiments (removed 2026-11-28, in git history: `docs/VLM_NPU_DEGRADATION.md`) confirmed:
-- Latency is **deterministically image-dependent**, not a state that drifts in over time.
-- Per-token decode rate is constant (~0.23 s/tok); the slow inferences are slow because the model generates 30–60 tokens of descriptive response instead of 1–3 tokens of `Yes.`/`No.`.
-- The NPU, axcl driver, and Axera firmware are all healthy throughout. `axcl-smi reboot` and `rmmod` + `modprobe` of the host modules do **not** change behavior on the same image.
-
-**Real fix:** Cap `max_new_tokens` at the model layer (5 for `detect_ad`, 8 for `query_image`). With the cap, worst-case latency drops from ~12 s to ~1.3 s and the entire restart-cycle pathology goes away. The auto-recovery logic above stays in as defense-in-depth for any genuine NPU pathology, but in normal operation it should never fire.
-
 ### VLMProcess Cross-Thread Race (Fixed - Apr 2026)
 
 **Symptom:** Intermittent `too many values to unpack (expected 2)` from `[AutonomousMode] VLM screen query failed`, plus a sustained worker restart cycle (~15–40 hard kills per 15 min) that the soft/hard timeout logic could not damp on its own.
 
-**Root Cause:** `VLMProcess.detect_ad` (called from the detection-loop thread) and `VLMProcess.query_image` (called from the autonomous-mode thread) shared the same request/response `multiprocessing.Queue` with no request-to-response correlation and no lock around the queue or the shared state (`_consecutive_timeouts`, `_pending_response`, `_recent_latencies`). When both threads called concurrently:
+**Root Cause:** `DeciderProcess (then VLMProcess).detect_ad` (called from the detection-loop thread) and `DeciderProcess (then VLMProcess).query_image` (called from the autonomous-mode thread) shared the same request/response `multiprocessing.Queue` with no request-to-response correlation and no lock around the queue or the shared state (`_consecutive_timeouts`, `_pending_response`, `_recent_latencies`). When both threads called concurrently:
 
 1. A `detect_ad` 4-tuple response could be `get()`-ed by the `query_image` caller (which expected a 2-tuple) — and vice versa — producing the unpack error.
 2. Concurrent mutation of `_consecutive_timeouts` and `_pending_response` produced spurious threshold trips, triggering hard kills the system did not actually need. Each hard kill cost ~25s of model reload, during which more queued requests timed out, perpetuating the cycle.
 
 **Solution:**
-- Added `self._call_lock = threading.Lock()` to `VLMProcess.__init__`.
+- Added `self._call_lock = threading.Lock()` to `DeciderProcess (then VLMProcess).__init__`.
 - Refactored `detect_ad` and `query_image` into thin wrappers that acquire the lock, then delegate to `_detect_ad_locked` / `_query_image_locked` with the original logic.
 - This serializes the two callers across the entire request → response cycle, so cross-pollinated responses cannot happen and the shared timeout state stays consistent.
 
 Upstream's tuple-shape defensive guards (introduced in commit `7c42e80`) are kept as belt-and-suspenders — they tolerate a stale leaked response if one ever does slip through. The lock prevents the leak; the guards handle it if prevention fails.
 
-**Why a lock and not separate queues / request IDs:** simplest correct fix that is local to `VLMProcess`. Detection-loop calls are ~4 Hz and complete in ~0.7s; autonomous-mode calls are once per 2 minutes and complete in ~1.0s. The lock contention is negligible in practice. A dedicated request-ID protocol would be cleaner but invasive to both worker and callers.
+**Why a lock and not separate queues / request IDs:** simplest correct fix that is local to `DeciderProcess (then VLMProcess)`. Detection-loop calls are ~4 Hz and complete in ~0.7s; autonomous-mode calls are once per 2 minutes and complete in ~1.0s. The lock contention is negligible in practice. A dedicated request-ID protocol would be cleaner but invasive to both worker and callers.
 
 **Files modified:**
-- `src/vlm_worker.py` — `_call_lock`, `_detect_ad_locked`, `_query_image_locked`
+- `src/decider_worker.py (then src/vlm_worker.py)` — `_call_lock`, `_detect_ad_locked`, `_query_image_locked`
 
 ### A/V Sync Flush Disabled (Apr 2026)
 
@@ -2151,7 +2128,7 @@ To find the commit that made this change: `git log --all --oneline --grep='disab
 
 **Symptom:** After pausing on an ad on Netflix and unpausing, the blocking overlay stayed for ~20 seconds applied against frames where the show was clearly playing again. Other variants: VLM verdicts persistently lagging actual screen content by one frame; rare reports of "Ad 1:30 left" claims long after a real ad had ended.
 
-**Root cause:** `VLMProcess._detect_ad_locked` and `_query_image_locked` (`src/vlm_worker.py`) shared the same MP request/response queues with no per-request correlation. When VLM hit a soft timeout (1.5s, ~15% of inferences in normal load), the request stayed in flight and `_pending_response` was set to `True`. On the next call:
+**Root cause:** `DeciderProcess (then VLMProcess)._detect_ad_locked` and `_query_image_locked` (`src/decider_worker.py (then src/vlm_worker.py)`) shared the same MP request/response queues with no per-request correlation. When VLM hit a soft timeout (1.5s, ~15% of inferences in normal load), the request stayed in flight and `_pending_response` was set to `True`. On the next call:
 
 1. The drain attempt was a single `get(timeout=0.1)`. If the worker had not yet pushed its response (still mid-inference), drain timed out.
 2. The code then **fell through and `put`-ed a NEW request anyway**.
@@ -2168,7 +2145,7 @@ The shared `/dev/shm/minus_vlm_frame_<pid>.jpg` path made it worse — the file 
 This guarantees only one request is ever in flight, which incidentally also fixes the file-content race because the worker dequeues and reads the file in tight succession.
 
 **Files modified:**
-- `src/vlm_worker.py` — `_detect_ad_locked` and `_query_image_locked` rewritten with multi-drain + don't-double-queue
+- `src/decider_worker.py (then src/vlm_worker.py)` — `_detect_ad_locked` and `_query_image_locked` rewritten with multi-drain + don't-double-queue
 
 ### HDMI Restored Recovery Leaves Display Dead Forever (Fixed - Apr 2026)
 
@@ -2345,320 +2322,6 @@ The blocking overlay grew a third debug element: a top-right `(Ad) 0:30 left` sn
 - `ustreamer-garagehq/src/libs/blocking.{h,c}`, `src/ustreamer/http/server.c` — new `text_ocr` API + top-right render
 - `minus.py`, `src/ad_blocker.py`, `src/webui.py`, `src/templates/index.html`
 
-### FastVLM-1.5B → 0.5B iter4 Logit-Threshold Migration (May 2026)
-
-**What changed:** the VLM ad detector was swapped from FastVLM-1.5B
-(decode-based, parse "Yes"/"No" text) to the fine-tuned **FastVLM-0.5B
-ad-classifier iter4** using **logit-based thresholding** — prefill only,
-softmax the first-position logits over the full vocab, compare
-normalized `P(Yes)` to `AD_THRESHOLD=0.76`. Per the implementation guide
-`/home/radxa/axera_models/LOGIT_THRESHOLD_IMPLEMENTATION.md`.
-
-**Why:** iter4 is **same/better accuracy at ~3× the speed** and removes
-an entire failure class:
-- Holdout (800 img, 2026-05-15): **F1 94.72, ad-recall 94.25%,
-  non-ad-recall 95.25%** — beats the 1.5B (the task saturates at 0.5B;
-  the 1.5B never won on device, see `BENCHMARKS.md`).
-- Latency **~0.33s deterministic** (p95 0.34s) vs the 1.5B's ~0.9–1.1s
-  with a 10–15s descriptive-paragraph tail. `detect_ad` has **no decode
-  loop**, so that pathology (the whole reason for `max_new_tokens` caps +
-  aggressive auto-recovery in `docs/VLM_NPU_DEGRADATION.md`, removed 2026-11-28) is now
-  *structurally impossible*. `query_image` (autonomous mode) is
-  unchanged — still decode-based, still capped.
-- The threshold is tunable post-hoc from logged `p_yes_norm` without
-  re-running inference.
-
-**Parity proof:** `tests/test_vlm_iter4_parity.py` runs the production
-`VLMManager.detect_ad` over the full 800-image holdout and compares to
-the calibration script's scores: **0/800 classification flips**, max
-|Δ p_yes_norm| = 0.00005, confusion matrix identical to `BENCHMARKS.md`
-(TP=377 TN=381 FP=19 FN=23). The in-app pipeline is byte-faithful, so
-the 0.76 threshold is valid — *provided the prompt stays byte-for-byte
-identical to `threshold_sweep.py`* (system = "You are a helpful
-assistant."). `VLMManager.AD_SYSTEM_PROMPT`/`AD_PROMPT` enforce this;
-do not edit them without recalibrating.
-
-**Path resolution:** iter4 ships a flat dir with no tokenizer/utils.
-`src/vlm.py` auto-detects flat-0.5B vs legacy-1.5B layout; tokenizer
-falls back to the canonical `FastVLM-0.5B/fastvlm_tokenizer` (dims MUST
-match the model: 896 hidden / 24 layers) and utils to the patched
-`FastVLM-1.5B/utils` (`infer_func` has the `max_new_tokens` cap that
-`query_image` needs; `llava_qwen` is byte-identical to the 0.5B copy).
-Overridable via `MINUS_VLM_TOKENIZER_DIR` / `MINUS_VLM_UTILS_DIR`.
-Vision encoder input is read from the session (`pixel_values` for
-iter4, `images` for the 1.5B) so both layouts work unchanged.
-
-**Worker-timeout retune (`src/vlm_worker.py`):** since `detect_ad` is
-now deterministic ~0.33s with no runaway-token failure mode,
-`HARD_TIMEOUT` 5.0→3.0→**2.0s** and `LATENCY_P95_TRIGGER` 3.0→2.0s — a
-real hang is the only thing that can exceed these now, so recovery is
-faster with zero false-restart risk. The timeouts are **shared** by
-`detect_ad` and `query_image`, and the floor is set by `query_image`,
-not `detect_ad`: measured `detect_ad` p95 0.33s / max 0.33s (0 events
->1s over a full day) vs `query_image` (decode-based, autonomous mode)
-typical 1.3s / max 1.5s with `max_new_tokens=8`. So `HARD_TIMEOUT=2.0`
-keeps a 0.5s margin over `query_image`'s observed max; `SOFT_TIMEOUT`
-stays 1.5s — `query_image` legitimately reaches ~1.5s, so a lower soft
-timeout would spuriously time out screen queries and (3 consecutive)
-hard-kill the worker (~15s reload). Going below `HARD_TIMEOUT=2.0`
-would require per-request-type timeouts (not worth the complexity while
-`detect_ad` is this stable).
-
-**Sliding-window retune — the load-bearing fix.** The anti-waffle
-window was built for the 1.5B's ~36% home-screen FP rate. iter4 has
-near-perfect per-frame separation (clean video p_yes≈0.05, ad text
-p_yes≈0.85), so the window is now over-conservative. `tests/test_vlm_
-decision_sim.py` is a Monte-Carlo simulator that drives the faithful
-`DecisionEngine` mirror with a virtual clock and VLM verdicts
-**bootstrapped from the real 800-image holdout scores** (so per-frame
-error rate + calibrated confidence are statistically identical to
-production iter4) across 64 scenario shapes (pre/mid-roll, multi-ad
-breaks, back-to-back, pause-on-ad, content-only, rapid alternation,
-tiny/long ads × OCR strong/absent/delayed/flaky). Sweeping **1920
-param combos** found:
-- **`vlm_history_window` 45→8s is the decisive lever.** A 45s window
-  keeps stale *content* no-ad votes that mathematically prevent a
-  VLM-alone ad from reaching the start ratio until they age out:
-  VLM-only detect **~38s, 81% of VLM-only ads missed**. At 8s:
-  VLM-only detect **~7s, ~0% missed**, with OCR-path metrics unchanged
-  (OCR-triggered detect ~0.9s, 0 miss) and **0 phantom content-blocks**
-  preserved. Stop/recovery uses the consecutive counter, not the
-  window, so shrinking it has no recovery downside.
-- `vlm_start_agreement` 0.90→0.80→**0.70** (+0.10 hysteresis = 0.80
-  effective): with a short window you can't afford a high bar; the
-  sweep's feasible optimum is 0.65–0.70 and 0.70 stays phantom-free.
-- `vlm_min_decisions` 4→**3**, others unchanged.
-
-Validated on the real OCR+VLM rig (`block_latency_harness.py`,
-`tests/harness_iter4_retune_ab.py`): OCR detect/recover and
-false-positive/phantom behaviour unchanged; VLM-only transition sharply
-faster. The earlier-in-this-migration retune (4→3 decisions, 0.90→0.80)
-was validated only on the clean-injection rig which *resets state
-before each VLM-only test* — that masked the stale-vote dilution; the
-simulator (content precedes the ad, as in reality) exposed it.
-
-**New test scripts** (added to the suite):
-- `tests/test_vlm_iter4_parity.py` — 800-image holdout parity/accuracy.
-- `tests/test_vlm_decision_sim.py` — Monte-Carlo sliding-window sweep
-  (`--sweep`) and current-param eval; verdicts bootstrapped from real
-  holdout scores; class-aware feasibility (OCR-present must be perfect;
-  VLM-only is the optimised soft tail; multi-ad-gap flaps tracked
-  separately as a mirror artifact — production holds those via
-  `_is_transition_frame`).
-- `tests/harness_iter4_retune_ab.py` — A/B wrapper over the real rig.
-
-**Files modified:** `src/vlm.py` (logit path, dual-layout resolution,
-calibration-exact prompt, dynamic vision-input name, mmap embeds),
-`src/config.py` (`VLM_MODEL_DIR` → iter4, env-overridable),
-`src/vlm_worker.py` (timeouts), `minus.py` (sliding-window params),
-`tests/block_latency_harness.py` (PARAMS mirror — kept 1:1 with
-production), CLAUDE.md.
-
-### iter4 query_image p128 Overflow + Production FP / Slow-Recovery Fixes (May 2026)
-
-Found by live monitoring on minus-2 (autonomous mode + Roku-driven ad
-tests) right after the iter4 migration deployed. Four coupled defects:
-
-**1. `query_image` crashed every call → autonomous mode fully blind.**
-Symptom: `[AutonomousMode] VLM screen query: list index out of range`
-every ~20s. Root cause: the iter4 LLM is **p128 — a single 128-token
-prefill chunk** (`qwen2_p128_l*` axmodels expose only shape-group 0
-=decode and 1=p128). `detect_ad`'s calibrated prompt is ~94 tokens
-(fits). `query_image` built a verbose system message *plus* the verbose
-`SCREEN_QUERY_PROMPT` (per-category descriptions) = **187 tokens** →
-`infer_func.prefill` needs `slice_idx=1` → asks axengine for
-`shape_group=2` → `self._outputs[2]` IndexError on every call.
-`detect_ad` is prefill-only-logit and short so it never hit this.
-Fixes: `src/autonomous_mode.py` `SCREEN_QUERY_PROMPT` reverted to the
-minimal form (≈119 tok with the short system prompt — **do not
-re-expand; the p128 budget is image-64 + ~64 text**); `src/vlm.py`
-`query_image` uses the short `AD_SYSTEM_PROMPT` and a hard guard that
-returns `PROMPT_TOO_LONG` (fail-soft, callers already treat non-category
-replies as "unknown screen") instead of crashing if any caller exceeds
-128 tokens again.
-
-**2. `query_image` decode shape mismatch (surfaced after fix 1).**
-`K_cache expect [1,1023,128], got [1,1024,128]`. iter4's decoder K/V
-cache is compiled for **seq-len 1023**, not the 1.5B's 1024 (the
-reference `test_ad_classifier.py` / `threshold_sweep.py` build
-`InferManager(max_seq_len=1023)`). `src/vlm.py` now sets a layout-aware
-`LLM_MAX_SEQ_LEN` (1023 for the flat 0.5B-iter* layout, 1024 for the
-legacy 1.5B subdir layout). `detect_ad` is prefill-only so it never hit
-this; only `query_image`'s decode path did.
-
-**3. Multi-minute false-positive blocks (observed: 591s).** A static
-"Sponsored · Peel to collect" promo held an OCR+VLM block for ~10 min.
-Three causes: (a) bare `'sponsored'` (a *weak* keyword) was triggering
-**and sustaining** OCR blocking whenever HDMI-IN audio was present — but
-home/promo screens carry audio (autoplay previews, music), so the
-`_hdmi_audio_present()` discriminator was wrong; (b) suppressed
-`'sponsored'` frames fell through *without* feeding the no-ad counters,
-so an active block's `ocr_no_ad_count` froze and it never decayed; (c)
-the only max-duration safeguard was on `source=="vlm"` (90s) — `ocr` and
-`both` had **no cap**. Fixes in `minus.py`: bare-`'sponsored'`-only is
-suppressed unless a `STRONG_AD_KEYWORD` was seen within
-`STRONG_AD_HOLD_SECONDS` (VLM still independently catches genuine
-sponsored-only video ads); suppressed frames now route into the same
-no-ad accounting so blocks **decay**; new universal
-`MAX_BLOCKING_DURATION` (150s, env `MINUS_MAX_BLOCKING_DURATION`) clears
-all detection state on cap.
-
-**4. Slow ad→content recovery (~3s, over the 1.5–2s target).** OCR
-snapshot capture runs ~2.5s/frame on a headless box (HDMI-OUT
-disconnected). A `both`-source block waited on OCR's 2 consecutive
-no-ad frames (~3s+) even though VLM had already cleared in ~0.3s. Fix:
-for `source=="both"` (both signals detected the ad) stop on whichever
-clears first — `ocr_says_stop OR vlm_says_stop`. Pure `source=="ocr"`
-still requires OCR (VLM dissent must not stop early); `source=="vlm"`
-unchanged. Measured live: recovery ~3s → **~1s** across Target / Ford /
-HBS / Acura / `skip in` / `ads` ad breaks, 0 multi-minute holds, 0
-`query_image` errors, 0 safeguard fires.
-
-**Monitoring:** `tools/ad_block_monitor.py` parses `journalctl -u minus`
-and reports per-block source / duration / recovery-latency / trigger
-keywords and flags `WEAK_FP` (sponsored-only/no-keyword block lingering
->20s), `OVERLONG`, `SLOW_RECOVER(>3.5s)`, `query_errs`. Self-elevates
-via `sudo -n journalctl` when not root. Run periodically (a recurring
-agent re-runs it, root-causes any flag, tunes, restarts, commits) —
-target: zero false-positive blocks, zero multi-minute holds, recovery
-≤1.5–2s.
-
-**Files modified:** `src/autonomous_mode.py`, `src/vlm.py`, `minus.py`,
-`tools/ad_block_monitor.py` (new), CLAUDE.md.
-
-### FastVLM iter4 → LFM2.5-VL Migration (May 2026)
-
-**What changed:** the ad-detection VLM was swapped from FastVLM-0.5B
-iter4 (Qwen2-decoder, p128 prefill + KV-cache decode) to
-**LFM2.5-VL-450M-ft-v2-fused-v2** (16 fused-layer axmodels,
-prefill-only, no KV cache). Autonomous-mode `query_image` was also
-moved off FastVLM — there is now **no FastVLM dependency anywhere**.
-Per `/home/radxa/axera_models/LFM2/MINUS_INTEGRATION_GUIDE.md`.
-
-**Why:**
-- **Accuracy:** holdout 97.0% / 94.8% ad-rec / **99.2% non-ad-rec** vs
-  iter4's 94.75% / 94.25% / 95.25%. The remaining home-screen-FP class
-  is essentially eliminated at the model layer (-3.95% FP rate).
-- **Latency:** ~0.37s deterministic (vision 185ms + 16 fused layers
-  185ms) vs iter4's ~0.44s. Both prefill-only, both immune to the
-  descriptive-paragraph latency pathology that plagued the 1.5B.
-- **Code simplification:** no `LlavaConfig` / `InferManager` /
-  `expand2square` / `CLIPImageProcessor` / `ml_dtypes.bfloat16` /
-  `llava_qwen.py` / `infer_func.py`. No `_reset_kv_cache()` work
-  between inferences (conv state is per-call, freshly allocated). The
-  `sys.path.insert` to a `utils/` dir is gone. ~590 lines of
-  FastVLM-specific code in `src/vlm.py` collapsed to ~340 LOC for the
-  full LFM2 implementation.
-- **One model serves both paths.** FastVLM iter4 was p128 — a
-  single 128-token prefill chunk — which forced `query_image` to use
-  decode-based generation (~1.0s) with a 5-class chat prompt that
-  flirted with the 128-token ceiling. LFM2's 320-token prefill window
-  + first-token logit-lookup multi-class classification lets the same
-  prefill loop serve `detect_ad` and the autonomous-mode screen query.
-
-**Architecture:**
-- `detect_ad` returns `(is_ad, response, elapsed, p_yes_norm-derived
-  confidence)`. Decision is `argmax(max(YES_logits), max(NO_logits))`
-  over the 4 spelling variants each (Yes/yes/ Yes/ yes) — matches
-  `infer_vlm_fused.py:classify_image` exactly. `MINUS_VLM_AD_THRESHOLD`
-  (default 0.5 ≡ argmax) gates `p_yes_norm` instead if set != 0.5;
-  argmax already gives 97% holdout accuracy so the threshold knob is
-  rarely useful.
-- `query_image` does the same prefill, then looks up the first-token
-  logit for each of the 5 screen-state classes (max over the
-  no-leading-space and leading-space spellings of each) and returns
-  the argmax. `max_new_tokens` parameter retained for API compat but
-  IGNORED — there is no decode loop. Per-layer decode axmodels are not
-  shipped with v2-fused; only `post_d.axmodel` is.
-- Both paths use a single `VLMManager._lock` for serialisation. The
-  outer `VLMProcess._call_lock` is unchanged.
-
-**Hard 320-token prefill window:** the axmodels were compiled for a
-fixed `[1, 320, 1024]` input shape. The chat-template + 256-image-token
-overhead is ~37 text tokens (BOS, IM_START × 3, IM_END × 2, system =
-"You are a helpful multimodal assistant by Liquid AI.", `user\n`,
-`assistant\n`, etc.); the user question can be max ~30 tokens. The
-`ad-prompt` ("Is this an advertisement? Answer Yes or No.") tokenises
-to 293 total; `screen-prompt` ("Classify this TV screen: PLAYING,
-PAUSED, DIALOG, MENU, or SCREENSAVER?") tokenises to 312. **An earlier
-draft of the screen prompt tokenised to 326 — over by 6** — and
-silently truncated the `[IM_START] assistant\n` suffix → the
-last-position logits were garbage. `load_model()` now fails loud if
-either cached prompt overflows; `query_image` returns
-`"PROMPT_TOO_LONG"` for on-the-fly oversized prompts. The 326-token
-prompt was committed and quietly broken until the load-time check
-caught it during this migration.
-
-**Sliding-window / decision-engine retune (DONE, middle-ground):**
-`vlm_min_decisions: 5 → 3` and `vlm_start_agreement: 0.80 → 0.70`
-(+0.10 hysteresis → 0.80 effective). `vlm_history_window=8s` kept.
-The iter4-era hardening to 5 / 0.80 was sized against iter4's
-mid-show VLM-only FPs — a failure class LFM2 mostly does not produce
-(non-ad-recall 99.2% vs 95.25% → ~4× lower per-frame FP rate, with
-tighter logit margins on confident cases: clean p_yes ≈ 0.001–0.01,
-ad p_yes ≈ 0.97–0.99). At the iter4-hardened params, the LFM2
-holdout-bootstrapped simulator (`tests/test_vlm_decision_sim_lfm2.py`,
-2560-combo sweep × 64 scenarios × 30 seeds) measured the old params
-as **infeasible**: O_rec p95 = 18s, V_det mean 9.3s / p95 20s,
-V_miss 7.5%, Vs_miss 76% — the start gate could not accumulate
-enough votes fast enough on real ads. New params: **O_rec p95
-18s → 3.2s** (5.6× better), **V_det mean 9.3s → 7.4s, p95
-20s → 9s**, **V_miss 7.5% → 0.3%**, phantom blocks remain **0**.
-Middle-ground vs the sweep's most-aggressive winner (`min_dec=2,
-agree=0.60`): the winner halves V_det further (4.5s mean) and cuts
-Vs_miss to 29%, but pushes phantom-block math closer to the edge
-(~0.7/day estimated on holdout-bootstrapped content vs ~0.1/day at
-the middle ground). Chose the middle ground — it captures the
-biggest wins (recovery tail + VLM-only miss rate) without crowding
-the phantom margin. **Rollback path** if real-world VLM-only
-mid-show false triggers reappear: revert to `min_dec=5, agree=0.80`
-(see `minus.py` comment block around `self.vlm_min_decisions` — keep
-the iter4 hardening rationale documented for whoever does the
-rollback). Sweep raw log: `/tmp/lfm2_sweep.log` (until reboot);
-rerun via `python3 tests/test_vlm_decision_sim_lfm2.py --sweep`.
-
-**Gotchas (from the integration guide, kept here):**
-- Vision preprocessing is direct bilinear-resize + `(x/255 - 0.5)/0.5`
-  + patchify into `(1, 1024, 768)`. **Do not** reuse FastVLM's
-  `expand2square` + CLIPImageProcessor — the fine-tune is on the
-  patchify path, accuracy degrades otherwise.
-- `indices` input to the attention layers must be `int32` at runtime
-  (axengine asserts shape + dtype).
-- After running the vision encoder you get 256 feature vectors. The
-  prompt has 256 copies of `IMG_TOKEN_ID = 396` inserted at the
-  image slot; the `_prefill_last_logits` step then OVERWRITES those
-  256 prefill-data positions with the actual vision features. Forgetting
-  the splice leaves the model with the embedding for token 396 — garbage.
-- All axmodel I/O is FP32. The `ml_dtypes.bfloat16` casts from
-  FastVLM are gone.
-- NPU3 mode is baked into the axmodel files (Pulsar2 build flag) —
-  no runtime flag needed. If a rebuild loses NPU3, latency rises ~40%.
-
-**Files modified:**
-- `src/vlm.py` — full rewrite around `VLMManager` with LFM2 prefill,
-  fused-layer loop, multi-class logit lookup. `FASTVLM_MODEL_DIR`
-  kept as a backwards-compat alias pointing at the new model dir.
-- `src/config.py` — `VLM_MODEL_DIR` default → LFM2 dir, env var
-  `MINUS_VLM_MODEL_DIR` unchanged.
-- `src/autonomous_mode.py` — `SCREEN_QUERY_PROMPT` shortened from
-  the verbose 326-token form to 312-token "Classify this TV screen:
-  PLAYING, PAUSED, DIALOG, MENU, or SCREENSAVER?". Comment refreshed.
-- `minus.py` — VLM-loading log line "FastVLM-1.5B" → "LFM2.5-VL-450M".
-- CLAUDE.md — *Overview*, *Performance*, *VLM Model* sections and
-  this Known Issues entry.
-
-**Verification:** `sudo python3 minus.py` boot-to-ready in ~11s
-(model load 9.3s + 4 warmup inferences). Sustained inference at
-~360-400ms per frame. Live ad pods classified with `p_yes` 0.97-0.99
-(confident ad) and content `p_yes` 0.0009-0.01 (confident no-ad).
-Autonomous-mode `query_image` returns one of the 5 class names with
-clean logit margins (e.g. MENU=22.74 vs second-best 14.26).
-Zero `PROMPT_TOO_LONG`, zero IndexError, zero VLM-side hard-kills
-over the first ~70 inferences. Parity with the standalone
-`infer_vlm_fused.py` confirmed: on ad_0001 / nonad_0001 the
-in-process VLMManager produces logits identical to the standalone
-script (yes/no logits match to 3 decimals).
-
 ### Autonomous Mode VLM-Misclassification Traps (May 2026)
 
 LFM2 classifies any screen showing the YouTube TV / Roku player overlay
@@ -2780,7 +2443,7 @@ holds it and, on the hard-timeout escalation, calls `restart()` →
 `stop()`/`start()`, which re-acquire it → deadlock. Under sustained load
 every inference hit the timeout → restart → permanent wedge (symptom:
 `inference_count` stuck, `killed_count=0`, empty transcript). Fix: RLock.
-(VLM's `restart`/`kill`/`start` are lock-free, so VLMProcess never had this.)
+(VLM's `restart`/`kill`/`start` are lock-free, so DeciderProcess (then VLMProcess) never had this.)
 
 **2. Engine swapped faster-whisper → Moonshine for sub-2s latency.** On the
 thermally-throttled production box (4K passthrough pins the SoC at the
@@ -3315,7 +2978,7 @@ documented 1.5-2.0s ceiling. Confirmed on the real video rig
 that OCR reads on nearly every frame, so it cannot reproduce this failure —
 the failure IS the intermittency. `harness_ocr_stop_ab.py` therefore drives
 the same `DecisionEngine` with the empirical miss distribution, the approach
-`test_vlm_decision_sim.py` uses for VLM. The video rig is still used to
+the old VLM simulation tests used (since removed). The video rig is still used to
 confirm the clean-case detect/recover path does not regress.
 
 ### Music mode drifted into podcasts — drift check was unreachable (Fixed - Sep 2026)
@@ -3649,56 +3312,6 @@ monitor loop while in AP mode:
 
 **Tests:** `tests/test_wifi_ap_recovery.py` — 13 unit tests, all hardware
 mocked (live AP tests are forbidden on this box: they sever remote access).
-
-### Axera libaxcl_*.so broken symlinks — VLM dead at boot (May 2026)
-
-**Symptom:** VLM marked `disabled` in `/api/health.subsystems.vlm`
-while `vlm_disabled: false` in `/api/status` (i.e., VLM was supposed
-to be ENABLED but never loaded). Every VLM load attempt in the
-journal showed:
-
-```
-[E] Failed to load LFM2.5-VL: cannot load library 'libaxcl_rt.so.1':
-libaxcl_pkg.so: cannot open shared object file: No such file or directory.
-```
-
-Three load attempts on three different worker PIDs over ~3 minutes
-(graceful-degradation retry path), then VLM gave up and the service
-ran OCR-only for 20+ hours.
-
-**Root cause:** `/usr/lib/axcl/` has the pattern `libaxcl_NAME.so` →
-`libaxcl_NAME.so.1` → `libaxcl_NAME.so.1.0.0` (three dots). The
-`.so.1` symlinks (radxa-owned, Mar 26) point correctly at the
-`.so.1.0.0` file. But the top-level `.so` symlinks (root-owned, May
-29 17:34 — created in some prior provisioning step) all point at
-non-existent `libaxcl_NAME.so.1.0` (TWO dots, missing). All 17
-top-level symlinks were broken (`libaxcl_comm.so`, `libaxcl_pkg.so`,
-`libaxcl_rt.so`, etc.).
-
-`ldconfig` couldn't stat them → the linker cache had no `libaxcl_*.so`
-entries → `dlopen("libaxcl_rt.so.1")` couldn't resolve its
-`DT_NEEDED libaxcl_pkg.so` → VLM load fails. The `.so.1` file IS
-present and resolvable directly, but dlopen still has to resolve the
-DT_NEEDED chain, and the cache miss on `libaxcl_pkg.so` (because of
-the broken `libaxcl_pkg.so` symlink) breaks the load.
-
-**Fix:** re-point each of the 17 broken `libaxcl_*.so` symlinks to
-the working `libaxcl_*.so.1`, then `ldconfig` to rebuild the cache.
-After: `ldd /usr/lib/axcl/libaxcl_rt.so.1` resolves every dependency,
-and VLM loads cleanly on restart (10.1 s model load + 1.6 s warmup).
-
-```bash
-sudo bash -c '
-for f in /usr/lib/axcl/libaxcl_*.so; do
-  if [ -L "$f" ] && [ ! -e "$f" ]; then
-    ln -sfn "$(basename "$f").1" "$f"
-  fi
-done
-ldconfig'
-```
-
-If the box ever gets re-imaged from the same source the symlinks may
-break again; the snippet above is idempotent.
 
 ### Silent HDMI-TX audio after boot/recovery — post-modeset re-prepare (Aug 2026)
 

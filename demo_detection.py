@@ -139,12 +139,12 @@ def test_ocr(image_path):
 def test_vlm(image_path):
     """Run d1 on an image and return results."""
     try:
-        from vlm import VLMManager
+        from d1_decider import D1Manager
 
         # Initialize d1 if not already done
         if not hasattr(test_vlm, '_vlm'):
-            logger.info("Loading d1 model (this takes ~13 seconds)...")
-            test_vlm._vlm = VLMManager()
+            logger.info("Loading d1 model (~10-20 seconds)...")
+            test_vlm._vlm = D1Manager()
             if not test_vlm._vlm.load_model():
                 logger.error("Failed to load d1 model")
                 return {'is_ad': False, 'error': 'Failed to load model'}
@@ -152,13 +152,12 @@ def test_vlm(image_path):
 
         vlm = test_vlm._vlm
         start = time.time()
-        is_ad, response, tokens, confidence = vlm.detect_ad(image_path)
+        is_ad, response, elapsed, confidence = vlm.detect_ad(image_path)
         latency = (time.time() - start) * 1000
 
         return {
             'is_ad': is_ad,
             'response': response,
-            'tokens': tokens,
             'confidence': confidence,
             'latency_ms': latency
         }

@@ -23,7 +23,7 @@ from contribute import SnapshotContributor  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def real_clock(monkeypatch):
-    """tests/test_vlm_decision_sim.py freezes the GLOBAL time.time at import
+    """a since-removed simulation test froze the GLOBAL time.time at import
     (`H.time.time = lambda: ...`), which leaks into every test collected with
     it. These tests need a moving clock, so take one that doesn't go through
     time.time."""

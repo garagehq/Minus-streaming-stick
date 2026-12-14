@@ -8,7 +8,7 @@ keyword while the ad is still on screen, so the clean rig cannot reproduce
 it. Instead we drive the harness's real DecisionEngine (a faithful mirror of
 minus.py's blocking state machine) with the miss pattern measured from
 production logs, the same bootstrapping approach used by
-tests/test_vlm_decision_sim.py.
+the old VLM simulation tests (since removed).
 
 EMPIRICAL INPUT (24h of production logs, 101 ad breaks, 2309 OCR frames
 inside those breaks — measured uncensored, i.e. over the raw OCR keyword

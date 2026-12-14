@@ -381,7 +381,7 @@ class TestThermalCaptureFps(unittest.TestCase):
     ustreamer with --desired-fps."""
 
     def setUp(self):
-        # tests/test_vlm_decision_sim.py freezes the GLOBAL time.time at import;
+        # a since-removed simulation test froze the GLOBAL time.time at import;
         # these tests need a moving clock.
         from datetime import datetime
         p = patch('time.time', lambda: datetime.now().timestamp())
@@ -584,7 +584,7 @@ class TestNoSignalRetryWithoutTv(unittest.TestCase):
     minus, each re-stopping audio and spamming the journal)."""
 
     def setUp(self):
-        # tests/test_vlm_decision_sim.py freezes the GLOBAL time.time at import.
+        # a since-removed simulation test froze the GLOBAL time.time at import.
         from datetime import datetime
         p = patch('time.time', lambda: datetime.now().timestamp())
         p.start()

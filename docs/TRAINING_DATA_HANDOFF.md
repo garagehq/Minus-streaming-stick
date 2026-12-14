@@ -6,9 +6,9 @@ the ad classifier, and get it back onto the box. Written 2026-10-26, updated 202
 
 > **Update 2026-11-28: the box no longer runs a VLM.** The decider is now **d1**, model **Minus v0.3** (`garagehq/Minus-v0.3`,
 > d1-omni-600M fine-tuned on this data plus 11k November frames, RKNN on the RK3588 NPU core 2;
-> see `CLAUDE.md` → *d1 Decision Model*). The data-pulling and labelling parts of this brief still
-> apply; the Axera / LFM2.5-VL build and drop-in requirements below are historical. d1's training,
-> export and RKNN conversion are in the training repo (`/mnt/sandbox-ssd/d1-ads/` on the Thor).
+> see `CLAUDE.md` → *d1 Decision Model*). d1's training, export and RKNN conversion are in the
+> training repo (`/mnt/sandbox-ssd/d1-ads/` on the Thor). Test-set paths below still sit under
+> `~/axera_models/` on the box: only the directory name is left from the old model.
 
 ## TL;DR
 
@@ -119,31 +119,22 @@ Boxes with Settings → *Help improve Minus* turned on, and the Chrome extension
 
 ## Where the training happens
 
-- Fine-tuning runs on a separate GPU machine, `ubuntu@marisol` (`axera_models/docs/LFM2_VL_AX650_OPTIMIZATION.md`), not on the box. April–May data lived at `/home/ubuntu/training/minus-data` there. The cleaned 10-07 → 10-26 set and the v0.2 training scripts and settings should be there as well, but none of that is on the box: **ask the owner, or the Marisol agent that trained v0.2, for the path and the recipe**.
-- The conversion from the trained weights to Axera axmodels (Pulsar2) is in the `conversion/` folder of `TheGarageDev/Minus-v0.2` on Hugging Face.
-- Two lessons from v0.2 that must carry over (Minus `CLAUDE.md` → *minus-v0.2*):
-  - **Train on the box's input.** `_encode_image` squashes the frame to 512×512, ignoring the aspect ratio. Earlier models trained on aspect-correct resizes lost ~2.5 points to that mismatch.
-  - **Keep the residual stream in FP32 in the Axera build** (both residual adds plus the attention score/mask add, on top of the RMSNorm chains). Without it the screen-state check lost 17 points on the NPU.
+- Fine-tuning, export and RKNN conversion run on the Thor (`/mnt/sandbox-ssd/d1-ads/`), not on the box.
+- **Train on the box's input.** `d1_decider.patches` squashes the frame to 320×320, ignoring the aspect ratio. Models trained on aspect-correct resizes lost ~2.5 points to that mismatch.
 
 ## Training and deploying the model — constraints that are easy to break
 
-Background reading, all on `minus`:
-- `~/axera_models/CLAUDE.md`, `~/axera_models/docs/LFM25_NPU_DEPLOYMENT.md`, `docs/LFM2_VL_AX650_OPTIMIZATION.md`: how the AX650 build works (Pulsar2, 16 fused layers, NPU3, FP32 RMSNorm chain) and what was tried and failed.
-- `~/axera_models/minus-v0.2/`: current production model. `~/axera_models/minus-v0.1/` (previous) has `eval_fused.py` / `infer_vlm_fused.py` for batch/single eval on the NPU; point them at the new model's directory.
-- Minus repo `CLAUDE.md` → *VLM Model* and *FastVLM iter4 → LFM2.5-VL Migration*.
+The model is **d1** (Minus v0.3: Liquid's d1-omni-600M fine-tuned for Minus), three fp16 RKNN graphs on RK3588 NPU core 2. Background: Minus repo `CLAUDE.md` -> *d1 Decision Model*. Training, export and conversion live in the training repo (`/mnt/sandbox-ssd/d1-ads/` on the Thor: `train_d1_ads.py`, `export_d1_onnx.py`, `to_rknn.py`; rknn-toolkit2 2.3.2, target rk3588, fp16).
 
-Hard requirements for a drop-in replacement (`src/vlm.py` depends on all of them):
-1. **Same base architecture and layout**: LFM2.5-VL-450M → `vision_encoder_512.axmodel`, `fused_models/l{N}_{conv,attn}_fused.axmodel` (10 conv + 6 attn), `decode_models/post_d.axmodel`, `embed.npy`, `tokenizer.json`.
-2. **Prompt must stay byte-exact**: system `"You are a helpful multimodal assistant by Liquid AI."`, user `"Is this an advertisement? Answer Yes or No."`, LFM chat template. The answer is read from the Yes/No first-token logits. Train on exactly this prompt.
-3. **Preprocessing**: direct bilinear resize to 512×512, `(x/255-0.5)/0.5`, patchify to `(1,1024,768)`. Not expand2square / CLIP.
-4. **Prefill window is 320 tokens** (compiled into the axmodels). The ad prompt is 293 tokens. The autonomous-mode screen prompt (`PLAYING/PAUSED/DIALOG/MENU/SCREENSAVER`, 312 tokens) runs on the **same model**, so check it still classifies sensibly after the fine-tune, not only the Yes/No head.
-5. Target latency stays ~0.37–0.39 s/frame on the AX650. If a rebuild loses NPU3, latency rises ~40%.
+Hard requirements for a drop-in replacement (`src/d1_decider.py` depends on all of them):
+1. **Same three graphs**: `vision_fp16.rknn` (`(1, 400, 768)` patches -> `(1, 100, 1024)` vision prefix), `decide_ad_fp16.rknn` (prefix -> `(no, yes)` logits), `decide_screen_fp16.rknn` (prefix -> logits over `PLAYING / PAUSED / DIALOG / MENU / SCREENSAVER`, in that order). The questions are baked into the decision graphs; the autonomous-mode screen head runs on the same trunk, so check it after a fine-tune, not only the ad head.
+2. **Preprocessing** (`d1_decider.patches`): squash the frame to 320x320 (bilinear, no aspect correction), scale to [-1, 1], 16x16 patches in (row, column, channel) order. Train on squashed frames. A different input size needs new graphs and `input_size` in `models/d1_model.json`.
+3. **fp16**: plain int8 broke the decision graph.
+4. Latency on core 2 stays ~0.8 s per decision (vision ~320 ms + decision ~450 ms).
 
-Shipping: models are published to Hugging Face (current: `TheGarageDev/Minus-v0.2`, subfolder `axera`; next would be `Minus-v0.3`, see `docs/RELEASING.md`). The box reads `Minus/models/vlm_model.json` (`name`, `hf_repo`, `subfolder`, `revision`, `local_dir`), and `tools/minus_update.py --install-model` / Settings → *Minus Updates* installs it. A new model means a new repo/revision plus an updated `vlm_model.json`. For a quick local test, use `MINUS_VLM_MODEL_DIR=/path/to/new/model` instead.
+Shipping: the model is published to Hugging Face (current: `garagehq/Minus-v0.3`, subfolder `rknn/`, holding only the three graphs; see `docs/RELEASING.md`). The box reads `models/d1_model.json` (name, repo, local dir, input size, the three files pinned by sha256), and `tools/minus_update.py --install-model` / Settings -> *Minus Updates* installs it. For a quick local test use `MINUS_D1_MODEL_DIR=/path/to/new/graphs`.
 
-Before swapping it in on the box, after the NPU holdout eval:
-- `python3 tests/test_vlm_decision_sim_lfm2.py` (re-bootstrap from the new model's holdout scores; the sliding-window params in `minus.py` were tuned to the previous model's error rates and may need a `--sweep`; `MINUS_LFM2_HOLDOUT` points it at a results file).
-- `tests/run_box_e2e.sh` on the box.
+Before swapping it in on the box, after the holdout eval: `tests/run_box_e2e.sh` on the box, then watch blocks live for a while (`tools/ad_block_monitor.py`).
 
 ## Rules on the box
 
