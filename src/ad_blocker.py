@@ -243,6 +243,39 @@ class DRMAdBlocker:
         self._init_pipeline()
         self._start_snapshot_buffer()
 
+    @staticmethod
+    def _jpeg_size(data):
+        """(width, height) from a JPEG's SOF header, without decoding it.
+        None if no SOF marker is found."""
+        i, n = 2, len(data)
+        while i + 9 < n:
+            if data[i] != 0xFF:
+                i += 1
+                continue
+            marker = data[i + 1]
+            if marker in (0xFF, 0x01) or 0xD0 <= marker <= 0xD9:
+                i += 2 if marker != 0xFF else 1
+                continue
+            seg = (data[i + 2] << 8) | data[i + 3]
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                h = (data[i + 5] << 8) | data[i + 6]
+                w = (data[i + 7] << 8) | data[i + 8]
+                return (w, h) if w and h else None
+            i += 2 + seg
+        return None
+
+    def _ustreamer_online(self):
+        """True/False from ustreamer's /state (source.online), None if unknown.
+        Until capture starts, ustreamer serves a 640x480 placeholder frame
+        (online=false): its size is not the encoded frame size."""
+        try:
+            url = f"http://localhost:{self.ustreamer_port}/state"
+            with urllib.request.urlopen(url, timeout=1.0) as response:
+                d = json.loads(response.read())
+            return bool(d['result']['source']['online'])
+        except Exception:
+            return None
+
     def _detect_frame_resolution(self, attempts=1, wait_s=0.5):
         """Detect actual encoder output resolution from ustreamer snapshot.
 
@@ -258,6 +291,13 @@ class DRMAdBlocker:
             if i:
                 time.sleep(wait_s)
             try:
+                if self._ustreamer_online() is False:
+                    # The placeholder frame (640x480) of a ustreamer that has
+                    # not captured yet. Reading it laid every block out for
+                    # 640x480 after the thermal 2K switch (minus, 2026-12-15):
+                    # text and preview small, in the top-left corner.
+                    last_err = 'ustreamer has no capture yet'
+                    continue
                 # Get actual JPEG dimensions by downloading snapshot
                 # This is more reliable than /state which only shows source resolution
                 with urllib.request.urlopen(url, timeout=3.0) as response:
@@ -832,7 +872,11 @@ class DRMAdBlocker:
         detected = self._detect_frame_resolution(attempts=attempts)
         if detected is None:
             return False
-        new_w, new_h = detected
+        return self._apply_frame_size(*detected)
+
+    def _apply_frame_size(self, new_w, new_h):
+        """Size the block overlay (text scale, preview) for a new encoded
+        frame size. Returns True if it changed."""
         if new_w != self._frame_width or new_h != self._frame_height:
             self._frame_width = new_w
             self._frame_height = new_h
@@ -2088,14 +2132,36 @@ class DRMAdBlocker:
             self._snapshot_buffer_thread.join(timeout=2.0)
             self._snapshot_buffer_thread = None
 
+    def _check_frame_size(self, jpeg):
+        """Keep the overlay's frame size right. ustreamer can change its
+        encoded size (2K while hot) and a size read at the wrong moment sticks
+        until the next restart; this runs on every snapshot the buffer takes
+        (every 2 s) and corrects the size after two frames in a row disagree
+        while the source is online."""
+        size = self._jpeg_size(jpeg)
+        if not size or size == (self._frame_width, self._frame_height):
+            self._frame_size_mismatch = None
+            return
+        if getattr(self, '_frame_size_mismatch', None) != size:
+            self._frame_size_mismatch = size
+            return
+        if self._ustreamer_online() is False:
+            return
+        self._frame_size_mismatch = None
+        logger.info(f"[DRMAdBlocker] Encoded frame is {size[0]}x{size[1]}, "
+                    f"overlay was sized for {self._frame_width}x{self._frame_height}: correcting")
+        self._apply_frame_size(*size)
+
     def _snapshot_buffer_loop(self):
         consecutive_failures = 0
         while not self._stop_snapshot_buffer.is_set():
             try:
                 url = f"http://localhost:{self.ustreamer_port}/snapshot"
                 with urllib.request.urlopen(url, timeout=1.0) as response:
-                    self._snapshot_buffer.append({'data': response.read(), 'time': time.time()})
+                    data = response.read()
+                self._snapshot_buffer.append({'data': data, 'time': time.time()})
                 consecutive_failures = 0  # Reset on success
+                self._check_frame_size(data)
             except Exception as e:
                 consecutive_failures += 1
                 # Log only first failure and every 10th to avoid spam

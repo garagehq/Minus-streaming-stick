@@ -3421,6 +3421,10 @@ veto lets through. Consequence: a static promo WITH autoplay audio is
 now bounded at 150s (was 30s) — accepted trade for correctly holding
 blocks on real static ad cards.
 
+### Block overlay in the top-left corner after the 2K switch (Fixed - Dec 2026)
+
+**Symptom (minus, 2026-12-15):** every block showed the Spanish card and the ad preview small, in the top-left corner. **Cause:** when the box ran hot, ustreamer restarted with `--encode-scale=2k`, and the frame size the overlay is laid out from was read from ustreamer's 640x480 placeholder frame (served before capture starts, `/state` `source.online=false`): text scale, preview size and position were all for 640x480 on a 2560x1440 frame until the next service restart. **Fix:** `_detect_frame_resolution` doesn't read a snapshot while ustreamer is offline, and the snapshot buffer (one snapshot every 2 s) reads each frame's size from its JPEG header (`_jpeg_size`, no decode) and corrects the overlay size after two frames in a row disagree while the source is online (`_check_frame_size`), so a wrong size can't stick. Test: `tests/test_block_frame_size.py`.
+
 ### One replacement style all night: the style lock never lapsed (Fixed - Dec 2026)
 
 **Symptom (minus, 2026-12-12):** with photos and vocabulary both enabled, every ad break all night showed photos; the next day every break showed vocabulary. Over two days 227 of 230 blocks logged `kind=... reused lock_until_in=29.xs`.
