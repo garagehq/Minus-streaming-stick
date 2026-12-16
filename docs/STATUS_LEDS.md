@@ -269,6 +269,12 @@ so it's obvious why the LEDs aren't visible.
 Hardware-not-detected (the SPI overlay isn't loaded) disables the
 toggle and replaces the help text with the overlay-enable instructions.
 
+The web UI's header also has an eight-dot strip that mirrors this one:
+same state, colour and motion, drawn in CSS (`.led-strip`). It follows
+`/api/leds/status` and keeps showing the state while the real strip is
+gated dark. The state colours are documented in
+[AESTHETICS.md](AESTHETICS.md).
+
 ## Internal hooks
 
 The following points push state automatically:

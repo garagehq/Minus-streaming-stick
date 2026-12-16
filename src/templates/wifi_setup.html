@@ -7,14 +7,14 @@
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-primary: #000000;
-            --bg-secondary: #0a0a0a;
-            --bg-card: #0d0d0d;
-            --text-primary: #e0e0e0;
-            --text-secondary: #707070;
-            --accent: #00ff41;
-            --danger: #ff0040;
-            --border: #1a1a1a;
+            --bg-primary: #f6f4ef;
+            --bg-secondary: #fbfaf7;
+            --bg-card: #ffffff;
+            --text-primary: #1d1d1f;
+            --text-secondary: #6b6a66;
+            --accent: #0e9fb5;  /* cyan: the Wi-Fi setup colour on the LED strip */
+            --danger: #e5484d;
+            --border: #e7e3da;
             --font-body: 'IBM Plex Mono', monospace;
         }
 
@@ -47,7 +47,7 @@
         .logo {
             font-size: 48px;
             font-weight: 600;
-            background: linear-gradient(90deg, #ff0040 0%, #ff6666 50%, #ffffff 100%);
+            background: linear-gradient(90deg, #1d1d1f 0%, #1d1d1f 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
@@ -100,12 +100,12 @@
 
         .network-item:hover, .network-item:focus {
             border-color: var(--accent);
-            background: rgba(0, 255, 65, 0.05);
+            background: rgba(14, 159, 181, 0.05);
         }
 
         .network-item.selected {
             border-color: var(--accent);
-            background: rgba(0, 255, 65, 0.1);
+            background: rgba(14, 159, 181, 0.1);
         }
 
         .network-icon {
@@ -227,7 +227,7 @@
         }
 
         .btn-primary:hover {
-            background: #00cc33;
+            background: #0b8697;
         }
 
         .btn-primary:disabled {
@@ -259,19 +259,19 @@
         }
 
         .status-message.error {
-            background: rgba(255, 0, 64, 0.1);
+            background: rgba(229, 72, 77, 0.1);
             border: 1px solid var(--danger);
             color: var(--danger);
         }
 
         .status-message.success {
-            background: rgba(0, 255, 65, 0.1);
+            background: rgba(14, 159, 181, 0.1);
             border: 1px solid var(--accent);
             color: var(--accent);
         }
 
         .status-message.loading {
-            background: rgba(0, 255, 65, 0.05);
+            background: rgba(14, 159, 181, 0.05);
             border: 1px solid var(--border);
             color: var(--text-primary);
         }

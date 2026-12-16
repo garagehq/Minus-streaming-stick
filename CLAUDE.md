@@ -87,6 +87,8 @@ Each of these has a story in [docs/ENGINEERING_NOTES.md](docs/ENGINEERING_NOTES.
 - **Time waits with the monotonic clock.** Tests must not replace `time.time`/`sleep` at import (`tests/conftest.py` rejects it).
 - **Old names still in use on boxes:** `vlm_ready` in `/api/status`, saved `vlm_*` settings, `MINUS_*VLM*` env vars. Keep them working.
 - **Hidden-by-default UI goes behind `class="debug-only"`.**
+- **Shown names differ from code names:** OCR is *Text*, ASR is *Sound*, d1 is *Vision* in the web UI and the TV block header (`detectorName()` in `index.html`). Code, API and logs keep `ocr` / `asr` / `d1`.
+- **Colours come from the `--st-*` state variables** in `style.css`, shared with the LED strip's meanings. The web UI is light by default; the TV screens stay dark.
 - **Status LEDs: never raise `BRIGHTNESS` (0.10)**, and only one program may write to SPI.
 - **Never run live Wi-Fi/AP tests on a box.** They cut remote access.
 
