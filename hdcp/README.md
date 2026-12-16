@@ -74,6 +74,15 @@ The key file must be:
 - KSV must have exactly 20 ones and 20 zeros in binary (HDCP 1.4 spec requirement)
 - Each device should use a **unique key** — do not reuse keys across devices
 
+The script checks all of this and rejects a bad key with a specific message:
+
+| Error | Cause |
+|-------|-------|
+| "must be exactly 308 bytes" | Not the raw DCP file (hex or base64 text, for example) |
+| "Type ID must be 0x02" | A Source key; a Sink key is needed |
+| "KSV must have exactly 20 set bits" | Corrupted file or wrong format |
+| "DPK is all zeros" | Placeholder key |
+
 ## Files
 
 | File | Description |
@@ -82,6 +91,8 @@ The key file must be:
 | `u-boot-rk2410_2017.09-1_arm64.deb` | U-Boot package with OP-TEE/BL32 for Rock 5B Plus |
 | `vendor_fix.c` | Kernel module source — compiled on-device automatically by the setup script |
 | `vendor_fix.ko` | Pre-compiled kernel module (fallback if on-device compilation isn't available) |
+
+The setup writes `hdcp_struct_le.bin`, `hdcp_key_le.hex` and `vendor_fix.ko` to `/home/radxa/` and `hdcp-enable.service` to `/etc/systemd/system/`. The original device tree is kept as `*.dtb.bak`. To turn HDCP off at boot: `sudo systemctl disable hdcp-enable.service`.
 
 ## Kernel Module Compilation
 

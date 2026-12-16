@@ -580,7 +580,7 @@ class PaddleOCR:
         THE single source of truth for keyword matching. OCRProcess
         (src/ocr_worker.py) delegates here — production hit repeated
         "keyword-pattern drift" bugs while it kept its own copy (see
-        CLAUDE.md, OCR Worker Keyword-Pattern Drift), so do NOT
+        docs/ENGINEERING_NOTES.md, OCR Worker Keyword-Pattern Drift), so do NOT
         reintroduce a second implementation.
 
         Returns:

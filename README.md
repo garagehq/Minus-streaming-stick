@@ -183,7 +183,7 @@ a driver the pipeline was validated against — update those deliberately with
 history is in `/var/log/unattended-upgrades/`. If the web UI says the
 package is missing: `sudo apt-get install unattended-upgrades`.
 
-The full dependency list and deployment walkthrough are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Model paths, the OCR generation and detection thresholds are set with environment variables (`MINUS_D1_MODEL_DIR`, `MINUS_OCR_MODEL_DIR`, `MINUS_OCR_MODEL_VERSION`, etc.); [CLAUDE.md](CLAUDE.md) documents all of them.
+The full dependency list and deployment walkthrough are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Model paths, the OCR generation and detection thresholds are set with environment variables (`MINUS_D1_MODEL_DIR`, `MINUS_OCR_MODEL_DIR`, `MINUS_OCR_MODEL_VERSION`, etc.); [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#configuration) lists them.
 
 Minus auto-detects the connected HDMI output, resolution, DRM plane, and audio device at startup, and works with both 4K and 1080p displays.
 
@@ -192,19 +192,25 @@ Minus auto-detects the connected HDMI output, resolution, DRM plane, and audio d
 | Document | Description |
 |---|---|
 | [docs/HARDWARE.md](docs/HARDWARE.md) | Bill of materials, OS and kernel requirements |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Setting up a new device from scratch, configuration, troubleshooting |
 | [docs/FEATURES.md](docs/FEATURES.md) | Complete feature list |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System architecture and data flow |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Setting up a new device from scratch |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System architecture, data flow, health monitoring |
+| [docs/DETECTION.md](docs/DETECTION.md) | How an ad is detected: OCR, the d1 model, the blocking rules |
+| [docs/ASR.md](docs/ASR.md) | Audio-based ad confirmation |
+| [docs/VIDEO_PIPELINE.md](docs/VIDEO_PIPELINE.md) | Capture, encode and display path, the blocking overlay |
+| [docs/AUDIO.md](docs/AUDIO.md) | Audio passthrough pipeline |
+| [docs/AUTONOMOUS_MODE.md](docs/AUTONOMOUS_MODE.md) | Unattended playback for collecting training data |
+| [docs/DEVICES.md](docs/DEVICES.md) | Roku, Fire TV and Google TV control; Wi-Fi setup |
 | [docs/API.md](docs/API.md) | Web UI REST API |
+| [docs/STATUS_LEDS.md](docs/STATUS_LEDS.md) | WS2812B status strip |
+| [docs/IR_TRANSMITTER.md](docs/IR_TRANSMITTER.md) | IR blaster for HDMI switches |
+| [hdcp/README.md](hdcp/README.md) | HDCP 1.4 setup for the HDMI input |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | What stays on the box, and the opt-in anonymous ad-snapshot contribution |
 | [docs/RELEASING.md](docs/RELEASING.md) | Cutting a release, shipping a new d1 model |
-| [docs/ASR.md](docs/ASR.md) | Audio-based ad confirmation |
-| [docs/AUDIO.md](docs/AUDIO.md) | Audio passthrough pipeline |
-| [docs/AESTHETICS.md](docs/AESTHETICS.md) | Visual design guide |
-| [docs/IR_TRANSMITTER.md](docs/IR_TRANSMITTER.md) | IR blaster for HDMI switches |
-| [docs/STATUS_LEDS.md](docs/STATUS_LEDS.md) | WS2812B status strip |
-| [hdcp/README.md](hdcp/README.md) | HDCP 1.4 setup for the HDMI input |
-| [CLAUDE.md](CLAUDE.md) | Engineering notes: detection tuning and the full bug history |
+| [docs/TESTING.md](docs/TESTING.md) | Running the tests |
+| [docs/ENGINEERING_NOTES.md](docs/ENGINEERING_NOTES.md) | Bug history and the reasons behind the tuning |
+| [docs/AESTHETICS.md](docs/AESTHETICS.md), [docs/IDEAS.md](docs/IDEAS.md) | Visual design guide, future ideas |
+| [CLAUDE.md](CLAUDE.md) | Short guide for AI coding agents working in this repo |
 
 ## Related projects
 

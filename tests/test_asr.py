@@ -773,7 +773,7 @@ class TestAudioRecoveryWithTap(unittest.TestCase):
         method_src = inspect.getsource(AudioPassthrough._is_alsa_device_running)
         self.assertIn('hw_ptr', method_src,
                       "_is_alsa_device_running must still sample hw_ptr — "
-                      "see CLAUDE.md 'ALSA Zombie Detection False Positives'")
+                      "see docs/ENGINEERING_NOTES.md 'ALSA Zombie Detection False Positives'")
 
     def test_tap_ring_state_survives_lock_pressure(self):
         """If the GStreamer streaming thread is hammering the ring while

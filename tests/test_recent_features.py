@@ -227,7 +227,7 @@ class TestOCROverlayExclusion(unittest.TestCase):
     def test_ad_exclusions_include_minus_overlay_text(self):
         # The overlay exclusions live in the single source of truth
         # (PaddleOCR in src/ocr.py); ocr_worker delegates to it instead of
-        # carrying its own copy (which twice drifted stale — see CLAUDE.md,
+        # carrying its own copy (which twice drifted stale — see docs/ENGINEERING_NOTES.md,
         # "OCR Worker Keyword-Pattern Drift").
         from ocr import PaddleOCR
         for excl in ('ad skipping enabled', 'ad skipping', 'adskipping'):
@@ -1409,7 +1409,7 @@ class TestD1FalsePositiveFeedback(unittest.TestCase):
     """When the user pauses during a d1-only block, treat it as
     explicit misclassification feedback. See D1_FALSE_POSITIVE_COOLDOWN
     in minus.py and the "Autonomous Mode d1-Misclassification Traps"
-    entry in CLAUDE.md for the motivation."""
+    entry in docs/ENGINEERING_NOTES.md for the motivation."""
 
     def _make_minus(self):
         """Build a Minus instance with mocked external deps. The state we

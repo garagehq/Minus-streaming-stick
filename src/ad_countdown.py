@@ -32,7 +32,7 @@ import re
 import time
 from typing import List, Optional
 
-# OCR misreads digits in ad timers constantly. Documented in CLAUDE.md:
+# OCR misreads digits in ad timers constantly. Documented in docs/DETECTION.md:
 # 0 -> o/O, 1 -> l/L/I/i, and the separator : -> ; or .
 # 5 -> s/S shows up in the wild too ("0:1s" for "0:15").
 _DIGIT_FIX = str.maketrans({

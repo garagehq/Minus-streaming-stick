@@ -1,406 +1,109 @@
-# ASR (audio-based ad confirmation)
+# ASR (the audio signal)
 
-## 2026-10-18: SenseVoice on the NPU, the veto back (calibrated), audio as an input
+Minus listens to the HDMI audio as well as watching the picture. Speech recognition gives the decision engine a second opinion: real ads sound like marketing ("available now", "call 1-800", "save 50%", a spoken URL), while a product placement inside a show sounds like actors talking.
 
-From the `asr-first` experiments (the name-muter branch; its
-`docs/ASR_BENCHMARKS.md` has every measurement):
+ASR never starts a block on its own. It does three things:
 
-- **Engine: SenseVoice-small on RK3588 NPU core 1** (`src/sensevoice_npu.py`,
-  model `happyme531/SenseVoiceSmall-RKNN2` in
-  `/home/radxa/asr_models/sensevoice-rknn`, installed by `install.sh` step
-  14). ~0.38 s per window whatever its length, ~25% of one CPU core, +3-5 C
-  over ASR off (Moonshine medium: +35 C at 86% CPU; that cost is why ASR
-  was left switched off). PaddleOCR keeps core 0. 3 s windows every 1 s.
-  `MINUS_ASR_ENGINE=sensevoice` is the default and falls back to moonshine
-  when the model or `kaldi_native_fbank`/`sentencepiece`/`soundfile` is
-  missing; `MINUS_ASR_NPU_CORE` picks the core.
-- **The start veto counts again, but only against an unsure d1.** A
-  d1-alone block doesn't start when ASR hears show dialog with no ad
-  language and d1 agreement is below `ASR_VETO_MAX_D1_RATIO` (0.95,
-  `MINUS_ASR_VETO_MAX_D1`). The cases that got the old veto removed (below)
-  were at 80% and 100%: the 100% one still blocks. OCR blocks never consult
-  ASR.
-- **Audio as an input, for d1-alone detections** (setting
-  `block_requires_audio`, default on; Settings → "Only Block When There's
-  Sound"): menus, home-screen banners and paused screens are silent and fool
-  d1. a d1-alone block doesn't start after 3 s of input below -55 dBFS
-  (`MINUS_AUDIO_GATE_START_S`, `MINUS_AUDIBLE_DBFS`) and ends after 10 s of
-  it (`MINUS_AUDIO_GATE_STOP_S`) unless the ad's own countdown says it's
-  running. OCR-detected ads block regardless of sound: gating them too left
-  silent ad cards (frozen end cards, stalled ads, static image ads) visible,
-  32% of all ad frames in a day's test (2026-10-19).
-- **Other false-positive guards (2026-10-19):** a d1-alone start needs d1's
-  agreement to still be >= 60% when it starts (the detection flag is sticky
-  while other gates hold it back); and overruling an ASR veto needs d1 to be
-  unanimous (>= 95%) AND confident (mean AD confidence >= 0.85). Measured before the mute, so a
-  block doesn't read as silence. Unknown audio (no pipeline, no samples)
-  never holds a block back.
-- **Audio pipeline robustness:** 200 ms alsasrc ring (was 50 ms: a busy box
-  overran it and lost 10-20% of the audio), a `srcqueue` after capture, and
-  the Python buffer probe on the ASR branch instead of the playback path (a
-  GIL stall there paused the output up to 0.7 s).
+1. **Confirms** a block that OCR or d1 started. The label gains `+ASR`.
+2. **Vetoes an unsure d1-alone block.** If ASR hears show dialog with no ad language, a d1-alone block doesn't start unless d1 is both unanimous and confident.
+3. **Feeds the sound gate.** Silence is evidence that nothing is playing (menus, paused screens).
 
-Not taken from `asr-first`: the name muter, clip farm and demo tooling (that
-experiment), Parakeet/Moonshine-medium engines, and its "adaptive delay"
-(drops the A/V delay while the input is quiet), which conflicts with the
-lip-sync delay on main.
+OCR-started blocks never consult ASR.
 
-## Before 2026-10-18
+## Engine
 
-**Moonshine tiny-en** (`moonshine-voice`, ONNX) running on 3 pinned CPU
-cores in a dedicated multiprocessing worker subprocess
-(`src/asr_worker.py`). Fed from a parallel `tee` branch of the existing
-GStreamer audio pipeline, used as a **CONFIRM-ONLY** signal that
-decorates the block label and gates nothing at start. Does not trigger
-blocking alone; does not suppress OCR/d1 blocking.
+**SenseVoice-small on RK3588 NPU core 1** (`src/sensevoice_npu.py`). The model is `happyme531/SenseVoiceSmall-RKNN2`, installed by `install.sh` into `/home/radxa/asr_models/sensevoice-rknn`.
 
-**Engine: Moonshine (default), faster-whisper (fallback).** Selectable via
-`MINUS_ASR_ENGINE=moonshine|faster-whisper`. On the target hardware
-(RK3588 doing 4K passthrough) the SoC thermally throttles cores to
-408MHz–1.6GHz, where faster-whisper's **fixed 30s-padded encoder** costs
-~3.3–5s per window regardless of audio length — a floor that streaming /
-smaller chunks does NOT reduce (benchmarked). Moonshine processes audio
-**proportionally** (no 30s pad), so a 2s window is ~1.6s (p50, max <2s)
-even on wall-to-wall continuous speech. It trades a little accuracy
-(~8/10 vs faster-whisper's 10/10 on the clean corpus, and it misses some
-quiet/sung speech) but never false-positives on show audio, which is what
-matters for the confirm role. Set `MINUS_ASR_ENGINE=faster-whisper` on a
-cool/idle host to trade latency for the extra accuracy.
+- ~0.38 s per window whatever its length, ~25% of one CPU core, +3–5 °C over ASR off.
+- 3-second windows, one every second.
+- Runs in its own worker process (`src/asr_worker.py`) with soft and hard timeouts, like the OCR and d1 workers. A dead worker is restarted, backing off from 5 s to 5 min.
 
-**Window = 2s, env `MINUS_ASR_WINDOW`.** Sized so Moonshine stays under 2s
-even on dense speech (5s window was ~3.3s — too slow). Interval 1.5s
-(`MINUS_ASR_INTERVAL`), overlapping windows. Since ASR is confirm-only,
-a CTA split across two short windows still lands in the 8s rolling
-history and a missed confirm only changes the LABEL, never whether a
-block fires.
+If the model or its Python packages (`kaldi_native_fbank`, `sentencepiece`, `soundfile`) are missing, Minus falls back to **Moonshine tiny-en** on three CPU cores (2-second windows every 1.5 s, ~1.6 s each). faster-whisper is also selectable but too slow on a hot box: its encoder always processes 30 s of padded audio.
 
-**3-core affinity** (`MINUS_ASR_CPU_AFFINITY`, default `{3,4,5}` on the
-8-core RK3588 — the least thermally-throttled cores). Honours the "≤3
-CPUs" budget; onnxruntime/CTranslate2 would otherwise grab every core.
-
-**Engine history:** whisper.cpp tiny.en (binary subprocess) →
-faster-whisper (corpus benchmark: 25% faster at 10/10) → Moonshine
-(2026-05, for sub-2s latency on the thermally-throttled production box;
-see *Moonshine migration + decision-engine retune* below). The keyword
-module (`src/asr_keywords.py`) is engine-agnostic.
-
-> **2026-05 decision-engine change — the ASR VETO was REMOVED.** ASR used
-> to *suppress* a d1-alone block when it heard speech with no marketing
-> markers ("product placement" veto). In practice it suppressed REAL ads
-> d1 was 100% sure about (a Hotels.com ad at 80%, an insurance ad at
-> 100% — the spoken copy just lacked explicit markers). ASR now NEVER
-> suppresses at start; it only (a) decorates the label (`+asr`) when it
-> confirms, and (b) does a GATED mid-block rescue that force-stops a
-> d1-only block only once **d1 itself has weakened** (`ad_ratio < 0.5`),
-> so a confident visual detection is always trusted. See the table below.
-
-## Why it exists
-
-d1 sometimes calls a frame an ad when the visual is ambiguous — a
-character holding a Coke can during a Netflix show, a brand storefront
-in the background, a product placement scene. OCR sees nothing (no
-"Sponsored" / "Skip" text on screen) and d1-alone fires the block on
-genuine show content.
-
-ASR provides a **second opinion on the audio channel**. Real ads have a
-marketing-language acoustic signature (announcer voice, CTAs like
-"available now / call 1-800 / save 50%", price strings with cents,
-URLs spoken as "dot com"). Product placements in shows have *actor
-dialogue*, no marketing copy. Whisper transcribes the audio, the
-keyword module counts marketing markers, the verdict gates d1-alone.
-
-## Architecture
+## Where the audio comes from
 
 ```
-HDMI-RX (hw:4,0)
-   │
-   ▼
-alsasrc (existing) ──► audio/x-raw,48kHz,2ch,S16LE
-                                        │
-                                        ▼
-                              tee (allow-not-linked=true)
-                              │                        │
-       ┌──────────────────────┘                        └──────────────────────┐
-       │ PLAYBACK BRANCH (unchanged, latency-critical)                        │ ASR TAP BRANCH (new)
-       ▼                                                                     ▼
-syncqueue (300ms threshold)                                       queue leaky=downstream
-       │                                                                     │
-       ▼                                                                     ▼
-audioqueue (jitter buffer)                                        audioconvert + audioresample
-       │                                                                     │
-       ▼                                                                     ▼
-audioconvert                                                      audio/x-raw,16kHz,1ch,S16LE
-       │                                                                     │
-       ▼                                                                     ▼
-volume (mute=true during ads) ◄── ad_blocker mute control          appsink "asr_sink"
-       │                                                                     │
-       ▼                                                                     ▼ (Python callback)
-alsasink (hw:0,0 → HDMI-TX)                                       AudioASRTap ring buffer
-       │                                                          (8s ring, 16kHz S16LE)
-       ▼                                                                     │
-       TV speakers                                                           ▼
-                                                                  snapshot_to_wav() every 2s
-                                                                             │
-                                                                             ▼
-                                                                  whisper.cpp tiny.en
-                                                                  (subprocess, 3 threads,
-                                                                   2.5s hard timeout)
-                                                                             │
-                                                                             ▼
-                                                                  transcript → count_marker_hits()
-                                                                             │
-                                                                             ▼
-                                                                  ASRManager.verdict()
-                                                                  ──► confirm / veto / unknown
-                                                                             │
-                                                                             ▼
-                                                                  Minus._update_blocking_state()
-                                                                  gates d1-alone block start
-                                                                  + force-stops mid-block on veto
+alsasrc (HDMI-RX) ──► tee ──► playback branch: syncqueue ► volume (mute) ► alsasink (HDMI-TX)
+                       └────► ASR tap: leaky queue ► resample to 16 kHz mono ► appsink
+                                        └► ring buffer ► worker ► transcript ► marker count ► verdict
 ```
 
-**Safety invariant:** the playback branch (`syncqueue → audioqueue →
-audioconvert → volume → alsasink`) is byte-identical whether the tap
-is attached or not. Same elements, same names, same parameters, same
-latency budget (~500ms to match video). Tee fanout is zero-copy ref-
-counting; latency added to playback = 0. The tap branch is leaky
-(`queue leaky=downstream`) so a slow whisper consumer drops buffers
-rather than backpressuring the playback side. Asserted by
-`tests/test_asr.py::TestAudioPipelineShape`.
+The playback branch is identical with or without the tap, and the tap's queue is leaky, so a slow recognizer drops audio instead of delaying the TV. `tests/test_asr.py::TestAudioPipelineShape` asserts this.
 
-## Decision-engine integration (2026-05 — veto removed)
+## Verdict
 
-ASR never suppresses a block at start. It decorates the label when it
-confirms, and rescues mid-block ONLY when d1 itself weakens.
+`ASRManager.verdict()` looks at a rolling window of transcripts:
 
-| OCR | d1 | ASR verdict | Action / `blocking_source` |
-|---|---|---|---|
-| ad | * | confirm | **block** `ocr+asr` (or `ocr+d1+asr` if d1 too) — OCR authoritative; ASR decorates label |
-| ad | * | veto/unknown | **block** `ocr` (or `both`) — OCR authoritative; ASR ignored |
-| no | ad (3+, 80%+) | confirm | **block** `d1+asr` |
-| no | ad (3+, 80%+) | veto/unknown | **block** `d1` — d1 trusted; **veto IGNORED at start** |
-| (mid-block) | source=`d1`, **ad_ratio <0.5** | veto ≥4s | **force-stop** — d1 has weakened AND ASR hears show audio |
-| (mid-block) | source=`d1`, ad_ratio ≥0.5 | veto | **keep blocking** — d1 still confident, ASR cannot override |
+| Verdict | When |
+|---|---|
+| `confirm` | at least one marketing marker heard |
+| `veto` | speech transcribed, no markers |
+| `unknown` | silence, music, cold start, ASR off, or the worker is down |
 
-Notes:
+`unknown` always falls back to plain OCR/d1 behaviour. The start veto judges only the last 2.5 s (`MINUS_ASR_VETO_WINDOW_S`), so dialog from before an ad began can't veto the ad.
 
-- `+asr` is a label only (`blocking_asr_confirmed` flag); `blocking_source`
-  stays the base `ocr`/`d1`/`both` for all stop-logic. Set at start from
-  the ASR verdict and **upgraded mid-block** when ASR later confirms
-  (the common path — OCR blocks instantly, ASR confirms a few seconds in).
-  Overlay headers: `OCR+ASR`, `d1+ASR`, `OCR+d1+ASR`. The per-frame log tag
-  (`OCR #N: ... [BLOCKING OCR+d1+ASR]`) names ASR the same way once it has
-  confirmed the block (`Minus._ocr_log_blocking_tag`; before Oct 2026 it only
-  ever said OCR / d1 / OCR+d1). A mid-block upgrade only applies to an active
-  block, so it is logged as `ASR confirmed active block → OCR+d1+ASR`.
-- `verdict='confirm'`: ≥1 marker hit in the rolling 8-second window.
-- `verdict='veto'`: 0 marker hits AND ≥10 alpha-words. NO LONGER suppresses
-  at start; only feeds the gated mid-block rescue.
-- `verdict='unknown'`: cold start, music/silence, ASR disabled, or worker
-  hung. Always degrades to plain d1/OCR behaviour.
-- The mid-block rescue is gated on `ad_ratio < 0.5` precisely so it can't
-  kill a real ad whose spoken copy lacks markers (a Hotels.com / insurance
-  ad d1 is sure about). A genuine brand-in-a-show FP shows d1 drifting to
-  no-ad as the scene continues, so its ad_ratio drops and the rescue fires.
+## How the decision engine uses it
 
-## Install
+| Situation | ASR | Result |
+|---|---|---|
+| OCR sees an ad | confirm | block, label `OCR+ASR` (or `OCR+d1+ASR`) |
+| OCR sees an ad | veto / unknown | block; ASR ignored |
+| d1 alone | confirm | block, label `d1+ASR` |
+| d1 alone, agreement ≥95% and mean confidence ≥0.85 | veto | block; d1 overrules |
+| d1 alone, less sure than that | veto | **no block** |
+| d1-alone block running, d1 agreement fallen below 50% | veto for ≥4 s | block stops |
 
-```bash
-pip3 install --break-system-packages --user moonshine-voice   # default engine
-pip3 install --break-system-packages --user faster-whisper     # fallback engine
-```
+- `+ASR` is a label only (`blocking_asr_confirmed`). `blocking_source` stays `ocr` / `d1` / `both` for the stop logic. A block usually gains the label a few seconds in, when ASR catches up.
+- A d1-alone start also needs d1's agreement to be at least 60% at the moment it starts.
+- Thresholds: `MINUS_ASR_VETO_MAX_D1` (0.95), `MINUS_ASR_VETO_MIN_D1_CONF` (0.85).
 
-Moonshine ONNX model files auto-download on first use (tiny-en, ~40 MB);
-faster-whisper's tiny.en (~75 MB) downloads to `~/.cache/huggingface/`.
-Subsequent loads are local.
+**Why the veto is limited.** An earlier unconditional veto suppressed real ads whose spoken copy had no marketing words (a Hotels.com ad, an insurance ad). d1 was at 80% and 100% agreement on those; the 100% case now blocks regardless.
 
-Env knobs: `MINUS_ASR_ENGINE` (`moonshine`/`faster-whisper`),
-`MINUS_ASR_WINDOW` (2.0s), `MINUS_ASR_INTERVAL` (1.5s),
-`MINUS_ASR_CPU_AFFINITY` (`3,4,5`), `MINUS_ASR_SOFT_TIMEOUT` (4.0s),
-`MINUS_ASR_HARD_TIMEOUT` (6.0s), `MINUS_ASR_MODEL` (faster-whisper size).
+## The sound gate
 
-**Self-deadlock fix (2026-05):** `ASRProcess._call_lock` is a
-`threading.RLock` (was a plain `Lock`). `transcribe()` holds the lock and,
-on the hard-timeout escalation, calls `restart()` → `stop()`/`start()`,
-which re-acquire it — a plain Lock self-deadlocked there and froze the
-worker mid-restart under sustained load (observed as `inference_count`
-stuck with no `killed` count).
+Two settings under Settings → Blocking Optimizations use the input level (measured before the mute, so a block doesn't read as silence):
 
-**Manual test path:** `POST /api/asr/test` (and the Home → ASR-Live
-"Test (ad)" / "Test (show)" buttons) pipe a bundled corpus clip through the
-live worker and update the panel — lets you exercise ASR end-to-end with
-no live audio (e.g. TV off → source sends digital silence). The endpoint
-trims the clip to ~4s so it fits the 2s-window-tuned worker timeout.
+- **Only Block When There's Sound (picture-only detections)** (`block_requires_audio`, default on). A d1-alone block doesn't start after 3 s below −55 dBFS and ends after 10 s of it, unless the ad's own countdown says it is still running.
+- **No Blocking Without Sound (all ads)** (`block_only_with_sound`, default on). The same rule for every source. While it is on, silent ad cards are not blocked.
 
-CTranslate2 (the inference engine under faster-whisper) auto-detects
-ARM NEON kernels on RK3588 — no manual flags needed.
+Unknown audio (no pipeline, no samples) never holds a block back. `MINUS_AUDIO_GATE_START_S`, `MINUS_AUDIO_GATE_STOP_S`, `MINUS_AUDIBLE_DBFS`.
 
-**whisper.cpp (legacy):** the original implementation lives at
-`/home/radxa/whisper.cpp`. Kept on disk for reference + the
-`tests/asr_corpus/bench.py` baseline comparison. No longer
-loaded at runtime.
+## Marketing markers (`src/asr_keywords.py`)
 
-## Cost on RK3588
+Recognizers mis-hear the way OCR mis-reads, so the marker set is forgiving and the exclusions are strict:
 
-Bench: `tests/asr_corpus/bench.py` against 10-sample synthesized corpus.
-**Measured on RK3588 with `minus` service stopped** so each engine got
-all 8 cores to itself (no contention with OCR/d1 workers). 3 threads
-each for direct comparison. Re-run from the repo root:
+- **Phrases, not words.** `available now` is a marker; `now` is not. Common mis-hearings are listed as variants (`vailable now`).
+- **Shapes.** Regexes for phone numbers, spoken and written URLs (`dot com`, `brand.com`), and prices in context (`only $9.99`, `save $20`). A bare `$15` is not a marker; characters in shows mention money.
+- **Exclusions win.** Show phrasings that use marker words (`subscribe to my channel`, `previously on`, `available on netflix this friday`) score zero.
+- **Minimum content.** Fewer than three words scores zero, which filters the "you" / "thank you" a recognizer invents on silence.
 
-```
-python3 tests/asr_corpus/bench.py
-```
+The module doesn't depend on the engine.
 
-| Engine | Pass | Total | Avg / 5 s window | Notes |
-|---|---|---|---|---|
-| **faster-whisper tiny.en** (CTranslate2 int8) | **10/10** | 11.45 s | **1.14 s** | Fastest at 10/10. Best transcripts. |
-| moonshine tiny (ONNX) | 8/10 | 11.25 s | 1.13 s | Tied on speed; missed 2 subtle ads (`narcissism`-style hallucinations dropped one marker each). |
-| **whisper.cpp tiny.en** *(current)* | 10/10 | 15.15 s | 1.52 s | Production baseline. |
-| moonshine small-streaming (ONNX) | 9/10 | 19.55 s | 1.95 s | Cleaner transcripts than tiny; one ad-pharma miss. |
-| moonshine medium-streaming (ONNX) | 10/10 | 26.31 s | 2.63 s | Best transcription quality of any tested model. |
+## Settings
 
-**Findings:**
+| Variable | Default | Meaning |
+|---|---|---|
+| `MINUS_ASR_ENGINE` | `sensevoice` | `sensevoice`, `moonshine` or `faster-whisper` |
+| `MINUS_ASR_NPU_CORE` | `1` | NPU core for SenseVoice |
+| `MINUS_ASR_WINDOW` / `MINUS_ASR_INTERVAL` | 3 s / 1 s (SenseVoice), 2 s / 1.5 s (others) | window length and cadence |
+| `MINUS_ASR_SOFT_TIMEOUT` / `MINUS_ASR_HARD_TIMEOUT` | 4 s / 6 s | worker timeouts |
+| `MINUS_ASR_CPU_AFFINITY` | unset | pin the CPU engines to cores |
+| `MINUS_ASR_RESTART_AFTER_INFERENCES` | 500 | worker recycle (Moonshine leaks; see [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md)) |
 
-1. **faster-whisper tiny.en is the winner**: 25% faster than whisper.cpp
-   at identical pass rate (10/10), and slightly better transcript quality
-   (correct punctuation, retains `$` in phone numbers like `$15`,
-   captures `1-800-555-1234` shape). CTranslate2 int8 quantization
-   does heavy lifting.
-2. **Moonshine tiny (ONNX) is competitive with faster-whisper on speed**,
-   but loses 2 subtle-ad cases in this corpus. The streaming variants
-   exist primarily for *streaming* use (live audio chunks); we're using
-   them as non-streaming transcribers which probably understates their
-   real strength.
-3. **Moonshine medium-streaming** has the cleanest transcripts of any
-   model tested — "Now only 999. Free shipping on orders over $25.
-   Order yours today" is basically perfect. 10/10 pass, but 2.3×
-   slower than faster-whisper.
-
-**The first install attempt did NOT use the right Moonshine package.**
-We initially installed `useful-moonshine` from PyPI which is the
-deprecated Keras+Torch implementation — that gave us ~9 s/sample,
-orders of magnitude slower than the published Pi 5 benchmarks. The
-correct package is `moonshine-voice` which ships ONNX models and the
-optimized C++/ONNX runtime. The numbers above are from `moonshine-voice
-0.1.0`.
-
-**Trade-off vs whisper.cpp (the architectural angle):**
-- whisper.cpp invokes a separate binary subprocess per inference.
-  Hard timeout is straightforward (subprocess.run with `timeout=`).
-  If whisper.cpp hangs, the OS reaps the child. Zero risk of Python-
-  memory leak through repeated runs.
-- faster-whisper runs in-process. Hard timeout requires either
-  threading (with kill via `_thread.interrupt_main()` — messy) or
-  subprocess-wrapping the Python invocation. We'd need to match the
-  OCR/d1 worker pattern (multiprocessing.Process + Queue) for
-  parity with the existing safety story.
-- Moonshine `Transcriber` is a Python-wrapped C++ library; in-process
-  with native code under the hood. Same Python-side timeout issue as
-  faster-whisper, plus a less battle-tested project (younger than
-  whisper.cpp).
-
-Sample transcripts (ad_cta_strong.wav, real text: "Call now! 1-800-555-1234. Save up to 50 percent..."):
-- whisper.cpp tiny: `"Call now 85551234. Same up to 50%. Available now on our website..."`
-- faster-whisper tiny: `"Call now, 1-800-555-1234  Same up to 50%  Available now at our website..."` ← clean toll-free
-- moonshine tiny: `"Cold power. 1800 555 1234 Same up to 50%..."` ← "Cold power" hallucination from "Call now"
-- moonshine small-streaming: `"Call now. 1800-555-1234. Save up to 50%  Limited time only."`
-- moonshine medium-streaming: `"Call now. 18551234 Save up to 50 percent Available now at our website..."` ← best
-
-Memory: tiny.en model + ring buffer + ONNX/CT2 runtime ≈ 200-300 MB
-depending on engine. Plenty of headroom (~12 GB free).
-
-3× real-time on 3 threads (current whisper.cpp) → 2-second inference
-cadence has 50%+ idle margin. faster-whisper at 1.14s/5s-window would
-push that to ~75% idle. Either way, no audio backpressure concern.
-
-**Recommendation**: faster-whisper tiny.en is a credible upgrade path
-(25% faster, slightly better quality, same accuracy on this corpus)
-but the swap requires migrating to a Python-subprocess worker pattern
-to preserve the hard-timeout safety guarantee. Defer the engine swap
-until we've validated real-world TV audio for ~24h on the current
-whisper.cpp build. The keyword module is engine-agnostic, so the
-future swap is a localized change in `src/asr.py` only.
-
-## Keyword set design (`src/asr_keywords.py`)
-
-Whisper-tiny mistranscribes much like OCR mis-reads — drops syllables,
-mangles uncommon words, hallucinates short phrases on silence. The
-keyword set accommodates this:
-
-- **Multiple variants per phrase**: `available now` also matches
-  `vailable now`, `a vailable now`. Tiny.en regularly drops unstressed
-  syllables.
-- **Phrase-level matching** (not substring): `now` does not match
-  everywhere; `available now` is a full phrase.
-- **Regex shape matchers** for prices, URLs, phone numbers: structurally
-  stable across transcription noise.
-- **Exclusion list**: show-content phrasings that incidentally use
-  keywords (`available on netflix this friday`, `subscribe to my
-  channel`, `previously on`). These take priority and produce 0 hits
-  regardless of any markers also present.
-- **Tightened price regex**: `$X` alone is NOT a marker (show characters
-  mention bare dollar amounts; whisper renders "fifty dollars" as
-  "$15"). Only `$X.XX` with cents, `only $X`, `save $X`, `starting at
-  $X`, "X dollars and Y cents" — contextual prices.
-- **Minimum-content gate**: transcripts with <3 alpha words score 0
-  (filters whisper hallucinations on silence like "you" / "thank you").
-
-If tiny.en quality proves insufficient, swap the model via
-`MINUS_WHISPER_MODEL=ggml-base.en.bin` — the keyword module is
-backend-agnostic, no code change needed. See task #22 for the
-faster-whisper / Moonshine evaluation.
-
-## Control corpus
-
-`tests/asr_corpus/` — 10 espeak-ng synthesized samples spanning ad copy
-(pharma, strong CTA, subtle, price-focused, streaming promo) and
-negatives (show dialog, money-mention, Netflix promo, YouTube creator,
-silence). Each sample has an `expected_min_hits` ground-truth value;
-`bench.py` validates the keyword module + transcription engine against
-those expectations and writes `BENCH_RESULTS.json` for the architecture
-log.
-
-Run:
-```
-python3 tests/asr_corpus/bench.py
-```
+ASR can be switched off in Settings → Detection Settings (`asr_enabled`).
 
 ## Testing
 
-`tests/test_asr.py` — 44 tests covering:
+- `tests/test_asr.py` (107 tests): markers and exclusions, the verdict state machine, the ring buffer, pipeline shape, recovery after an audio restart, and the decision-engine rules above.
+- `tests/asr_corpus/`: ten synthesized clips (ad copy and show dialog) with expected marker counts; `python3 tests/asr_corpus/bench.py` runs an engine against them.
+- `POST /api/asr/test`, or *Test (ad)* / *Test (show)* in the Home → ASR Live panel, pipes a corpus clip through the live worker. Useful with the TV off, when the source sends digital silence.
 
-- **Keyword module**: ad-copy scores, mistranscription resilience,
-  exclusion list overrides, whisper-hallucination filtering.
-- **ASRManager state machine**: verdict() three-state output, rolling
-  window aging, graceful degradation when ASR is disabled/missing.
-- **AudioASRTap ring buffer**: write correctness, wraparound, snapshot
-  atomicity, concurrent write+snapshot.
-- **Pipeline shape**: playback branch byte-identical with/without tap;
-  tee + appsink only present with tap; tap branch is leaky; tap
-  resamples to 16kHz mono.
-- **Audio recovery survival**: `_init_pipeline` re-attaches the tap on
-  pipeline restart (HDMI-RX sleep/wake survives); watchdog still finds
-  `audioqueue`; mute element `vol` still present; ALSA zombie detection
-  intact.
-- **Decision-engine integration**: ASR veto suppresses d1-alone start;
-  ASR unknown lets d1 fire alone; ASR confirm upgrades source label to
-  `d1+asr`; OCR-driven blocks unaffected.
+## Limits
 
-End-to-end live test runs as part of `tests/asr_corpus/bench.py` which
-invokes the real whisper.cpp binary on synthesized audio.
+- **Jingle-only ads** have no speech: verdict `unknown`, d1 and OCR decide alone.
+- **Overlapping dialogue** lowers transcript quality; the markers are designed to fall to `unknown` and not to confirm falsely.
+- **With HDMI-TX disconnected** the source mutes its audio, so live ASR hears silence.
 
-## Known limitations
+## History
 
-- **Music-heavy ads** with no spoken copy (pure jingle): no transcript
-  markers → ASR returns `unknown`, d1 fires alone (current behaviour
-  preserved).
-- **Foreign-language content**: tiny.en is English-only. Spanish ads
-  produce 0-marker transcripts → ASR `unknown` or `veto` (false veto).
-  Spanish support is deferred — see task #22.
-- **Multi-speaker scenes** with overlapping dialogue: whisper-tiny
-  transcript quality degrades, marker precision drops. Keyword set is
-  designed to err on the side of `unknown` (not falsely confirm).
-- **Whisper warm-up**: the FIRST inference after a model-load takes
-  ~1.5s longer than subsequent calls. The ASR thread sleeps 5s after
-  start before the first snapshot, so this only delays the first
-  verdict — never blocks the audio pipeline.
+whisper.cpp (subprocess) → faster-whisper → Moonshine tiny-en on the CPU (May 2026, for latency on a throttled box) → SenseVoice on the NPU (2026-10-18). Moonshine medium was accurate but cost +35 °C at 86% CPU, which is why ASR was once left off. The veto was removed in May 2026 and brought back in its limited form with SenseVoice.
