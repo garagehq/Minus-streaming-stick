@@ -38,7 +38,7 @@ unit (16 GB) with everything running: the d1 worker holds **2.9 GB** (2.7 GB of
 NPU-mapped weights for its three graphs), the ASR worker ~1.1 GB, OCR ~0.25 GB and
 the main process ~0.4 GB, about **4.6 GB** for Minus in all, plus ~140 MB for
 ustreamer. A known glibc allocator behaviour can add a few hundred MB between
-HDMI signal-loss events (see the arena note in [CLAUDE.md](../CLAUDE.md)). A 4 GB
+HDMI signal-loss events (see [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md#memory-and-process-lifecycle)). A 4 GB
 board cannot hold d1; 8 GB works with ~3 GB to spare.
 
 **M.2 slots.** Minus needs none. The ROCK 5B+ has two M-key slots (PCIe 3.0 x2

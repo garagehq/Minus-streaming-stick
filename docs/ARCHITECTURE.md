@@ -267,26 +267,68 @@ At startup, Minus auto-detects:
 4. Audio output device matching HDMI output
 5. V4L2 device format (NV12, BGR24, etc.)
 
-## Error Recovery
+## Health Monitoring and Recovery
 
-### HDMI Signal Loss
-1. Health monitor detects signal loss
-2. Show "NO SIGNAL" overlay
-3. Mute audio
-4. On signal restore: restart ustreamer → restart pipeline
+The health monitor (`src/health.py`) runs in a background thread and checks:
 
-### Video Pipeline Stall
-1. Watchdog detects no buffers for 10s
-2. Stop current pipeline
-3. Wait with exponential backoff (1s → 30s max)
-4. Create new pipeline
-5. Reset backoff after 10s of stable flow
+| Subsystem | Check | Recovery |
+|-----------|-------|----------|
+| HDMI signal | v4l2-ctl --query-dv-timings | Show "NO SIGNAL" overlay, mute audio |
+| No HDMI at startup | check_hdmi_signal() | Show the bouncing NO SIGNAL screen (see *Boot Splash, INITIALIZING and NO SIGNAL Screens*) |
+| ustreamer | HTTP HEAD to :9090/snapshot | Restart ustreamer + video pipeline |
+| Video pipeline | Buffer flow + FPS monitoring | Restart pipeline with exponential backoff |
+| Output FPS | GStreamer pad probe | Log warning if < 25fps |
+| d1 | Consecutive timeouts < 5 | Degrade to OCR-only, retry d1 after 30s |
+| Memory | Usage < 90% | Force GC, clear frame buffers |
+| Disk | Free > 500MB | Log warning |
 
-### d1 Failures
-1. Track consecutive timeouts
-2. After 5 failures: degrade to OCR-only mode
-3. Attempt d1 restart after 30s background
-4. OCR continues independently
+**HDMI Disconnect/Reconnect Recovery:**
+- Detects HDMI signal loss via ustreamer's `/state` API (`captured_fps` field)
+- Signal considered lost if FPS is 0 for more than 5 seconds (handles source going to sleep)
+- Shows "NO SIGNAL" overlay and mutes audio immediately
+- On signal restoration: restarts ustreamer → restarts video pipeline → restores display
+- Full recovery typically completes in ~7 seconds
+
+**Display Output Resilience (HDMI-TX Disconnected):**
+- Service continues running even if HDMI-TX display output is disconnected
+- ustreamer runs independently for web preview and ML detection
+- Web UI shows "DISPLAY DISCONNECTED" overlay with grayscale video feed underneath
+- Display retry loop attempts reconnection every 7 seconds (only display pipeline, not ustreamer)
+- OCR/d1 ad detection continues working without display output
+- API exposes `display_connected` and `display_error` fields in `/api/status`
+
+**Video Pipeline Watchdog:**
+- Buffer watchdog detects stalls (10 seconds without buffer)
+- Monitors GStreamer pipeline state (must be PLAYING)
+- Handles HTTP connection errors from souphttpsrc
+- Handles unexpected EOS (end-of-stream) events
+- Exponential backoff for restarts (1s → 2s → 4s → ... → 30s max)
+- Backoff resets after 10 seconds of sustained buffer flow
+
+**Startup grace period:**
+- 30-second grace period before ustreamer health checks begin
+- Prevents false positives during d1 model loading
+
+**Graceful degradation (startup):**
+- OCR initialization: 3 retries with 2s delay, continues without OCR if all fail
+- d1 model loading: 3 retries with 5s delay, continues without d1 if all fail
+- Both failures are non-fatal — the system runs with whatever subsystems loaded
+- `ocr_ready` and `ocr_disabled` fields in `/api/status` (matching existing `d1_ready`/`d1_disabled`)
+- OCR status badge in web UI header: `OCR: Ready / Disabled / Failed`
+
+**Graceful degradation (runtime):**
+- If d1 fails 5+ times consecutively, switches to OCR-only mode
+- d1 restart is attempted after 30 seconds in background
+- OCR continues working independently
+
+**Scene skip cap:**
+- OCR: Force run after 30 consecutive skips
+- d1: Force run after 10 consecutive skips
+- Prevents missing ads that appear without scene change
+
+**Periodic logging:**
+- FPS logged every 60 seconds
+- Full status logged every 5 minutes (uptime, fps, hdmi, video, audio, d1, mem, disk)
 
 ## Build & Deployment
 

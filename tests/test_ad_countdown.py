@@ -50,7 +50,7 @@ class TestParsing(unittest.TestCase):
         self.assertEqual(parse_ad_remaining(['Ad 1:20']), 80)
 
     def test_ocr_misreads(self):
-        """The exact shapes CLAUDE.md documents, plus the user's '0:1s'."""
+        """The exact shapes docs/DETECTION.md documents, plus the user's '0:1s'."""
         for text, expect in (('Ado:15', 15), ('Ad0:1s', 15), ('Ado:3o', 30),
                              ('Ad0;30', 30), ('Ad0.30', 30)):
             self.assertEqual(parse_ad_remaining([text]), expect, text)

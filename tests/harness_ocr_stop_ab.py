@@ -137,7 +137,7 @@ def main():
         cost = rmean - results[2][2]
         print(f"  threshold={threshold}: {drop:5.1f}% fewer flaps, "
               f"recovery +{cost:.2f}s vs threshold=2")
-    print("\nProduction recovery target is <=1.5-2.0s (CLAUDE.md).")
+    print("\nProduction recovery target is <=1.5-2.0s (docs/ENGINEERING_NOTES.md).")
 
 
 if __name__ == '__main__':

@@ -481,6 +481,45 @@ Get recent log entries.
 
 ---
 
+## All Routes at a Glance
+
+Routes not detailed above, including the IR remote, status LEDs and autonomous mode. Wi-Fi, device and Roku/Fire TV/Google TV routes are listed in [DEVICES.md](DEVICES.md).
+
+- `GET /`, `/api/status`, `/api/detections`, `/api/logs`
+- `POST /api/pause/N`, `/api/resume` — pause/resume all blocking. **Special case for d1-only blocks**: a pause issued while `blocking_source == "d1"` is treated as a d1-misclassification signal (the user is saying "this isn't an ad") and triggers two additional actions: (a) the d1-triggering frame (the last `is_ad=True` frame cached by the dispatch loop) is saved to `screenshots/non_ads/` as training data, (b) d1 inference is paused for **5 min** (`D1_FALSE_POSITIVE_COOLDOWN`) independently of the general pause timer — so even if the user clicks Resume early, d1 stays cold until the cooldown expires. OCR keeps running. `/api/status` exposes `d1_user_paused` + `d1_user_pause_remaining`. Scope is strict: `"ocr"` and `"both"` blocks fall through to the standard "save current frame, no d1 cooldown" path.
+- `GET/POST /api/preview/*`, `/api/debug-overlay/*` (the debug-overlay route is the unified *Debug* toggle: header + bottom-left stats + top-right OCR snippet, persisted to `~/.minus_system_settings.json` as `debug_overlay`)
+- `POST /api/test/trigger-block`, `/api/test/stop-block`
+- `GET /stream`, `/snapshot` - Proxy to ustreamer
+- `GET /api/health` - Health check for uptime monitors
+- `POST /api/video/restart` - Force restart video pipeline
+- `GET/POST /api/video/color` - Get/set color settings (saturation, brightness, contrast, hue)
+- `POST /api/ocr/test` - Run OCR on current frame (no screenshot save)
+- `POST /api/d1/test` - Run d1 on current frame (no screenshot save)
+- `GET /api/d1/status` - Get d1 status (disabled, model_loaded, etc.)
+- `POST /api/d1/disable` - Disable d1 and unload model from NPU
+- `POST /api/d1/enable` - Re-enable d1 and load model
+- `POST /api/blocking/skip` - Trigger Fire TV skip button
+- `POST /api/audio/sync-reset` - Reset A/V sync (~300ms dropout)
+- `GET /api/autonomous` - Autonomous mode status
+- `POST /api/autonomous/enable` / `disable` / `toggle` / `start` - Control autonomous mode
+- `POST /api/autonomous/schedule` - Set schedule (start_hour, end_hour, always_on)
+- `GET /api/autonomous/logs` - Autonomous mode log entries
+- `GET /api/screenshots/review/<category>` - Unreviewed screenshots for swipe classification
+- `POST /api/screenshots/approve` - Mark screenshot as correctly labeled
+- `POST /api/screenshots/classify` - Move screenshot between categories
+- `POST /api/screenshots/undo` - Undo last review action
+- `GET /api/ir/status` - IR transmitter status (`enabled`, `available`, `initialized`, `codes`)
+- `POST /api/ir/enable` / `disable` - Toggle the IR remote feature (gates the UI and `/command`)
+- `POST /api/ir/command` - Send a captured button. Body: `{"button": "power"|"input_1"|"input_2"|"input_3"|"next"|"auto"}`. `403` when disabled, `429` with `retry_after` inside the 1.5 s cooldown. See `docs/IR_TRANSMITTER.md`.
+- `GET /api/leds/status` - Status LEDs status (`available`, `enabled`, `running`, `state`, `states`, `last_error`, `gated`)
+- `POST /api/leds/enable` / `disable` - Toggle the WS2812B status strip; persists; starts/stops the animation thread
+- `POST /api/leds/state` - Switch animation state. Body: `{"state": "<name>"}`. `403` when disabled, `400` for unknown state. States: `off / initializing / idle / blocking / paused / no_signal / autonomous / wifi_setup / updating / error`. See `docs/STATUS_LEDS.md`.
+- `POST /api/leds/effect` - Play a one-shot effect over the current state. Body: `{"effect": "identify"}` (4 s rainbow, then back). `403` when disabled, `400` for unknown effect.
+- `GET /api/leds/require_display` - Display-gate status (`leds_require_display`, live `display_connected`)
+- `POST /api/leds/require_display` - Body `{"enabled": true|false}` — when on (default), the strip stays dark while the HDMI-TX display is disconnected or powered off.
+
+---
+
 ## Error Responses
 
 All endpoints return consistent error responses:

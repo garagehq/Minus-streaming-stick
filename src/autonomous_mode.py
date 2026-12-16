@@ -2914,7 +2914,7 @@ class AutonomousMode:
             self._menu_skip_count = 0
 
             # ARCHITECTURAL INVARIANT (see "Autonomous Mode d1-
-            # Misclassification Traps" in CLAUDE.md Known Issues):
+            # Misclassification Traps" in docs/ENGINEERING_NOTES.md):
             # any action below that interrupts playback (down+select,
             # back, play_pause, launch) MUST consult an authoritative
             # playback signal BEFORE acting. The hierarchy is:
@@ -2927,7 +2927,7 @@ class AutonomousMode:
             # videos with overlay UI as MENU, and paused videos with
             # overlay as MENU as well. Acting on the verdict alone
             # produces the three production traps documented in
-            # CLAUDE.md (Sign-in trap, exit-paused-video, audio-blind
+            # docs/ENGINEERING_NOTES.md (Sign-in trap, exit-paused-video, audio-blind
             # interruption). Future actions added below must follow the
             # same pattern.
             logger.info(f"[AutonomousMode] Action needed: {action} (screen: {screen_desc})")

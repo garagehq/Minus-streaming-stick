@@ -431,7 +431,7 @@ class OCRProcess:
         the 'skip'/'sponsor'/'promoted'/Spanish keywords in Aug 2026 —
         real ads on screen matched nothing while the boot log printed the
         rich list from ocr.py). Do not reintroduce a local copy. See
-        CLAUDE.md, "OCR Worker Keyword-Pattern Drift".
+        docs/ENGINEERING_NOTES.md, "OCR Worker Keyword-Pattern Drift".
 
         Returns:
             Tuple of (found_ad, matched_keywords, all_texts, is_terminal)
