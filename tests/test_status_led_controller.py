@@ -4,7 +4,8 @@ The hardware (StatusLEDs / spidev) is replaced with a recording fake so we
 can assert on every call. Tests target:
 
 - Public API surface (start/stop/set_state/set_enabled/status)
-- Renderers (each state produces the expected RGB pattern at known frames)
+- Renderers (each state produces the expected RGB pattern at known times)
+- Transitions (fade / wipe / cut), one-shot effects, the write throttle
 - Settings persistence (enabled toggle survives a save/load cycle)
 - Thread safety (set_state from outside the loop wins on the next tick)
 - Idempotence (start/stop can be called repeatedly without crashing)
@@ -323,116 +324,318 @@ class StatusLEDControllerTests(unittest.TestCase):
         self.assertFalse(ctrl.running)
 
     # -------------------------------------------------------------- renderers
+    # Renderers are pure: (num_leds, seconds in state) -> [(r, g, b)] * n.
+
+    N = 8
+
+    def _frames(self, name, seconds, step=0.05):
+        r = self.module._RENDERERS[name]
+        return [r(self.N, k * step) for k in range(int(seconds / step))]
+
+    def test_every_state_has_a_renderer(self):
+        self.assertEqual(set(self.module._RENDERERS),
+                         set(self.module.VALID_STATES))
+
+    def test_renderers_return_valid_frames(self):
+        """Every state, at any time and strip length: n pixels, ints 0..255."""
+        for name, r in self.module._RENDERERS.items():
+            for n in (1, 2, 5, 8, 12):
+                for k in range(0, 200, 7):
+                    frame = r(n, k * 0.05)
+                    self.assertEqual(len(frame), n, name)
+                    for p in frame:
+                        self.assertEqual(len(p), 3, name)
+                        for c in p:
+                            self.assertIsInstance(c, int, name)
+                            self.assertTrue(0 <= c <= 255, f"{name}: {p}")
+
+    def test_only_off_is_ever_fully_dark_for_long(self):
+        """A lit state must not look like 'off': no state but ``off`` (and
+        the off half of the error blink / the restart of the update bar)
+        stays dark for half a second."""
+        for name in self.module.VALID_STATES:
+            if name == "off":
+                continue
+            frames = self._frames(name, 8.0)
+            run = longest = 0
+            for f in frames:
+                # below 5 the 10% brightness cap rounds to dark
+                dark = all(c < 5 for p in f for c in p)
+                run = run + 1 if dark else 0
+                longest = max(longest, run)
+            self.assertLess(longest * 0.05, 0.5, f"{name} dark too long")
 
     def test_render_off_is_all_dark(self):
-        leds = _FakeLEDs()
-        self.module._render_off(leds, 0)
-        self.assertTrue(all(p == (0, 0, 0) for p in leds.pixels))
+        self.assertTrue(all(p == (0, 0, 0)
+                            for p in self.module._render_off(self.N, 0)))
 
     def test_render_idle_is_solid_green(self):
-        leds = _FakeLEDs()
-        self.module._render_idle(leds, 0)
-        self.assertTrue(all(p == (0, 255, 0) for p in leds.pixels))
+        for t in (0, 1.3, 60):
+            self.assertEqual(self.module._render_idle(self.N, t),
+                             [(0, 255, 0)] * self.N)
 
-    def test_render_initializing_step_one(self):
-        """At frame 0 every LED should be at step-1 white = (17,17,17),
-        the bottom of the ramp."""
-        leds = _FakeLEDs()
-        self.module._render_initializing(leds, 0)
-        self.assertEqual(leds.pixels[0], (17, 17, 17))
-
-    def test_render_initializing_peak(self):
-        """At the apex of the triangle wave (14 steps in) we should be
-        at step 15 — input 255 (pre-cap)."""
-        leds = _FakeLEDs()
-        peak_frame = 14 * self.module._INIT_STEP_TICKS
-        self.module._render_initializing(leds, peak_frame)
-        self.assertEqual(leds.pixels[0], (255, 255, 255))
+    def test_render_initializing_is_white_comet(self):
+        frame = self.module._render_initializing(self.N, 0)
+        self.assertEqual(frame[0], (255, 255, 255))          # head
+        for p in frame:
+            self.assertEqual(p[0], p[1]); self.assertEqual(p[1], p[2])
+            self.assertGreater(p[0], 5)                      # faint floor
+        # head moves left to right, one trip per _INIT_REV_S
+        step = self.module._INIT_REV_S / self.N
+        heads = []
+        for k in range(self.N):
+            f = self.module._render_initializing(self.N, k * step)
+            heads.append(max(range(self.N), key=lambda i: f[i][0]))
+        self.assertEqual(heads, list(range(self.N)))
 
     def test_render_initializing_loops(self):
-        """A full 28-step cycle should produce the same frame as t=0."""
-        leds_a, leds_b = _FakeLEDs(), _FakeLEDs()
-        cycle_frames = 28 * self.module._INIT_STEP_TICKS
-        self.module._render_initializing(leds_a, 0)
-        self.module._render_initializing(leds_b, cycle_frames)
-        self.assertEqual(leds_a.pixels, leds_b.pixels)
+        a = self.module._render_initializing(self.N, 0.3)
+        b = self.module._render_initializing(
+            self.N, 0.3 + self.module._INIT_REV_S)
+        self.assertEqual(a, b)
 
-    def test_render_blocking_has_one_bright_pixel(self):
-        leds = _FakeLEDs()
-        self.module._render_blocking(leds, 0)
-        # Exactly one pixel at (255,0,0); the rest should be dimmer red or dark
-        bright = [p for p in leds.pixels if p == (255, 0, 0)]
-        self.assertEqual(len(bright), 1)
+    def test_render_blocking_is_red_eye_that_bounces(self):
+        step = self.module._BLOCKING_LED_S
+        peaks = []
+        for k in range(2 * (self.N - 1) + 1):
+            f = self.module._render_blocking(self.N, k * step)
+            for p in f:
+                self.assertEqual(p[1:], (0, 0))              # red only
+            self.assertEqual(sum(1 for p in f if p[0] == 255), 1)
+            peaks.append(max(range(self.N), key=lambda i: f[i][0]))
+        out = list(range(self.N))
+        self.assertEqual(peaks, out + out[-2::-1])           # 0..7..0
 
-    def test_render_blocking_moves_with_frame(self):
-        """The bright pixel should advance one LED per blocking step."""
-        step = self.module._BLOCKING_STEP_TICKS
-        positions = []
-        for k in (0, 1, 2, 3):
-            f = k * step
-            leds = _FakeLEDs()
-            self.module._render_blocking(leds, f)
-            for i, p in enumerate(leds.pixels):
-                if p == (255, 0, 0):
-                    positions.append(i)
-                    break
-        # Expect strictly increasing for the first half of the cycle
-        self.assertEqual(positions, sorted(positions))
-        self.assertGreater(positions[-1], positions[0])
+    def test_render_blocking_glides_between_leds(self):
+        """Halfway between two LEDs both are lit equally (no jump)."""
+        f = self.module._render_blocking(
+            self.N, self.module._BLOCKING_LED_S * 2.5)
+        self.assertEqual(f[2], f[3])
+        self.assertGreater(f[2][0], 100)
 
-    def test_render_no_signal_is_amber(self):
-        leds = _FakeLEDs()
-        # Quarter-cycle = mid-ramp where amber should be at half-brightness
-        self.module._render_no_signal(
-            leds, self.module._NO_SIGNAL_PERIOD_TICKS // 4)
-        r, g, b = leds.pixels[0]
-        self.assertGreater(r, 0)
-        self.assertGreater(g, 0)
-        self.assertEqual(b, 0)
-        self.assertGreater(r, g)  # red > green ⇒ amber, not yellow
+    def test_render_no_signal_is_amber_breath(self):
+        frames = self._frames("no_signal", self.module._NO_SIGNAL_PERIOD_S)
+        for f in frames:
+            self.assertEqual(len(set(f)), 1)                 # whole strip
+            r, g, b = f[0]
+            self.assertGreater(r, g); self.assertGreater(g, 0)
+            self.assertEqual(b, 0)
+        reds = [f[0][0] for f in frames]
+        self.assertEqual(max(reds), 255)
+        self.assertGreater(min(reds), 20)                    # never dark
+        self.assertLess(min(reds), 60)
 
-    def test_render_paused_is_yellow(self):
-        leds = _FakeLEDs()
-        # Quarter-cycle ⇒ mid-ramp brightness
-        self.module._render_paused(
-            leds, self.module._PAUSED_PERIOD_TICKS // 4)
-        r, g, b = leds.pixels[0]
-        self.assertGreater(r, 0)
-        self.assertEqual(r, g)        # equal R + G ⇒ pure yellow
-        self.assertEqual(b, 0)
+    def test_render_paused_is_two_steady_yellow_bars(self):
+        f0 = self.module._render_paused(self.N, 0)
+        lit = [i for i, p in enumerate(f0) if p != (0, 0, 0)]
+        self.assertEqual(lit, [1, 2, 5, 6])
+        r, g, b = f0[1]
+        self.assertEqual((r, b), (255, 0))
+        self.assertTrue(150 < g < 255)                       # yellow
+        self.assertEqual(self.module._render_paused(self.N, 7.7), f0)
 
-    def test_render_wifi_setup_alternates(self):
-        """Even/odd LEDs should be at different brightnesses, swapping
-        once per phase tick."""
-        leds = _FakeLEDs()
-        self.module._render_wifi_setup(leds, 0)
-        a = leds.pixels[0]
-        b = leds.pixels[1]
-        self.assertNotEqual(a, b, "even and odd LEDs must differ")
-        self.module._render_wifi_setup(leds, self.module._WIFI_PHASE_TICKS)
-        # After the swap, what was bright should now be dim and vice versa.
-        a2 = leds.pixels[0]
-        b2 = leds.pixels[1]
-        self.assertEqual(a, b2)
-        self.assertEqual(b, a2)
+    def test_paused_and_no_signal_differ_in_shape(self):
+        """The two warm-coloured states must not be confusable."""
+        paused = self.module._render_paused(self.N, 1.0)
+        nosig = self.module._render_no_signal(self.N, 1.0)
+        self.assertNotEqual([p == (0, 0, 0) for p in paused],
+                            [p == (0, 0, 0) for p in nosig])
+
+    def test_render_wifi_setup_ripples_outwards(self):
+        """Cyan, mirrored about the centre, peak moving centre -> edge."""
+        period = self.module._WIFI_PERIOD_S
+        peak_dist = []
+        for k in range(1, 8):
+            f = self.module._render_wifi_setup(self.N, period * k / 9)
+            self.assertEqual(f, f[::-1])                     # symmetric
+            for r, g, b in f:
+                self.assertEqual(r, 0); self.assertEqual(g, b)
+                self.assertGreater(g, 5)                     # dim floor
+            i = max(range(self.N), key=lambda j: f[j][1])
+            peak_dist.append(abs(i - (self.N - 1) / 2))
+        self.assertEqual(peak_dist, sorted(peak_dist))
+        self.assertGreater(peak_dist[-1], peak_dist[0])
 
     def test_render_autonomous_is_blue_only(self):
-        leds = _FakeLEDs()
-        self.module._render_autonomous(
-            leds, self.module._AUTONOMOUS_PERIOD_TICKS // 4)
-        r, g, b = leds.pixels[0]
-        self.assertEqual(r, 0)
-        self.assertEqual(g, 0)
-        self.assertGreater(b, 0)
+        for f in self._frames("autonomous", 4.0):
+            r, g, b = f[0]
+            self.assertEqual((r, g), (0, 0))
+            self.assertGreater(b, 20)
+
+    def test_render_updating_fills_left_to_right(self):
+        m = self.module
+        lit_counts = []
+        for k in range(9):
+            f = m._render_updating(self.N, m._UPDATE_FILL_S * k / 8)
+            lit = [p != (0, 0, 0) for p in f]
+            # lit LEDs are a prefix of the strip
+            self.assertEqual(lit, sorted(lit, reverse=True))
+            lit_counts.append(sum(lit))
+            for r, g, b in f:
+                self.assertEqual(g, 0)
+                self.assertGreaterEqual(b, r)                # purple
+        self.assertEqual(lit_counts, list(range(9)))
+        full = m._render_updating(self.N, m._UPDATE_FILL_S + 0.1)
+        self.assertEqual(full, [m._PURPLE] * self.N)
 
     def test_render_error_blinks(self):
-        leds_on = _FakeLEDs()
-        leds_off = _FakeLEDs()
-        self.module._render_error(leds_on, 0)
-        self.module._render_error(
-            leds_off, self.module._ERROR_PHASE_TICKS)  # one half-period later
-        self.assertEqual(leds_on.pixels[0], (255, 0, 0))
-        self.assertEqual(leds_off.pixels[0], (0, 0, 0))
+        m = self.module
+        self.assertEqual(m._render_error(self.N, 0)[0], (255, 0, 0))
+        self.assertEqual(m._render_error(self.N, m._ERROR_PHASE_S)[0],
+                         (0, 0, 0))
+        self.assertEqual(m._render_error(self.N, 2 * m._ERROR_PHASE_S)[0],
+                         (255, 0, 0))
+
+    def test_states_are_distinguishable(self):
+        """No two states show the same frames: compare what each shows over
+        4 s, after the brightness cap."""
+        def signature(name):
+            return tuple(
+                tuple(tuple(round(c * 0.1) for c in p) for p in f)
+                for f in self._frames(name, 4.0, step=0.1))
+        sigs = {name: signature(name) for name in self.module.VALID_STATES}
+        names = list(sigs)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                self.assertNotEqual(sigs[a], sigs[b], f"{a} == {b}")
+
+    # ------------------------------------------------------------ transitions
+
+    def test_transition_kinds(self):
+        k = self.module._transition_kind
+        self.assertEqual(k("idle", "blocking"), "fade")
+        self.assertEqual(k("blocking", "idle"), "wipe")
+        self.assertEqual(k("initializing", "idle"), "wipe")
+        self.assertEqual(k("blocking", "autonomous"), "wipe")
+        self.assertEqual(k("blocking", "paused"), "fade")
+        for other in ("idle", "blocking", "no_signal"):
+            self.assertIsNone(k(other, "error"))
+            self.assertIsNone(k("error", other))
+            self.assertIsNone(k(other, "off"))
+            self.assertIsNone(k("off", other))
+
+    def test_blend_endpoints_and_middle(self):
+        a, b = [(0, 0, 0)] * 3, [(200, 100, 0)] * 3
+        self.assertEqual(self.module._blend(a, b, 0), a)
+        self.assertEqual(self.module._blend(a, b, 1), b)
+        self.assertEqual(self.module._blend(a, b, 0.5), [(100, 50, 0)] * 3)
+        self.assertEqual(self.module._blend(a, b, 7), b)     # clamped
+
+    def test_wipe_spreads_from_centre(self):
+        a, b = [(255, 0, 0)] * 8, [(0, 255, 0)] * 8
+        w = self.module._wipe
+        self.assertEqual(w(a, b, 0)[0], (255, 0, 0))
+        self.assertEqual(w(a, b, 0)[7], (255, 0, 0))
+        mid = w(a, b, 0.4)
+        self.assertEqual(mid[3], (0, 255, 0))                # centre done
+        self.assertEqual(mid[4], (0, 255, 0))
+        self.assertEqual(mid[0], (255, 0, 0))                # edges not yet
+        self.assertEqual(mid, mid[::-1])
+        self.assertEqual(w(a, b, 1), b)
+
+    def test_fade_between_states_shows_mixed_frames(self):
+        """idle -> no_signal cross-fades: some frame is neither pure green
+        nor an amber-only frame."""
+        leds = _FakeLEDs()
+        ctrl = self.module.StatusLEDController(leds_factory=lambda: leds)
+        ctrl.set_state("error")          # off -> error cuts
+        ctrl.set_state("idle")           # error -> idle cuts
+        ctrl.start()
+        time.sleep(0.2)
+        ctrl.set_state("no_signal")
+        time.sleep(0.5)
+        ctrl.stop()
+        pixels = {p for f in leds.shown_frames for p in f}
+        self.assertIn((0, 255, 0), pixels)
+        mixed = [p for p in pixels if p[0] > 0 and p[1] > p[0]]
+        self.assertTrue(mixed, f"no blended frame in {sorted(pixels)}")
+
+    def test_cut_to_error_has_no_blend(self):
+        leds = _FakeLEDs()
+        ctrl = self.module.StatusLEDController(leds_factory=lambda: leds)
+        ctrl.set_state("error"); ctrl.set_state("idle")
+        ctrl.start()
+        time.sleep(0.2)
+        ctrl.set_state("error")
+        time.sleep(0.2)
+        ctrl.stop()
+        pixels = {p for f in leds.shown_frames for p in f}
+        self.assertLessEqual(pixels, {(0, 255, 0), (255, 0, 0), (0, 0, 0)})
+
+    # ---------------------------------------------------------------- effects
+
+    def test_play_effect_rejects_unknown(self):
+        ctrl = self.module.StatusLEDController(leds_factory=_FakeLEDs)
+        self.assertFalse(ctrl.play_effect("disco"))
+        self.assertTrue(ctrl.play_effect("identify"))
+        self.assertEqual(ctrl.status()["effect"], "identify")
+        self.assertIn("identify", ctrl.status()["effects"])
+
+    def test_identify_is_a_rainbow(self):
+        f = self.module._effect_identify(self.N, 0)
+        self.assertEqual(len(set(f)), self.N)                # 8 hues
+        self.assertNotEqual(f, self.module._effect_identify(self.N, 0.5))
+
+    def test_effect_plays_then_returns_to_state(self):
+        leds = _FakeLEDs()
+        ctrl = self.module.StatusLEDController(leds_factory=lambda: leds)
+        ctrl.set_state("error"); ctrl.set_state("idle")
+        with mock.patch.dict(self.module.VALID_EFFECTS, {"identify": 0.3}):
+            ctrl.start()
+            time.sleep(0.15)
+            ctrl.play_effect("identify")
+            time.sleep(0.2)
+            during = list(leds.pixels)
+            time.sleep(0.9)
+            after = list(leds.pixels)
+            self.assertIsNone(ctrl.status()["effect"])
+            self.assertEqual(ctrl.state, "idle")
+            ctrl.stop()
+        self.assertGreater(len(set(during)), 4, "no rainbow during effect")
+        self.assertEqual(after, [(0, 255, 0)] * 8)
+
+    def test_state_change_during_effect_is_kept(self):
+        leds = _FakeLEDs()
+        ctrl = self.module.StatusLEDController(leds_factory=lambda: leds)
+        ctrl.set_state("error"); ctrl.set_state("idle")
+        with mock.patch.dict(self.module.VALID_EFFECTS, {"identify": 0.3}):
+            ctrl.start()
+            ctrl.play_effect("identify")
+            time.sleep(0.1)
+            ctrl.set_state("autonomous")
+            time.sleep(1.0)
+            self.assertEqual(ctrl.state, "autonomous")
+            frame = list(leds.pixels)
+            ctrl.stop()
+        for r, g, b in frame:
+            self.assertEqual((r, g), (0, 0))
+            self.assertGreater(b, 0)
+
+    # --------------------------------------------------------- write throttle
+
+    def test_steady_state_is_not_rewritten_every_tick(self):
+        """Solid green: identical frames are skipped, refreshed once per
+        REFRESH_S."""
+        leds = _FakeLEDs()
+        ctrl = self.module.StatusLEDController(leds_factory=lambda: leds)
+        ctrl.set_state("error"); ctrl.set_state("idle")
+        with mock.patch.object(self.module, "REFRESH_S", 0.25):
+            ctrl.start()
+            time.sleep(0.9)
+            n = len(leds.shown_frames)
+            ctrl.stop()
+        # ~18 ticks; expect the first frame + ~3 refreshes, not 18
+        self.assertTrue(3 <= n <= 7, f"{n} writes in 0.9 s")
+
+    def test_animated_state_is_written_every_tick(self):
+        leds = _FakeLEDs()
+        ctrl = self.module.StatusLEDController(leds_factory=lambda: leds)
+        ctrl.set_state("blocking")
+        ctrl.start()
+        time.sleep(0.6)
+        n = len(leds.shown_frames)
+        ctrl.stop()
+        self.assertGreaterEqual(n, 8)
 
     # ------------------------------------------------------- thread integration
 
@@ -455,9 +658,9 @@ class StatusLEDControllerTests(unittest.TestCase):
         ctrl = self.module.StatusLEDController(leds_factory=lambda: leds)
         ctrl.start()
         ctrl.set_state("idle")
-        time.sleep(0.15)
+        time.sleep(0.5)               # off -> idle cuts in; let it show
         ctrl.set_state("error")
-        time.sleep(0.1)
+        time.sleep(0.2)
         ctrl.stop()
         # We should have seen both green frames AND red frames
         all_pixels = {tuple(p) for f in leds.shown_frames for p in f}

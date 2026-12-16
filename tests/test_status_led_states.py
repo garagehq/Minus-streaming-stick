@@ -2,8 +2,8 @@
 """Hardware walk test: every controller state across all 8 LEDs.
 
 Drives every state in :mod:`status_led_controller` (off, initializing,
-idle, blocking, paused, no_signal, autonomous, wifi_setup, error) for
-five seconds each. Useful for verifying:
+idle, blocking, paused, no_signal, autonomous, wifi_setup, updating,
+error) for five seconds each, then the one-shot effects. Useful for verifying:
 
 - the SPI encoding is healthy on this board (steady frames render as
   steady colours, not as cycling decode artifacts);
@@ -28,21 +28,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from status_leds import StatusLEDs
-from status_led_controller import _RENDERERS, TICK_S
+from status_led_controller import (
+    _EFFECTS, _RENDERERS, TICK_S, VALID_EFFECTS, VALID_STATES)
 
 
 SECONDS_PER_STATE = 5.0
-ORDER = (
-    "off",
-    "initializing",
-    "idle",
-    "blocking",
-    "paused",
-    "no_signal",
-    "autonomous",
-    "wifi_setup",
-    "error",
-)
+ORDER = VALID_STATES
+
+
+def _play(leds, renderer, seconds):
+    for f in range(int(seconds / TICK_S)):
+        for i, (r, g, b) in enumerate(renderer(leds.num_leds, f * TICK_S)):
+            leds.set_pixel(i, r, g, b)
+        leds.show()
+        time.sleep(TICK_S)
 
 
 def main():
@@ -50,13 +49,12 @@ def main():
     print(f"strip num_leds = {leds.num_leds}")
     try:
         for name in ORDER:
-            renderer = _RENDERERS[name]
             print(f"  {name:14s} for {SECONDS_PER_STATE}s …", end="", flush=True)
-            ticks = int(SECONDS_PER_STATE / TICK_S)
-            for f in range(ticks):
-                renderer(leds, f)
-                leds.show()
-                time.sleep(TICK_S)
+            _play(leds, _RENDERERS[name], SECONDS_PER_STATE)
+            print(" done")
+        for name, seconds in VALID_EFFECTS.items():
+            print(f"  effect {name:7s} for {seconds}s …", end="", flush=True)
+            _play(leds, _EFFECTS[name], seconds)
             print(" done")
     finally:
         leds.clear()

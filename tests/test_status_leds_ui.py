@@ -124,9 +124,42 @@ class TestStatusLEDsUI(unittest.TestCase):
         for key in ("enabled", "available", "running", "state", "states"):
             self.assertIn(key, data)
         # At least the canonical states should be present
-        for needed in ("off", "initializing", "idle", "blocking",
-                       "no_signal", "autonomous", "error"):
+        for needed in ("off", "initializing", "idle", "blocking", "paused",
+                       "no_signal", "autonomous", "wifi_setup", "updating",
+                       "error"):
             self.assertIn(needed, data["states"])
+        self.assertIn("identify", data["effects"])
+
+    def test_every_state_has_a_button(self):
+        """The palette offers every state the API accepts."""
+        states = self.page.request.get(
+            f"{BASE_URL}/api/leds/status").json()["states"]
+        buttons = self.page.evaluate(
+            "Array.from(document.querySelectorAll("
+            "'#leds-state-panel button[data-led-state]'))"
+            ".map(b => b.dataset.ledState)")
+        self.assertEqual(sorted(buttons), sorted(states))
+
+    def test_identify_effect_plays_and_keeps_the_state(self):
+        self.page.request.post(f"{BASE_URL}/api/leds/enable")
+        try:
+            self.page.request.post(
+                f"{BASE_URL}/api/leds/state", data={"state": "idle"},
+                headers={"Content-Type": "application/json"})
+            resp = self.page.request.post(
+                f"{BASE_URL}/api/leds/effect", data={"effect": "identify"},
+                headers={"Content-Type": "application/json"})
+            self.assertEqual(resp.status, 200)
+            self.assertTrue(resp.json()["success"])
+            st = self.page.request.get(f"{BASE_URL}/api/leds/status").json()
+            self.assertEqual(st["effect"], "identify")
+            self.assertEqual(st["state"], "idle")
+            bad = self.page.request.post(
+                f"{BASE_URL}/api/leds/effect", data={"effect": "disco"},
+                headers={"Content-Type": "application/json"})
+            self.assertEqual(bad.status, 400)
+        finally:
+            self.page.request.post(f"{BASE_URL}/api/leds/disable")
 
     # -------------------------------------------------------- toggle behavior
 
@@ -136,10 +169,11 @@ class TestStatusLEDsUI(unittest.TestCase):
         self.assertTrue(_wait_panel_visible(self.page, expect_visible=True))
         buttons = self.page.query_selector_all(
             "#leds-state-panel button[data-led-state]")
-        self.assertEqual(len(buttons), 7)
+        self.assertEqual(len(buttons), 10)
         labels = [b.text_content().strip() for b in buttons]
-        for needed in ("Off", "Init", "Idle", "Blocking",
-                       "No Signal", "Autonomous", "Error"):
+        for needed in ("Off", "Init", "Idle", "Blocking", "Paused",
+                       "No Signal", "Autonomous", "Wi-Fi Setup", "Updating",
+                       "Error"):
             self.assertTrue(any(needed in l for l in labels),
                             f"missing label {needed!r} in {labels!r}")
         _shot(self.page, "02_panel_visible")
@@ -187,7 +221,11 @@ class TestStatusLEDsUI(unittest.TestCase):
                 recorded["state"] = body.get("state")
         self.page.on("request", on_request)
 
-        self.page.click("button[data-led-state='blocking']")
+        # Clicked from the page, like the toggle above: with Debug off the
+        # section the palette sits in is hidden, and page.click() waits for
+        # a visible element.
+        self.page.evaluate(
+            "document.querySelector(\"button[data-led-state='blocking']\").click()")
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline and "state" not in recorded:
             self.page.wait_for_timeout(80)

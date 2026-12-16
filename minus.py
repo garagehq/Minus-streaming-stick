@@ -960,7 +960,7 @@ class Minus:
         # initialize() / first send() is what touches the PWM sysfs.
         self.ir_transmitter = IRTransmitter() if HAS_IR else None
 
-        # Status LED strip (7× WS2812B on SPI0 MOSI). Constructor is hardware-
+        # Status LED strip (8× WS2812B on SPI0 MOSI). Constructor is hardware-
         # free; start() touches /dev/spidev0.0. If the user has the toggle
         # persisted to enabled, the thread is started near the end of __init__
         # so the "initializing" state shows until ad_blocker fires up.
@@ -1407,14 +1407,40 @@ class Minus:
         ctrl = getattr(self, 'status_leds', None)
         if ctrl is None or not ctrl.enabled:
             return
+        # While an update is being installed the strip keeps saying so
+        # ("don't unplug"); only an ad block or an error shows over it.
+        if (getattr(self, '_update_led_active', False)
+                and state not in ('blocking', 'error', 'off')):
+            state = 'updating'
         try:
             ctrl.set_state(state)
         except Exception as e:
             logger.debug(f"[StatusLED] set_state({state}) failed: {e}")
 
+    def note_update_started(self, still_running, poll_s=2.0):
+        """An update run was launched: show ``updating`` on the strip until
+        ``still_running()`` says it is over. A run that succeeds restarts
+        Minus; one that ends without a restart (nothing to do, failed
+        before the restart) puts the strip back on its usual state."""
+        if getattr(self, '_update_led_active', False):
+            return
+        self._update_led_active = True
+        self._set_led_state('updating')
+
+        def _watch():
+            try:
+                while still_running():
+                    time.sleep(poll_s)
+            except Exception as e:
+                logger.debug(f"[StatusLED] update watch failed: {e}")
+            self._update_led_active = False
+            self._set_led_state(self._baseline_led_state())
+        threading.Thread(target=_watch, name='led-update-watch',
+                         daemon=True).start()
+
     def _baseline_led_state(self):
         """Resolve what the LEDs should show when an acute state (blocking)
-        ends. Priority high → low: no_signal, wifi_setup, paused,
+        ends. Priority high → low: updating, no_signal, wifi_setup, paused,
         autonomous, idle. The first thing that's currently true wins.
 
         Used by ad_blocker.hide(), resume_blocking(), and the autonomous
@@ -1422,6 +1448,8 @@ class Minus:
         manual / subsystem-failure override that the next legitimate state
         change will overwrite anyway.
         """
+        if getattr(self, '_update_led_active', False):
+            return 'updating'
         # Prefer the health monitor's live `hdmi_signal` over the boolean we
         # toggle in _on_hdmi_lost / _on_hdmi_restored. The flag toggles only
         # on transitions, but the live status is always current.

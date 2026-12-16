@@ -147,18 +147,55 @@ state changes into it.
 | State | Visual | When it's used |
 |---|---|---|
 | `off` | all LEDs dark | strip disabled / quiescent |
-| `initializing` | white pulse ~floor → 10% → ~floor (1 step per 500 ms; 14 s/breath) | boot, HDMI restored, anything still loading |
+| `initializing` | white comet circling left to right over a faint white floor (one trip per 1.2 s) | boot, HDMI restored, anything still loading |
 | `idle` | solid green | system healthy, no ad active |
-| `blocking` | bouncing red Cylon eye with 2-pixel decaying tail (~150 ms/step) | ad block in progress |
-| `paused` | slow yellow breathing (3 s period) | user paused detection from the web UI |
-| `no_signal` | slow amber breathing (4 s period) | HDMI signal lost |
-| `autonomous` | slow blue breathing (4 s period) | autonomous mode driving the streaming device |
-| `wifi_setup` | cyan alternating sweep (~250 ms swap) | captive portal / AP mode active |
+| `blocking` | red eye gliding end to end and back, soft edged (150 ms per LED) | ad block in progress |
+| `paused` | two steady yellow bars, LEDs 1-2 and 5-6: a pause sign | user paused detection from the web UI |
+| `no_signal` | slow amber breathing (4 s, never fully dark) | HDMI signal lost |
+| `autonomous` | slow blue breathing (4 s, never fully dark) | autonomous mode driving the streaming device |
+| `wifi_setup` | cyan ripple spreading from the centre to both ends over a dim cyan floor (1.6 s) | captive portal / AP mode active |
+| `updating` | purple bar filling left to right, then fading out and starting again (2.4 s) | an update is being installed (*Update now*) |
 | `error` | fast red blink (250 ms on / 250 ms off) | subsystem failure |
 
-Adding a new state is one line in `_RENDERERS`. Each renderer takes
-the LED handle and the current frame number and self-paces the effect
-from the global 50 ms (20 fps) tick.
+Design rules the catalogue follows:
+
+- **One colour per meaning, and a different shape for neighbours.**
+  `paused` (yellow) and `no_signal` (amber) used to both breathe and were
+  hard to tell apart at 10% brightness; `paused` is now a steady pause sign.
+- **A lit state never looks off.** Breathing stops at 15% instead of 0, and
+  moving states keep a faint floor (`tests/test_status_led_controller.py`
+  checks no state but `off` is dark for half a second).
+- **Calm when nothing needs you.** `idle` and `paused` are steady; motion
+  means something is happening (starting, blocking, updating) or wants
+  attention (Wi-Fi setup, error).
+
+### Transitions
+
+A state change cross-fades over 0.3 s (`FADE_S`). Leaving `initializing` or
+`blocking` for `idle` / `autonomous` wipes the new colour outwards from the
+centre over 0.45 s (`WIPE_S`): "ready" and "all clear". `error` and `off`
+cut in at once, in both directions.
+
+### One-shot effects
+
+`play_effect(name)` plays an animation over the current state, then fades
+back to it; a state change made meanwhile is kept and shown when it ends.
+
+| Effect | Visual | Use |
+|---|---|---|
+| `identify` | rainbow sliding along the strip for 4 s | *Identify this box* in the web UI: which of several boxes this page belongs to |
+
+### Rendering
+
+Renderers are pure functions `(num_leds, seconds_in_state) -> [(r, g, b)]`
+(0-255, before the driver's brightness cap), so timing is in seconds and
+does not depend on the tick. The thread ticks every 50 ms (20 fps) and
+writes a frame only when it differs from the last one written, plus a
+refresh once a second (`REFRESH_S`): a steady state costs one SPI transfer
+per second, and a strip that lost power or latched a bad frame heals within
+a second. Adding a state: write a renderer, add it to `_RENDERERS` and
+`VALID_STATES`, and give it a button in the palette (a UI test checks every
+state has one).
 
 ### Persistence
 
@@ -184,8 +221,8 @@ Mechanics: the controller takes an optional `drive_predicate` callable.
 `Minus` sets one that calls `health_monitor._check_hdmi_output_connected()`
 (reads `/sys/class/drm/card0-HDMI-A-*/status`) once per tick. When the
 predicate returns False, the worker renders an all-zero frame for the
-strip while leaving `state` and `frame` untouched. Sub-200 ms latency
-on plug/unplug because that's the tick interval.
+strip while leaving `state` and `frame` untouched. Sub-100 ms latency
+on plug/unplug because the gate is read every tick.
 
 Toggle off the gate from the WebUI to keep the strip lit regardless of
 display state — useful for headless boxes or initial bring-up.
@@ -194,10 +231,11 @@ display state — useful for headless boxes or initial bring-up.
 
 | Method + Path | Purpose | Status codes |
 |---|---|---|
-| `GET /api/leds/status` | Returns `{available, enabled, running, state, states, last_error, gated}` | 200, 503 if module not loaded |
+| `GET /api/leds/status` | Returns `{available, enabled, running, state, states, effects, effect, last_error, gated}` | 200, 503 if module not loaded |
 | `POST /api/leds/enable` | Turn the feature on; persists; starts the thread; defaults to `idle` | 200, 503 if hardware missing |
 | `POST /api/leds/disable` | Turn the feature off; persists; stops the thread; blanks the strip | 200, 503 if module not loaded |
 | `POST /api/leds/state` | Body `{"state": "<name>"}` switches state | 200, 400 unknown state, 403 disabled, 503 module not loaded |
+| `POST /api/leds/effect` | Body `{"effect": "identify"}` plays a one-shot effect over the current state | 200, 400 unknown effect, 403 disabled, 503 module not loaded |
 | `GET /api/leds/require_display` | Returns `{leds_require_display, display_connected}` (live HDMI-TX read) | 200, 500 |
 | `POST /api/leds/require_display` | Body `{"enabled": true|false}` toggles the display gate | 200, 500 |
 
@@ -216,7 +254,8 @@ curl -X POST http://localhost/api/leds/disable
 
 ## Web UI
 
-A toggle and a 7-button state palette live in the **Autonomous Mode**
+A toggle, a palette with a button for every state and an *Identify this
+box* button live in the **Autonomous Mode**
 section of the Settings tab, right beside the IR Remote panel. The
 panel is hidden until the toggle is on. The active state button is
 outlined in green and updates whenever something else (ad blocker,
@@ -239,7 +278,7 @@ The following points push state automatically:
 | `Minus.run()` start, if persisted enabled | `initializing` |
 | `ad_blocker.start()` (live pipeline up) | `idle` |
 | `ad_blocker.show(...)` | `blocking` |
-| `ad_blocker.hide(...)` | baseline (idle / autonomous / paused) |
+| `ad_blocker.hide(...)` | baseline (updating / no_signal / wifi_setup / paused / autonomous / idle) |
 | `ad_blocker.start_no_signal_mode()` | `no_signal` |
 | Health monitor `_on_hdmi_lost` | `no_signal` |
 | Health monitor `_on_hdmi_restored` (during recovery) | `initializing` |
@@ -248,6 +287,7 @@ The following points push state automatically:
 | `Minus.resume_blocking()` | baseline (idle / autonomous) |
 | `WiFiManager` AP started callback | `wifi_setup` |
 | `WiFiManager` AP stopped callback | `idle` |
+| `POST /api/updates/apply` started an update (`Minus.note_update_started`) | `updating` until the run ends; only `blocking` and `error` show over it |
 | `AutonomousMode` activate (status callback) | `autonomous` (unless blocking) |
 | `AutonomousMode` deactivate (status callback) | baseline (idle / paused) |
 
@@ -291,7 +331,7 @@ sudo python3 test_status_leds.py # otherwise
 ```
 
 `tests/test_status_led_states.py` walks every controller state across
-all 8 LEDs at five seconds each — useful for revalidating animation
+all 8 LEDs at five seconds each, then the one-shot effects — useful for revalidating animation
 timing and decode stability after a wiring or overlay change.
 
 Expected failure patterns:
@@ -310,7 +350,8 @@ Expected failure patterns:
 - `src/status_led_controller.py` — state machine + animation thread
 - `test_status_leds.py` — walk/flash hardware test (R/G/B/W cycle)
 - `tests/test_status_led_states.py` — hardware walk through every controller state across all 8 LEDs
-- `tests/test_status_led_controller.py` — unit tests (mocked hardware, 31 tests)
+- `tests/test_status_led_controller.py` — unit tests (mocked hardware, 52 tests)
+- `tests/test_status_led_wiring.py` — `updating` during an update run, `/api/leds/effect` (13 tests)
 - `tests/test_status_leds_ui.py` — Playwright UI tests
 - `docs/STATUS_LEDS.md` — this document
 - `install.sh` — overlay enabler / dep installer
@@ -319,7 +360,5 @@ Expected failure patterns:
 
 - More fine-grained per-LED meanings (OCR / d1 / audio / HDMI / wifi /
   autonomous occupy individual LEDs instead of one global state).
-- Brief flash effects on detection events (one-shot pulse on top of
-  the steady state).
 - Tie autonomous mode entry/exit to `autonomous` state automatically
   (currently only manual via the API).

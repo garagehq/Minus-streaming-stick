@@ -891,7 +891,7 @@
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text" id="leds-help-text">8 WS2812B LEDs on header pin 19 indicate device state (initializing / idle / blocking / paused / no-signal / autonomous / wifi / error). Requires the SPI0-M2 overlay enabled.</p>
+                <p class="help-text" id="leds-help-text">8 WS2812B LEDs on header pin 19 indicate device state (initializing / idle / blocking / paused / no-signal / autonomous / wifi setup / updating / error). Requires the SPI0-M2 overlay enabled.</p>
                 <div id="leds-state-panel" class="hidden" style="margin-top: 0.75rem;">
                     <div class="setting-item" style="margin-bottom: 0.5rem;">
                         <span class="setting-label" style="font-size: 0.85rem;">Only when display is on</span>
@@ -909,9 +909,17 @@
                             <button class="remote-btn select" data-led-state="blocking" onclick="setStatusLEDState('blocking')">Blocking</button>
                         </div>
                         <div class="remote-row">
+                            <button class="remote-btn" data-led-state="paused" onclick="setStatusLEDState('paused')">Paused</button>
                             <button class="remote-btn" data-led-state="no_signal" onclick="setStatusLEDState('no_signal')">No Signal</button>
                             <button class="remote-btn nav" data-led-state="autonomous" onclick="setStatusLEDState('autonomous')">Autonomous</button>
+                        </div>
+                        <div class="remote-row">
+                            <button class="remote-btn" data-led-state="wifi_setup" onclick="setStatusLEDState('wifi_setup')">Wi-Fi Setup</button>
+                            <button class="remote-btn" data-led-state="updating" onclick="setStatusLEDState('updating')">Updating</button>
                             <button class="remote-btn" data-led-state="error" onclick="setStatusLEDState('error')">Error</button>
+                        </div>
+                        <div class="remote-row">
+                            <button class="remote-btn nav" id="leds-identify-btn" onclick="playStatusLEDEffect('identify')" title="Rainbow sweep for a few seconds, so you can tell which box this page belongs to">Identify this box</button>
                         </div>
                     </div>
                     <div class="ir-status-line" id="leds-status-line"></div>
@@ -2656,7 +2664,7 @@
                 const toggle = document.getElementById('leds-toggle');
                 const panel = document.getElementById('leds-state-panel');
                 const help = document.getElementById('leds-help-text');
-                const defaultHelp = '7 WS2812B LEDs on header pin 19 indicate device state (initializing / idle / blocking / no-signal / autonomous / error). Requires the SPI0-M2 overlay enabled.';
+                const defaultHelp = '8 WS2812B LEDs on header pin 19 indicate device state (initializing / idle / blocking / paused / no-signal / autonomous / wifi setup / updating / error). Requires the SPI0-M2 overlay enabled.';
 
                 if (!data.available) {
                     toggle.checked = !!data.enabled;
@@ -2760,6 +2768,26 @@
                 if (data.success) {
                     setLEDStatus(`state: ${state}`, false);
                     highlightLEDState(state);
+                } else {
+                    setLEDStatus(data.error || 'failed', true);
+                }
+            } catch (e) {
+                setLEDStatus('error: ' + e, true);
+            }
+        }
+
+        async function playStatusLEDEffect(effect) {
+            _ledsGen++;
+            try {
+                const r = await fetch('/api/leds/effect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ effect }),
+                });
+                const data = await r.json();
+                _ledsGen++;
+                if (data.success) {
+                    setLEDStatus(`playing ${effect} (${data.seconds}s)`, false);
                 } else {
                     setLEDStatus(data.error || 'failed', true);
                 }
