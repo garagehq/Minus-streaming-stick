@@ -2903,7 +2903,11 @@ class WebUI:
                 if not res or not res.get('updatable'):
                     return jsonify({'success': False,
                                     'error': 'nothing to update (check first)'}), 400
-                return jsonify(uc.start_update())
+                started = uc.start_update()
+                if started.get('success') and hasattr(
+                        self.minus, 'note_update_started'):
+                    self.minus.note_update_started(uc.busy)
+                return jsonify(started)
             except Exception as e:
                 logger.error(f"Error starting update: {e}")
                 return jsonify({'success': False, 'error': str(e)}), 500
@@ -3181,6 +3185,38 @@ class WebUI:
                 return jsonify({'success': True, 'state': state})
             except Exception as e:
                 logger.error(f"[WebUI] /api/leds/state failed: {e}")
+                return jsonify({'success': False, 'error': str(e)}), 500
+
+        @self.app.route('/api/leds/effect', methods=['POST'])
+        def api_leds_effect():
+            """Play a one-shot effect over the current state, then return
+            to it. Body: {"effect": "<name>"}; ``identify`` is a rainbow
+            sweep for finding which box this page belongs to."""
+            try:
+                from status_led_controller import VALID_EFFECTS
+                ctrl = self.minus.status_leds
+                if ctrl is None:
+                    return jsonify({
+                        'success': False,
+                        'error': 'status LED module not loaded',
+                    }), 503
+                if not ctrl.enabled:
+                    return jsonify({
+                        'success': False,
+                        'error': 'status LEDs disabled in settings',
+                    }), 403
+                data = request.get_json(silent=True) or {}
+                effect = data.get('effect')
+                if not ctrl.play_effect(effect):
+                    return jsonify({
+                        'success': False,
+                        'error': f"unknown effect {effect!r}",
+                        'effects': sorted(VALID_EFFECTS),
+                    }), 400
+                return jsonify({'success': True, 'effect': effect,
+                                'seconds': VALID_EFFECTS[effect]})
+            except Exception as e:
+                logger.error(f"[WebUI] /api/leds/effect failed: {e}")
                 return jsonify({'success': False, 'error': str(e)}), 500
 
         @self.app.route('/api/leds/require_display', methods=['GET'])

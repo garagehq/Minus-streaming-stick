@@ -91,7 +91,7 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `src/roku.py` | Roku ECP remote control |
 | `src/ir_transmitter.py` | NEC IR transmitter over PWM3 (REI 8K HDMI switch). Thread-safe, 1.5 s cooldown |
 | `src/status_leds.py` | Raw WS2812B SPI driver. 8 LEDs, 10% brightness cap, Adafruit-canonical 8-bit-per-WS-bit encoding at 6.4 MHz |
-| `src/status_led_controller.py` | State machine + animation thread on top of `status_leds.py`. States: off/initializing/idle/blocking/no_signal/autonomous/error |
+| `src/status_led_controller.py` | State machine + animation thread on top of `status_leds.py`. States: off/initializing/idle/blocking/paused/no_signal/autonomous/wifi_setup/updating/error; cross-fades; one-shot `identify` effect |
 | `src/device_config.py` | Streaming device type configuration and persistence |
 | `src/fire_tv_setup.py` | Fire TV auto-setup flow with overlay notifications |
 | `src/wifi_manager.py` | WiFi captive portal and AP mode management |
@@ -118,7 +118,8 @@ See **[docs/AESTHETICS.md](docs/AESTHETICS.md)** for the complete visual design 
 | `tests/test_review_ui.py` | Playwright UI tests for screenshot review |
 | `tests/test_ir_transmitter.py` | Unit tests for IR transmitter (mocked sysfs, 20 tests) |
 | `tests/test_ir_ui.py` | Playwright UI tests for IR remote panel |
-| `tests/test_status_led_controller.py` | Unit tests for status-LED state machine (mocked hardware, 31 tests) |
+| `tests/test_status_led_controller.py` | Unit tests for status-LED state machine (mocked hardware, 52 tests) |
+| `tests/test_status_led_wiring.py` | `updating` state during an update run, `/api/leds/effect` |
 | `tests/test_status_leds_ui.py` | Playwright UI tests for status-LED toggle + state palette |
 | `tests/test_status_led_states.py` | Hardware walk: every controller state across all 8 LEDs, 5 s each |
 | `test_status_leds.py` | Hardware walk/flash test for the WS2812B strip (R/G/B/W) |
@@ -919,7 +920,8 @@ Minus includes a lightweight Flask-based web UI for remote monitoring and contro
 - `POST /api/ir/command` - Send a captured button. Body: `{"button": "power"|"input_1"|"input_2"|"input_3"|"next"|"auto"}`. `403` when disabled, `429` with `retry_after` inside the 1.5 s cooldown. See `docs/IR_TRANSMITTER.md`.
 - `GET /api/leds/status` - Status LEDs status (`available`, `enabled`, `running`, `state`, `states`, `last_error`, `gated`)
 - `POST /api/leds/enable` / `disable` - Toggle the WS2812B status strip; persists; starts/stops the animation thread
-- `POST /api/leds/state` - Switch animation state. Body: `{"state": "<name>"}`. `403` when disabled, `400` for unknown state. States: `off / initializing / idle / blocking / paused / no_signal / autonomous / wifi_setup / error`. See `docs/STATUS_LEDS.md`.
+- `POST /api/leds/state` - Switch animation state. Body: `{"state": "<name>"}`. `403` when disabled, `400` for unknown state. States: `off / initializing / idle / blocking / paused / no_signal / autonomous / wifi_setup / updating / error`. See `docs/STATUS_LEDS.md`.
+- `POST /api/leds/effect` - Play a one-shot effect over the current state. Body: `{"effect": "identify"}` (4 s rainbow, then back). `403` when disabled, `400` for unknown effect.
 - `GET /api/leds/require_display` - Display-gate status (`leds_require_display`, live `display_connected`)
 - `POST /api/leds/require_display` - Body `{"enabled": true|false}` — when on (default), the strip stays dark while the HDMI-TX display is disconnected or powered off.
 
@@ -1222,20 +1224,23 @@ A 3-pin IR receiver (TSOP38238 / VS1838B class) was evaluated on header pin **3*
 
 **Brightness cap (load-bearing):** `BRIGHTNESS = 0.10` is applied inside `set_pixel()` before storage; every other setter funnels through it. Caps peak draw at ~48 mA across all 8 LEDs — small enough to keep current swings from corrupting the data line on the marginal 3.3V signalling. Don't bypass it from the application layer; if you need more brightness, add external 5 V power to the strip first.
 
-**Controller (`src/status_led_controller.py`):** `StatusLEDController` runs a 200 ms (5 fps) animation thread. Each renderer self-paces in seconds via the shared `_to_ticks()` helper, so per-animation cadence is preserved if the global tick rate is changed. State transitions are atomic and thread-safe; the lifecycle holds `_thread` populated until `join()` returns so a racing `start()` can't open a second SPI handle.
+**Controller (`src/status_led_controller.py`):** `StatusLEDController` runs a 50 ms (20 fps) animation thread. Renderers are pure functions `(num_leds, seconds_in_state) -> [(r, g, b)]`, so timing is in seconds. A frame is written only when it differs from the last one written, plus a refresh once a second. State transitions are atomic and thread-safe; the lifecycle holds `_thread` populated until `join()` returns so a racing `start()` can't open a second SPI handle.
 
 **State catalogue:**
 | State | Visual | Trigger |
 |---|---|---|
 | `off` | dark | feature disabled |
-| `initializing` | white pulse 1% → 10% → 1% (1 step/500 ms; 14 s/breath) | `Minus.run()` start, HDMI restoration |
+| `initializing` | white comet circling left to right (1.2 s/trip) | `Minus.run()` start, HDMI restoration |
 | `idle` | solid green | `ad_blocker.start()`, `ad_blocker.hide()`, recovery complete |
-| `blocking` | bouncing red Cylon eye + 2-pixel tail (~200 ms/step) | `ad_blocker.show(...)` |
-| `paused` | slow yellow breathing (3 s) | `Minus.pause_blocking(...)` |
+| `blocking` | red eye gliding end to end (150 ms/LED) | `ad_blocker.show(...)` |
+| `paused` | two steady yellow bars (a pause sign) | `Minus.pause_blocking(...)` |
 | `no_signal` | slow amber breathing (4 s) | `_on_hdmi_lost`, `start_no_signal_mode` |
 | `autonomous` | slow blue breathing (4 s) | autonomous-mode active callback |
-| `wifi_setup` | cyan alternating sweep (~250 ms/swap) | WiFi AP-mode started |
+| `wifi_setup` | cyan ripple from the centre outwards (1.6 s) | WiFi AP-mode started |
+| `updating` | purple bar filling left to right (2.4 s) | *Update now* (`Minus.note_update_started`), until the run ends; only `blocking` / `error` show over it |
 | `error` | fast red blink (2 Hz) | manual / subsystem failure |
+
+**Transitions and effects:** a state change cross-fades over 0.3 s; `initializing`/`blocking` → `idle`/`autonomous` wipes outwards from the centre ("ready" / "all clear"); `error` and `off` cut in. `play_effect('identify')` (`POST /api/leds/effect`, *Identify this box* in the web UI) plays a 4 s rainbow over the current state and fades back. Breathing never goes fully dark, so a lit state can't look off.
 
 **Persistence:** the on/off toggle is in `~/.minus_status_leds.json`. State itself is runtime-only and gets re-asserted by the next event.
 
@@ -1253,11 +1258,12 @@ A 3-pin IR receiver (TSOP38238 / VS1838B class) was evaluated on header pin **3*
 - `src/webui.py` — `/api/leds/*` endpoints
 - `src/templates/index.html` — toggle + state palette in Autonomous Mode section
 - `test_status_leds.py` — hardware walk/flash test
-- `tests/test_status_led_controller.py` — 26 unit tests (mocked hardware)
+- `tests/test_status_led_controller.py` — 52 unit tests (mocked hardware)
+- `tests/test_status_led_wiring.py` — `updating` during an update run, `/api/leds/effect` (13 tests)
 - `tests/test_status_leds_ui.py` — Playwright UI tests (live service)
 - `docs/STATUS_LEDS.md` — full docs
 
-**Future work:** per-LED subsystem indicators (OCR / d1 / audio / HDMI / wifi / autonomous each get one LED), one-shot detection-event flashes, automatic `autonomous` state on autonomous-mode entry/exit.
+**Future work:** per-LED subsystem indicators (OCR / d1 / audio / HDMI / wifi / autonomous each get one LED).
 
 ## Streaming Device Configuration
 

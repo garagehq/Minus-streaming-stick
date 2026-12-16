@@ -5,24 +5,39 @@ renders one of a fixed set of named *states*. State changes are atomic and
 thread-safe — call :meth:`set_state` from anywhere (HTTP handler, ad blocker,
 health monitor) and the next animation tick picks it up.
 
-Tick rate is 50 ms (20 fps). Per-state renderers receive the tick number so
-they can self-pace effects of any period (e.g. the white init pulse advances
-1% per ten ticks = 500 ms; the bouncing-red blocking effect advances 1 LED
-per three ticks ≈ 150 ms).
+Tick rate is 50 ms (20 fps). Renderers are pure functions of
+``(num_leds, seconds_in_state)`` that return one ``(r, g, b)`` per LED, so
+their timing is in wall-clock seconds and does not depend on the tick rate.
+A frame is only written to the strip when it differs from the last one
+written (or once a second as a refresh), so a steady state costs one SPI
+transfer per second.
 
 State catalogue
 ---------------
 - ``off``           — all LEDs dark
-- ``initializing``  — white pulse, 1% → 15% → 1% (1% per 500 ms)
+- ``initializing``  — white comet circling left to right (starting up)
 - ``idle``          — solid green (system healthy / running)
-- ``blocking``      — bouncing red Cylon eye (ad blocking active)
-- ``paused``        — slow yellow breathing (detection paused by the user)
+- ``blocking``      — red eye gliding end to end (ad blocking active)
+- ``paused``        — two steady yellow bars, a pause sign (paused by the user)
 - ``no_signal``     — slow amber breathing (HDMI signal lost)
 - ``autonomous``    — slow blue breathing (autonomous-mode driving the box)
-- ``wifi_setup``    — cyan alternating sweep (captive portal / AP mode active)
+- ``wifi_setup``    — cyan ripple from the centre outwards (setup hotspot up)
+- ``updating``      — purple bar filling left to right (update in progress)
 - ``error``         — fast red blink (subsystem failure)
 
-Adding new states is a one-liner: register a renderer in ``_RENDERERS``.
+Transitions
+-----------
+A state change cross-fades over ``FADE_S``. Leaving ``initializing`` or
+``blocking`` for ``idle`` / ``autonomous`` wipes the new colour outwards from
+the centre ("ready" / "all clear"). ``error`` and ``off`` cut in at once.
+
+Effects
+-------
+:meth:`StatusLEDController.play_effect` plays a one-shot animation over the
+current state and then fades back to it. ``identify`` is a rainbow sweep, for
+finding which box a web page belongs to.
+
+Adding a state: write a renderer, add it to ``_RENDERERS`` and ``VALID_STATES``.
 
 Persistence
 -----------
@@ -46,30 +61,24 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Tick interval. Renderers self-pace through `_to_ticks(seconds)` below
-# so their visible cadence is independent of the frame rate; if you
-# tweak TICK_S, animations keep the same wall-clock timing. Slower
-# ticks reduce the rate of current swings on the strip, which helps
-# decode reliability on a marginal 3.3V → 5V data line.
-TICK_S = 0.20
+# Tick interval (20 fps). Renderers take seconds, so changing this changes
+# smoothness only, never the speed of an animation.
+TICK_S = 0.05
 
+# A frame identical to the last one written is skipped, but the strip is
+# rewritten at least this often so a strip that lost power, or latched one
+# bad frame, heals itself.
+REFRESH_S = 1.0
 
-def _to_ticks(seconds):
-    """Convert wall-clock seconds to an integer tick count for the worker
-    loop. Used so renderers can express timing in seconds and survive a
-    TICK_S change."""
-    return max(1, int(round(seconds / TICK_S)))
+# State-change transitions.
+FADE_S = 0.3          # cross-fade
+WIPE_S = 0.45         # centre-out wipe
 
-
-# Per-animation cadence, computed once at import. If you change TICK_S
-# above, regenerate these to keep the on-the-wire timing the same.
-_INIT_STEP_TICKS         = _to_ticks(0.5)   # 1% per 500 ms
-_BLOCKING_STEP_TICKS     = _to_ticks(0.15)  # bounce moves 1 LED / 150 ms
-_NO_SIGNAL_PERIOD_TICKS  = _to_ticks(4.0)   # amber breath cycle
-_PAUSED_PERIOD_TICKS     = _to_ticks(3.0)   # yellow breath cycle
-_AUTONOMOUS_PERIOD_TICKS = _to_ticks(4.0)   # blue breath cycle
-_ERROR_PHASE_TICKS       = _to_ticks(0.25)  # red blink half-period
-_WIFI_PHASE_TICKS        = _to_ticks(0.25)  # cyan sweep half-period
+# (from, to) pairs that wipe instead of fading: the moments worth marking.
+_WIPE_FROM = ("initializing", "blocking")
+_WIPE_TO = ("idle", "autonomous")
+# States that must be seen at once, in either direction.
+_CUT_STATES = ("error", "off")
 
 SETTINGS_FILE = Path(os.environ.get(
     "MINUS_STATUS_LEDS_SETTINGS",
@@ -85,8 +94,14 @@ VALID_STATES = (
     "no_signal",
     "autonomous",
     "wifi_setup",
+    "updating",
     "error",
 )
+
+# One-shot effects: name -> duration in seconds (renderers in _EFFECTS).
+VALID_EFFECTS = {
+    "identify": 4.0,
+}
 
 
 class StatusLEDController:
@@ -119,6 +134,16 @@ class StatusLEDController:
         self._stop_event = threading.Event()
         self._frame = 0
         self._state = "off"
+        # Transition into the current state: (kind, pixels shown when it
+        # began). Set by set_state(), consumed by the worker.
+        self._transition = None
+        # One-shot effect: [name, frames played] or None.
+        self._effect = None
+        # Worker-only: last frame rendered (before the display gate), and
+        # last frame written to the strip with its time.
+        self._last_rendered = None
+        self._last_written = None
+        self._last_write_time = 0.0
         # Last hardware/runtime error message surfaced via status(). Cleared
         # on successful start(); set when factory raises or the render loop
         # trips the consecutive-failure threshold below.
@@ -184,6 +209,8 @@ class StatusLEDController:
                 "running": self._thread is not None and self._thread.is_alive(),
                 "state": self._state,
                 "states": list(VALID_STATES),
+                "effects": sorted(VALID_EFFECTS),
+                "effect": self._effect[0] if self._effect else None,
                 "last_error": self._last_error,
                 "gated": gated,
             }
@@ -207,6 +234,8 @@ class StatusLEDController:
             with self._lock:
                 self._state = "off"
                 self._frame = 0
+                self._transition = None
+                self._effect = None
         return {"success": True, "enabled": enabled}
 
     def start(self):
@@ -261,6 +290,9 @@ class StatusLEDController:
                 return
             self._stop_event.clear()
             self._frame = 0
+            self._transition = None
+            self._last_rendered = None
+            self._last_written = None
             self._consecutive_render_errors = 0
             self._last_error = None
             t = threading.Thread(
@@ -317,12 +349,24 @@ class StatusLEDController:
         with self._lock:
             if state == self._state:
                 return True
+            kind = _transition_kind(self._state, state)
             self._state = state
             # Reset frame so animations always start from t=0. Without this,
             # switching from blocking → initializing mid-frame would inherit
-            # the blocking frame counter and start the white pulse partway
-            # through its cycle.
+            # the blocking frame counter and start partway through its cycle.
             self._frame = 0
+            # The worker blends from whatever it rendered last.
+            self._transition = (kind, self._last_rendered) if kind else None
+        return True
+
+    def play_effect(self, name):
+        """Play one-shot effect ``name`` over the current state, then fade
+        back to it. Returns True if accepted, False if unknown. A state
+        change while it plays is kept and shown when the effect ends."""
+        if name not in VALID_EFFECTS:
+            return False
+        with self._lock:
+            self._effect = [name, 0]
         return True
 
     # ----------------------------------------------------------------- internal
@@ -337,6 +381,12 @@ class StatusLEDController:
                     frame = self._frame
                     self._frame += 1
                     predicate = self._drive_predicate
+                    transition = self._transition
+                    effect = self._effect
+                    effect_frame = 0
+                    if effect is not None:
+                        effect_frame = effect[1]
+                        effect[1] += 1
                 # Gate check outside the lock — predicate can do I/O
                 # (sysfs reads, etc.) and we don't want it blocking other
                 # callers. A raising predicate falls back to "drive" so a
@@ -350,12 +400,47 @@ class StatusLEDController:
                             f"[StatusLED] drive predicate raised: {e}; "
                             f"falling back to drive=True")
                         drive = True
-                renderer = _RENDERERS.get(state, _render_off)
-                if not drive:
-                    renderer = _render_off
-                if self._leds is not None:
-                    renderer(self._leds, frame)
-                    self._leds.show()
+                leds = self._leds
+                if leds is not None:
+                    n = leds.num_leds
+                    t = frame * TICK_S
+                    pixels = _RENDERERS.get(state, _render_off)(n, t)
+                    if transition is not None:
+                        kind, origin = transition
+                        dur = WIPE_S if kind == "wipe" else FADE_S
+                        if t >= dur or origin is None or len(origin) != n:
+                            with self._lock:
+                                if self._transition is transition:
+                                    self._transition = None
+                        elif kind == "wipe":
+                            pixels = _wipe(origin, pixels, t / dur)
+                        else:
+                            pixels = _blend(origin, pixels, t / dur)
+                    if effect is not None:
+                        et = effect_frame * TICK_S
+                        if et >= VALID_EFFECTS[effect[0]]:
+                            # Done: hold its last frame this tick, then fade
+                            # back to the state from the state's t=0.
+                            with self._lock:
+                                if self._effect is effect:
+                                    self._effect = None
+                                    self._frame = 0
+                                    self._transition = (
+                                        "fade", self._last_rendered)
+                            if self._last_rendered is not None:
+                                pixels = self._last_rendered
+                        else:
+                            pixels = _EFFECTS[effect[0]](n, et)
+                    self._last_rendered = pixels
+                    out = pixels if drive else [(0, 0, 0)] * n
+                    now = time.monotonic()
+                    if (out != self._last_written
+                            or now - self._last_write_time >= REFRESH_S):
+                        for i, (r, g, b) in enumerate(out):
+                            leds.set_pixel(i, r, g, b)
+                        leds.show()
+                        self._last_written = out
+                        self._last_write_time = now
                 # Successful frame — clear any prior error counter / message.
                 if self._consecutive_render_errors:
                     with self._lock:
@@ -413,106 +498,166 @@ class StatusLEDController:
 
 # =====================================================================
 # Per-state renderers.
-# Each takes the StatusLEDs instance and the current frame number and
-# mutates the framebuffer. Caller calls .show().
+# Pure functions: (num_leds, seconds since the state began) -> one
+# (r, g, b) per LED, each 0..255 before the driver's brightness cap.
+# The cap leaves ~26 levels per channel, so inputs under ~5 are dark.
 # =====================================================================
 
-def _render_off(leds, frame):
-    leds.set_all(0, 0, 0)
+import math
 
 
-def _render_initializing(leds, frame):
-    """White pulse, advancing one step per 500 ms.
-
-    Triangle wave over 28 positions per cycle (14 s/breath): pos 0..14
-    climbs 1..15, pos 15..27 falls 14..2, then wraps. Step 1 → input 17,
-    step 15 → input 255. After the brightness cap that's ~floor → max
-    of whatever ``BRIGHTNESS`` is set to in :mod:`status_leds`.
-    """
-    cycle = 28
-    pos = (frame // _INIT_STEP_TICKS) % cycle
-    step = pos + 1 if pos <= 14 else 29 - pos       # 1..15..2..1
-    val = step * 17                                 # 17, 34, …, 255
-    val = min(255, val)
-    leds.set_all(val, val, val)
+def _scale(color, amp):
+    amp = 0.0 if amp < 0 else 1.0 if amp > 1 else amp
+    return (int(round(color[0] * amp)),
+            int(round(color[1] * amp)),
+            int(round(color[2] * amp)))
 
 
-def _render_idle(leds, frame):
-    leds.set_all(0, 255, 0)
+def _solid(n, color):
+    return [color] * n
 
 
-def _render_blocking(leds, frame):
-    """Bouncing red Cylon eye with 2-pixel decaying tail (150 ms / step)."""
-    n = leds.num_leds
-    if n <= 0:
-        return
-    period = 2 * (n - 1) if n > 1 else 1
-    pos_in_cycle = (frame // _BLOCKING_STEP_TICKS) % period
-    pos = pos_in_cycle if pos_in_cycle < n else period - pos_in_cycle
-    leds.clear()
-    leds.set_pixel(pos, 255, 0, 0)
-    for offset, intensity in ((1, 80), (2, 25)):
-        for sign in (-1, 1):
-            tail = pos + sign * offset
-            if 0 <= tail < n:
-                leds.set_pixel(tail, intensity, 0, 0)
+def _breath(t, period, floor=0.15):
+    """Smooth breath between ``floor`` and 1, starting at the floor. Never
+    fully dark, so a breathing strip can't be mistaken for one that is off."""
+    return floor + (1.0 - floor) * (0.5 - 0.5 * math.cos(2 * math.pi * t / period))
 
 
-def _render_no_signal(leds, frame):
-    """Slow amber breathing — 4 s period."""
-    period = _NO_SIGNAL_PERIOD_TICKS
-    phase = (frame % period) / period
-    amp = phase * 2 if phase < 0.5 else (1 - phase) * 2  # triangle 0..1..0
-    r = int(255 * amp)
-    g = int(90 * amp)
-    leds.set_all(r, g, 0)
+def _blend(a, b, w):
+    """Mix two frames: w=0 is ``a``, w=1 is ``b``."""
+    w = 0.0 if w < 0 else 1.0 if w > 1 else w
+    return [tuple(int(round(x + (y - x) * w)) for x, y in zip(pa, pb))
+            for pa, pb in zip(a, b)]
 
 
-def _render_paused(leds, frame):
-    """Slow yellow breathing — 3 s period.
-
-    Used when the user has explicitly paused detection / blocking from the
-    web UI. Distinct from ``no_signal`` (amber) so a glance can tell whether
-    the box is paused on purpose vs. waiting for a signal that's gone.
-    """
-    period = _PAUSED_PERIOD_TICKS
-    phase = (frame % period) / period
-    amp = phase * 2 if phase < 0.5 else (1 - phase) * 2
-    val = int(255 * amp)
-    leds.set_all(val, val, 0)                # equal R + G ⇒ pure yellow
-
-
-def _render_wifi_setup(leds, frame):
-    """Cyan alternating-sweep, swapping every 250 ms.
-
-    Two-step pattern: even-indexed LEDs at full cyan, odd at dim cyan,
-    swap each phase. Gives a visibly "attention-needed" pulse without
-    the urgency of the red error blink — appropriate for "go connect to
-    the Minus AP and finish setup".
-    """
-    even_phase = (frame // _WIFI_PHASE_TICKS) % 2 == 0
-    for i in range(leds.num_leds):
-        if (i % 2 == 0) == even_phase:
-            leds.set_pixel(i, 0, 255, 255)
-        else:
-            leds.set_pixel(i, 0, 40, 40)
+def _wipe(a, b, progress):
+    """``b`` spreading over ``a`` from the centre outwards, soft edged."""
+    n = len(b)
+    centre = (n - 1) / 2.0
+    radius = progress * (centre + 1.5)
+    out = []
+    for i in range(n):
+        w = radius - abs(i - centre) + 0.5
+        w = 0.0 if w < 0 else 1.0 if w > 1 else w
+        out.append(tuple(int(round(x + (y - x) * w))
+                         for x, y in zip(a[i], b[i])))
+    return out
 
 
-def _render_autonomous(leds, frame):
-    """Slow blue breathing — 4 s period."""
-    period = _AUTONOMOUS_PERIOD_TICKS
-    phase = (frame % period) / period
-    amp = phase * 2 if phase < 0.5 else (1 - phase) * 2
-    leds.set_all(0, 0, int(255 * amp))
+def _transition_kind(old, new):
+    """How to get from state ``old`` to ``new``: 'wipe', 'fade' or None (cut)."""
+    if old in _CUT_STATES or new in _CUT_STATES:
+        return None
+    if old in _WIPE_FROM and new in _WIPE_TO:
+        return "wipe"
+    return "fade"
 
 
-def _render_error(leds, frame):
+_WHITE = (255, 255, 255)
+_GREEN = (0, 255, 0)
+_RED = (255, 0, 0)
+_AMBER = (255, 90, 0)
+_YELLOW = (255, 200, 0)
+_BLUE = (0, 0, 255)
+_CYAN = (0, 255, 255)
+_PURPLE = (150, 0, 255)
+
+_INIT_REV_S = 1.2           # white comet: one trip along the strip
+_BLOCKING_LED_S = 0.15      # red eye: time to cross one LED
+_NO_SIGNAL_PERIOD_S = 4.0
+_AUTONOMOUS_PERIOD_S = 4.0
+_WIFI_PERIOD_S = 1.6        # one cyan ripple, centre to edge
+_UPDATE_FILL_S = 1.6        # purple bar: fill, hold, fade out
+_UPDATE_HOLD_S = 0.3
+_UPDATE_FADE_S = 0.5
+_ERROR_PHASE_S = 0.25       # red blink half-period
+
+
+def _render_off(n, t):
+    return _solid(n, (0, 0, 0))
+
+
+def _render_initializing(n, t):
+    """White comet running left to right and coming round again, over a
+    faint white floor: "working on it"."""
+    head = (t / _INIT_REV_S * n) % n
+    out = []
+    for i in range(n):
+        behind = (head - i) % n            # LEDs behind the head
+        amp = max(0.0, 1.0 - behind / 3.5) ** 2
+        if behind > n - 1:                 # the LED the head is entering
+            amp = max(amp, behind - (n - 1))
+        out.append(_scale(_WHITE, max(0.08, amp)))
+    return out
+
+
+def _render_idle(n, t):
+    return _solid(n, _GREEN)
+
+
+def _render_blocking(n, t):
+    """Red eye gliding end to end and back, soft edged."""
+    if n <= 1:
+        return _solid(n, _RED)
+    span = n - 1
+    x = (t / _BLOCKING_LED_S) % (2 * span)
+    pos = x if x <= span else 2 * span - x
+    return [_scale(_RED, max(0.0, 1.0 - abs(i - pos) / 2.6) ** 2)
+            for i in range(n)]
+
+
+def _render_no_signal(n, t):
+    """Slow amber breathing."""
+    return _solid(n, _scale(_AMBER, _breath(t, _NO_SIGNAL_PERIOD_S)))
+
+
+def _paused_bars(n):
+    """LED indexes of the two pause bars: two LEDs each, a two-LED gap."""
+    if n < 6:
+        return set(range(n))
+    left = (n - 6) // 2
+    return {left, left + 1, left + 4, left + 5}
+
+
+def _render_paused(n, t):
+    """Two steady yellow bars: a pause sign. Steady, and a different shape
+    from the breathing amber of ``no_signal``, so "you paused it" can't be
+    confused with "the signal is gone"."""
+    bars = _paused_bars(n)
+    return [_YELLOW if i in bars else (0, 0, 0) for i in range(n)]
+
+
+def _render_wifi_setup(n, t):
+    """Cyan ripple spreading from the centre to both ends, like the waves
+    of a Wi-Fi sign, over a dim cyan floor: "connect to me"."""
+    centre = (n - 1) / 2.0
+    radius = (t % _WIFI_PERIOD_S) / _WIFI_PERIOD_S * (centre + 2.0) - 0.5
+    return [_scale(_CYAN, max(
+                0.12, max(0.0, 1.0 - abs(abs(i - centre) - radius) / 1.3) ** 2))
+            for i in range(n)]
+
+
+def _render_autonomous(n, t):
+    """Slow blue breathing."""
+    return _solid(n, _scale(_BLUE, _breath(t, _AUTONOMOUS_PERIOD_S)))
+
+
+def _render_updating(n, t):
+    """Purple bar filling left to right, then fading out and starting
+    again: a progress bar. Shown while an update is being installed."""
+    u = t % (_UPDATE_FILL_S + _UPDATE_HOLD_S + _UPDATE_FADE_S)
+    level = min(1.0, u / _UPDATE_FILL_S) * n
+    fade = 1.0
+    if u > _UPDATE_FILL_S + _UPDATE_HOLD_S:
+        fade = 1.0 - (u - _UPDATE_FILL_S - _UPDATE_HOLD_S) / _UPDATE_FADE_S
+    return [_scale(_PURPLE, max(0.0, min(1.0, level - i)) * fade)
+            for i in range(n)]
+
+
+def _render_error(n, t):
     """Fast red blink — 250 ms on, 250 ms off (2 Hz)."""
-    on = (frame // _ERROR_PHASE_TICKS) % 2 == 0
-    if on:
-        leds.set_all(255, 0, 0)
-    else:
-        leds.set_all(0, 0, 0)
+    on = int(t / _ERROR_PHASE_S + 1e-6) % 2 == 0
+    return _solid(n, _RED if on else (0, 0, 0))
 
 
 _RENDERERS = {
@@ -524,5 +669,31 @@ _RENDERERS = {
     "no_signal":     _render_no_signal,
     "autonomous":    _render_autonomous,
     "wifi_setup":    _render_wifi_setup,
+    "updating":      _render_updating,
     "error":         _render_error,
+}
+
+
+# =====================================================================
+# One-shot effects: (num_leds, seconds since it began) -> frame.
+# =====================================================================
+
+def _hue(h):
+    """Fully saturated colour for hue ``h`` in 0..1."""
+    h = (h % 1.0) * 6.0
+    k = int(h)
+    f = h - k
+    up, down = int(round(255 * f)), int(round(255 * (1 - f)))
+    return ((255, up, 0), (down, 255, 0), (0, 255, up),
+            (0, down, 255), (up, 0, 255), (255, 0, down))[k % 6]
+
+
+def _effect_identify(n, t):
+    """Rainbow sliding along the strip: no state looks like it, so it says
+    "this one" when several boxes are in the room."""
+    return [_hue(i / n - t * 0.6) for i in range(n)]
+
+
+_EFFECTS = {
+    "identify": _effect_identify,
 }
