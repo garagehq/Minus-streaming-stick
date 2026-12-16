@@ -47,7 +47,7 @@ When the votes say "ad", audio mutes immediately and the screen switches to an o
 
 ## The model
 
-The decision model is **Minus v0.3** ([garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3); "d1" in the logs and the web UI): [LiquidAI's d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M) fine-tuned on frames captured from real TV streams (the same data as the earlier minus-v0.2 vision-language model, plus 11k frames from the box's November footage). d1 is a decision model, not a chat model: it reads the frame and the question in one forward pass and scores the answers directly, with no tokens generated, so latency is constant. It answers two questions:
+The decision model is **Minus v0.3** ([garagehq/Minus-v0.3](https://huggingface.co/garagehq/Minus-v0.3); "d1" in the code and logs, *Vision* in the web UI): [LiquidAI's d1-omni-600M](https://huggingface.co/LiquidAI/d1-omni-600M) fine-tuned on frames captured from real TV streams (the same data as the earlier minus-v0.2 vision-language model, plus 11k frames from the box's November footage). d1 is a decision model, not a chat model: it reads the frame and the question in one forward pass and scores the answers directly, with no tokens generated, so latency is constant. It answers two questions:
 
 - "Is this TV frame an advertisement?" (yes / no), for blocking.
 - "What state is this TV screen in?" (playing / paused / dialog / menu / screensaver), for autonomous mode.
