@@ -146,6 +146,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Ad-drought clock carried across sessions (Dec 2026).** The music-mode drought check ("no ads for N min - steering to music seed") kept its reference from the previous session, so the first check of a new one read the 11 h overnight gap as a drought and replaced the opening seed 35 s in. `_activate` now restarts the clock. `tests/test_music_drift_longform.py::TestAdDrought::test_a_new_session_restarts_the_drought_clock`.
 
+**Session stats never counted ads (Dec 2026).** `/api/autonomous` showed `ads_detected: 0` after three blocks: `record_ad_detected` / `record_ad_skipped` were never called. The detection loop now calls them through `Minus._note_autonomous` while a session is active. `tests/test_autonomous_ad_counters.py`.
+
 ## Audio
 
 **Watchdog restart loop (Apr 2026).** HDMI restore built a new pipeline while the old one held the ALSA device; restarts every 3 s. The watchdog now checks whether the device is actually running and cleans up first. A limit on restarts was tried and only hid the problem.
