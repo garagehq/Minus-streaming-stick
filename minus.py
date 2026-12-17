@@ -817,6 +817,7 @@ class Minus:
         self._static_resume_release = False
         self._skip_release = False   # set by the skip thread; the next tick ends the block
         self._skip_retry_used = False  # one retry per block when a skip press misses
+        self._skip_resume_sent = False  # one play/pause per block to undo a press that paused the ad
         self.last_ocr_texts_time = 0.0
 
         # Strong-ad-signal override for static suppression. Some video ads
@@ -2324,6 +2325,48 @@ class Minus:
         if self._display_retry_thread and self._display_retry_thread.is_alive():
             logger.info("[Display] Stopping retry loop...")
             # Thread will exit on next iteration
+
+    SKIP_PAUSED_QUIET_S = 3.0
+
+    def _resume_if_skip_paused(self, pressed_at):
+        """Undo a skip press that paused the ad instead of skipping it.
+
+        The press is OK/select. When it lands just as one ad hands over to
+        the next, the new ad shows "Skip in N" with no button to press, and
+        select toggles playback: the ad freezes and goes silent. 'No Blocking
+        Without Sound' then ended the block and left the frozen ad on screen
+        (minus 2026-12-17, 3x in one night; only autonomous mode's own
+        play/pause un-froze it).
+
+        The sign is that the ad is still on screen and the sound stopped
+        after the press. A silent ad that was silent before the press is not
+        touched. Once per block.
+        """
+        if self._skip_resume_sent:
+            return False
+        quiet = self._input_quiet_seconds()
+        since_press = time.time() - pressed_at
+        if quiet is None or not (self.SKIP_PAUSED_QUIET_S <= quiet <= since_press):
+            return False
+        self._skip_resume_sent = True
+        logger.info(f"[SKIP] Ad still on screen and silent for {quiet:.0f}s since the press: "
+                    "it paused the next ad - sending play/pause")
+        return self._send_device_command('play_pause')
+
+    def _send_device_command(self, command):
+        """Send one remote command to whichever streaming device is set up."""
+        device_type = self._get_configured_device_type()
+        if device_type in ('fire_tv', 'google_tv'):
+            ctrl = self.fire_tv_controller
+        elif device_type == 'roku':
+            ctrl = self.roku_controller
+        else:
+            return False
+        try:
+            return bool(ctrl and ctrl.is_connected() and ctrl.send_command(command))
+        except Exception as e:
+            logger.warning(f"[{device_type.upper()}] {command} failed: {e}")
+            return False
 
     def try_skip_ad(self):
         """Attempt to skip ad on the connected streaming device.
@@ -4882,6 +4925,7 @@ class Minus:
                     self.skip_available = False
                     self.skip_attempted_this_ad = False
                     self._skip_retry_used = False
+                    self._skip_resume_sent = False
                     self.last_skip_countdown = None
                     self.skip_countdown = None
                     stopper = 'SKIP' if skip_release else (source_was.upper() if source_was else 'unknown')
@@ -5412,6 +5456,7 @@ class Minus:
                                         f"keeping the block{'; one retry' if retry else ''}")
                                     if self.ad_blocker:
                                         self.ad_blocker.set_skip_status(False, "Skip missed")
+                                    self._resume_if_skip_paused(pressed_at)
                                     return
                                 if not self.ad_detected:
                                     return   # the block already ended on its own
