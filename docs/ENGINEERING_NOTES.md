@@ -134,6 +134,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Music mode (Aug–Sep 2026).** Fire TV had no seed deep-link (added: ADB `VIEW` intent). The drift check lived in a branch that never ran, because d1 never says PLAYING on this device; it now runs on the audio-veto paths. An `H:MM:SS` runtime is positive evidence of a podcast or mix and steers after 3 cycles.
 
+**Session stats never counted ads (Dec 2026).** `/api/autonomous` showed `ads_detected: 0` after three blocks: `record_ad_detected` / `record_ad_skipped` were never called. The detection loop now calls them through `Minus._note_autonomous` while a session is active. `tests/test_autonomous_ad_counters.py`.
+
 ## Audio
 
 **Watchdog restart loop (Apr 2026).** HDMI restore built a new pipeline while the old one held the ALSA device; restarts every 3 s. The watchdog now checks whether the device is actually running and cleans up first. A limit on restarts was tried and only hid the problem.
