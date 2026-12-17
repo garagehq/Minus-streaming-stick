@@ -49,7 +49,7 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Static suppression hid real ads (May 2026).** A low-motion ad with "Skip in 15" was suppressed for 102 s as a "paused screen". Strong keywords (`STRONG_AD_KEYWORD_NAMES`: skip, ad countdown, visit advertiser, ...) seen in the last 5 s now override and lift suppression. Weak ones (learn more, shop now, buy now) do not.
 
-**Weak-keyword-only frames (2026).** A frame whose only matches are weak keywords neither starts nor sustains a block. Generalised from bare `sponsored` after a 150 s hold on a "Learn more · Sponsored" promo.
+**Weak-keyword-only frames (2026).** A frame whose only matches are weak keywords neither starts nor sustains a block. Generalised from bare `sponsored` after a 150 s hold on a "Learn more · Sponsored" promo. `sign up` joined the weak set in Dec 2026: on its own it started 12 blocks in 14 days (a "Sign up today" banner inside NPR videos), every one 7-10 s and never confirmed by d1. `tests/test_weak_keywords.py`.
 
 **`sponsored` promoted to strong (May 2026).** Product decision: it blocks decisively. The cost is that a static sponsored promo can hold a block, bounded by the frozen-text stop (30 s) and `MAX_BLOCKING_DURATION` (150 s). It keeps the 2-frame dwell.
 
