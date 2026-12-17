@@ -73,6 +73,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Pause during a d1-only block.** Treated as "this isn't an ad": the frame d1 flagged is saved to `screenshots/non_ads/` and d1 is paused for 5 minutes. OCR and "both" blocks are unaffected.
 
+**Real ads dropped as "terminal content" (Dec 2026).** OCR read a YouTube ad's header and the block still started 2-5 s late, with nothing in the log. `is_terminal_content` treats 4+ distinct ad keywords on one screen as Minus's own code; the header alone ("Sponsored", "Visit advertiser", "Skip in", "Send to phone") reached 4 once `send to phone` became a keyword, and `ad` was counted inside "already". The count now uses whole words and ignores the player's own labels (`AD_PLAYER_LABEL_KEYWORDS`), and a dropped hit is logged as `OCR suppressed - looks like terminal/code content`. `tests/test_ocr_terminal_real_ads.py`.
+
 **Log tag never said +ASR (Oct 2026).** The per-frame tag is now built by `Minus._ocr_log_blocking_tag()`. `tests/test_blocking_labels.py`.
 
 **Replacement style (Aug, Dec 2026).** A disabled style kept showing because the per-break lock wasn't checked against the enabled modes. Later, one style served every ad all night: the 30 s lock was renewed by every idle `hide()` call. It now starts only when a block ends. `tests/test_replacement_style_lock.py`.

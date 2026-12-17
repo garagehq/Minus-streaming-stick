@@ -234,6 +234,17 @@ class PaddleOCR:
         'patroci',  # Catches patrocinado, patrocinador, etc.
     ]
 
+    # Labels the ad player itself draws. They appear together on a real ad,
+    # so is_terminal_content does not count them as evidence of "a screen
+    # full of ad keywords".
+    AD_PLAYER_LABEL_KEYWORDS = frozenset({
+        'sponsored', 'sponsor', 'skip', 'skip in',
+        'skip ad', 'skip ads', 'skipad', 'skipads',
+        'visit advertiser', 'visitadvertiser', 'send to phone',
+        'video will play after ad',
+        'patrocinado', 'patroci', 'contenido patrocinado', 'visita al anunciante',
+    })
+
     # Phrases that should NOT trigger ad detection (false positives)
     # These override keyword matches when the full phrase is detected
     AD_EXCLUSIONS = [
@@ -544,16 +555,22 @@ class PaddleOCR:
         if code_chars > len(combined_text) * 0.05 and total_texts > 20:
             return True
 
-        # Check if multiple ad keywords appear together (likely showing our code)
-        # Note: Don't double-count related keywords (e.g., "sponsored" contains "sponsor")
+        # Many unrelated ad keywords on one screen means our own code or docs
+        # are being shown, not an ad. Two guards keep a real ad out of this:
+        #   - whole-word matching ('ad' must not match inside "already"),
+        #   - the ad player's own labels are not counted: YouTube shows
+        #     "Sponsored", "Visit advertiser", "Skip in" and "Send to phone"
+        #     together on every ad, which alone used to reach the limit.
+        # Related keywords count once ("sponsored" contains "sponsor").
         matched_keywords = set()
         for kw in cls.AD_KEYWORDS_EXACT + cls.AD_KEYWORDS_WORD:
-            if kw in combined_lower:
-                # Skip if a longer keyword already matched this same text
+            if kw in cls.AD_PLAYER_LABEL_KEYWORDS:
+                continue
+            if re.search(r'(?<![a-z0-9])' + re.escape(kw) + r'(?![a-z0-9])',
+                         combined_lower):
                 already_matched = any(kw in mk or mk in kw for mk in matched_keywords if mk != kw)
                 if not already_matched:
                     matched_keywords.add(kw)
-        # If 4+ distinct keywords visible, it's probably our code or documentation
         if len(matched_keywords) >= 4:
             return True
 

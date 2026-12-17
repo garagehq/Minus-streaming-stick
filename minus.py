@@ -5481,6 +5481,11 @@ class Minus:
                                  and since_skip < self.SKIP_UNBLOCK_GRACE_SECONDS)
 
                 suppress_reason = None
+                if ad_detected and is_terminal:
+                    # Never drop a keyword hit without a trace.
+                    suppress_reason = (
+                        f"looks like terminal/code content "
+                        f"(would have been {[kw for kw, _ in matched_keywords]})")
                 if ad_detected and not is_terminal:
                     keywords_found = [kw for kw, txt in matched_keywords]
                     if in_skip_grace:
