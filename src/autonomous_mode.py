@@ -3316,6 +3316,11 @@ class AutonomousMode:
             logger.error(f"[AutonomousMode] Failed to play next: {e}")
             return False
 
+    @property
+    def session_active(self) -> bool:
+        """True while an autonomous session is running."""
+        return self._active
+
     def record_ad_detected(self):
         """Record that an ad was detected."""
         self.stats.ads_detected += 1
