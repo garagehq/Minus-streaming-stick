@@ -876,6 +876,10 @@ class Minus:
             # 'sponsored' moved to STRONG_AD_KEYWORD_NAMES (see above).
             'learn more', 'shop now', 'buy now',
             'shop now (fuzzy)', 'shop now (fuzzy-shan)',
+            # A call to action that shows up inside videos too (NPR's "Sign
+            # up today" banner). In 14 days to 2026-12-17 it alone started 12
+            # blocks: all 7-10 s, none ever confirmed by d1.
+            'sign up',
         })
         # DEFINITIVE ad-UI keywords: the subset of STRONG that ONLY ever
         # appears inside an active video-ad overlay and is therefore
