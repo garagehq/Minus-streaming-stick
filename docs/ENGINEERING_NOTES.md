@@ -91,7 +91,7 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Grace only after a verified skip (Dec 2026).** The 3 s grace started at the press, so a press that missed and paused the ad had its frozen frames counted as no-ad; the block ended over the paused ad ~3 s later, before the 6 s check could keep it (minus 06:31, 09:08: up to 22 s on screen). `last_skip_success_time` is now set by `_unblock_after_skip` once a read shows the ad gone, dated from the press, so a real skip's grace is unchanged. `tests/test_skip_release.py`.
 
-**A skip press paused the next ad (Dec 2026).** The press (select) landed as one ad handed over to the next; the new ad had only "Skip in N", so select paused it. It went silent, "No Blocking Without Sound" ended the block, and the frozen ad stayed on screen (3x in one night). When the ad is still on screen 6 s after a press and the sound stopped after the press, Minus sends one play/pause (`Minus._resume_if_skip_paused`). `tests/test_skip_paused_next_ad.py`.
+**A skip press paused the next ad (Dec 2026).** The press (select) landed as one ad handed over to the next; the new ad had only "Skip in N", so select paused it. It went silent, "No Blocking Without Sound" ended the block, and the frozen ad stayed on screen (3x in one night). When the ad is still on screen 6 s after a press and the sound stopped after the press, Minus sends one play/pause (`Minus._resume_if_skip_paused`). Only while the block is still on and OCR read the ad in the last 2 s: a press that worked can look like a miss in the silent dark gap before the next ad, when the last OCR texts are still the old ad's. `tests/test_skip_paused_next_ad.py`.
 
 ## OCR, d1 and ASR workers
 

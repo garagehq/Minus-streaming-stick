@@ -2363,6 +2363,7 @@ class Minus:
             self.home_screen_detected = False
 
     SKIP_PAUSED_QUIET_S = 3.0
+    SKIP_PAUSED_FRESH_READ_S = 2.0
 
     def _resume_if_skip_paused(self, pressed_at):
         """Undo a skip press that paused the ad instead of skipping it.
@@ -2379,6 +2380,16 @@ class Minus:
         touched. Once per block.
         """
         if self._skip_resume_sent:
+            return False
+        # Only while the block is still on and OCR has just read the ad. A
+        # press that worked can look like a miss: in the dark gap before the
+        # next ad, OCR stops reading and its last texts are the old ad's,
+        # while the gap is silent. Seen 2026-12-18 07:39: the block had
+        # already ended and the last read was 4 s old; play/pause there
+        # would have paused the next ad.
+        if not self.ad_detected:
+            return False
+        if time.time() - getattr(self, 'last_ocr_texts_time', 0.0) > self.SKIP_PAUSED_FRESH_READ_S:
             return False
         quiet = self._input_quiet_seconds()
         since_press = time.time() - pressed_at
