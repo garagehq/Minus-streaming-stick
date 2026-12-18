@@ -134,6 +134,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Music mode (Aug–Sep 2026).** Fire TV had no seed deep-link (added: ADB `VIEW` intent). The drift check lived in a branch that never ran, because d1 never says PLAYING on this device; it now runs on the audio-veto paths. An `H:MM:SS` runtime is positive evidence of a podcast or mix and steers after 3 cycles.
 
+**Ad-drought clock carried across sessions (Dec 2026).** The music-mode drought check ("no ads for N min - steering to music seed") kept its reference from the previous session, so the first check of a new one read the 11 h overnight gap as a drought and replaced the opening seed 35 s in. `_activate` now restarts the clock. `tests/test_music_drift_longform.py::TestAdDrought::test_a_new_session_restarts_the_drought_clock`.
+
 ## Audio
 
 **Watchdog restart loop (Apr 2026).** HDMI restore built a new pipeline while the old one held the ALSA device; restarts every 3 s. The watchdog now checks whether the device is actually running and cleans up first. A limit on restarts was tried and only hid the problem.
