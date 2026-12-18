@@ -83,6 +83,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Skip presses are verified (Oct 2026).** A press can miss. The block is released on the first OCR read ≥1 s after the press that shows no "Skip in"/"Sponsored"; if every read for 6 s still does, the block stays and one retry is allowed. The release goes through the decision tick ("stopped by SKIP"). `tests/test_skip_release.py`.
 
+**Ready Skip button read as "Skip I" (Dec 2026).** YouTube's ready button is "Skip" plus a skip-next icon, and OCR reads the icon as a capital I: 4360 "Skip I" reads in 3 days against 250 plain "Skip". Only the plain form counted as ready, so 61 of 225 blocks sat through a ready button without pressing it. `check_skip_opportunity` now takes "Skip I" / "Skip I(" (capital I only; a lowercase "Skipi" can be a clipped "Skip in"). `tests/test_skip_icon_read.py`.
+
 ## OCR, d1 and ASR workers
 
 **ThreadPoolExecutor per iteration (Jan 2026).** The OCR loop created an executor every cycle: ~12 GB and "Too many open files" after 12 h. One executor is reused.
