@@ -77,6 +77,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Replacement style (Aug, Dec 2026).** A disabled style kept showing because the per-break lock wasn't checked against the enabled modes. Later, one style served every ad all night: the 30 s lock was renewed by every idle `hide()` call. It now starts only when a block ends. `tests/test_replacement_style_lock.py`.
 
+**Streaming-service ads taken for a home screen (Dec 2026).** Home-screen detection needs two home-screen words in a frame. Ads for streaming services name the service and its site ("Hulu on Disney+", "disneyplus.com", "Year in Search ... youtube.com"), so 234 ad frames in 14 days were dropped as "home screen detected" with "Skip in" and "Send to phone" on screen. A frame with the ad player's own controls (`AD_PLAYER_UI_KEYWORD_NAMES`) is now never a home screen and clears the flag. `tests/test_home_screen_vs_ad_player.py`.
+
 ## Skipping ads
 
 **Unblock after a skip (Apr–May 2026).** Blocking is removed ~1.5 s after a successful skip instead of waiting for OCR. A 3 s grace (`SKIP_UNBLOCK_GRACE_SECONDS`) stops the skipped ad's end card from re-arming the block; it was 8 s, which delayed the next ad in a pod, and a d1-confirmed detection bypasses it.

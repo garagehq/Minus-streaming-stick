@@ -892,6 +892,19 @@ class Minus:
             self.STRONG_AD_KEYWORD_NAMES
             - frozenset({'sponsored', 'sponsored (fuzzy)'}))
 
+        # The video-ad player's own controls. No home screen shows them, so a
+        # frame with one is not a home screen, whatever else it says. Ads for
+        # streaming services name the service and its site ("Hulu on
+        # Disney+", "disneyplus.com", "2026 - Year in Search ... youtube.com"),
+        # which matched two home-screen words and dropped 234 ad frames in
+        # 14 days on minus (Dec 2026). Fuzzy skip matches and "Ad N" are left
+        # out: they have false hits of their own.
+        self.AD_PLAYER_UI_KEYWORD_NAMES = frozenset({
+            'skip in', 'skip ad', 'skip ads', 'send to phone',
+            'visit advertiser', 'visitadvertiser',
+            'video will play after ad', 'ad X of Y',
+        })
+
         self.d1_prev_frame = None
         self.d1_prev_frame_had_ad = False
         self.d1_scene_skip_count = 0
@@ -2324,6 +2337,25 @@ class Minus:
         if self._display_retry_thread and self._display_retry_thread.is_alive():
             logger.info("[Display] Stopping retry loop...")
             # Thread will exit on next iteration
+
+    def _update_home_screen(self, combined_text, matched_keywords, now=None):
+        """Set home_screen_detected from one frame's OCR text.
+
+        Two or more home-screen words make a home screen; it stays set for 5 s
+        after the last such frame. A frame with the ad player's own controls
+        ("Skip in", "Send to phone") is never a home screen, and clears the
+        flag at once.
+        """
+        now = time.time() if now is None else now
+        if any(kw in self.AD_PLAYER_UI_KEYWORD_NAMES for kw, _ in (matched_keywords or [])):
+            self.home_screen_detected = False
+            return
+        home_keywords_found = [kw for kw in self.home_screen_keywords if kw in combined_text]
+        if len(home_keywords_found) >= 2:  # Require 2+ keywords to confirm home screen
+            self.home_screen_detected = True
+            self.home_screen_detect_time = now
+        elif now - self.home_screen_detect_time > 5.0:  # Clear after 5s
+            self.home_screen_detected = False
 
     def try_skip_ad(self):
         """Attempt to skip ad on the connected streaming device.
@@ -5273,12 +5305,7 @@ class Minus:
                     combined_text = ' '.join(all_texts).lower()
 
                     # Home screen detection
-                    home_keywords_found = [kw for kw in self.home_screen_keywords if kw in combined_text]
-                    if len(home_keywords_found) >= 2:  # Require 2+ keywords to confirm home screen
-                        self.home_screen_detected = True
-                        self.home_screen_detect_time = time.time()
-                    elif time.time() - self.home_screen_detect_time > 5.0:  # Clear after 5s
-                        self.home_screen_detected = False
+                    self._update_home_screen(combined_text, matched_keywords)
 
                     # Video player interface detection (suppresses d1 false positives)
                     video_keywords_found = [kw for kw in self.video_interface_keywords if kw in combined_text]
