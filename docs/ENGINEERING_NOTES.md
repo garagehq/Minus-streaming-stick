@@ -83,6 +83,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Skip presses are verified (Oct 2026).** A press can miss. The block is released on the first OCR read ≥1 s after the press that shows no "Skip in"/"Sponsored"; if every read for 6 s still does, the block stays and one retry is allowed. The release goes through the decision tick ("stopped by SKIP"). `tests/test_skip_release.py`.
 
+**A skip press paused the next ad (Dec 2026).** The press (select) landed as one ad handed over to the next; the new ad had only "Skip in N", so select paused it. It went silent, "No Blocking Without Sound" ended the block, and the frozen ad stayed on screen (3x in one night). When the ad is still on screen 6 s after a press and the sound stopped after the press, Minus sends one play/pause (`Minus._resume_if_skip_paused`). Only while the block is still on and OCR read the ad in the last 2 s: a press that worked can look like a miss in the silent dark gap before the next ad, when the last OCR texts are still the old ad's. `tests/test_skip_paused_next_ad.py`.
+
 ## OCR, d1 and ASR workers
 
 **ThreadPoolExecutor per iteration (Jan 2026).** The OCR loop created an executor every cycle: ~12 GB and "Too many open files" after 12 h. One executor is reused.
