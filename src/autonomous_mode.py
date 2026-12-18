@@ -944,6 +944,11 @@ class AutonomousMode:
             self._active = True
             self.stats.reset()
             self.stats.session_start = datetime.now(ET)
+            # The ad-drought clock counts from the session, not from the
+            # last ad of the previous one: carried over, the hours between
+            # sessions read as "no ads for 664 min" and replaced the opening
+            # seed 35 s in (minus 2026-12-18 05:01).
+            self._drought_since = time.time()
 
             logger.info("[AutonomousMode] Session STARTED")
             self._log_event("Session STARTED")
