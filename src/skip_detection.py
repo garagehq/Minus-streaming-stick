@@ -65,6 +65,16 @@ def check_skip_opportunity(all_texts: list) -> tuple:
         if re.search(r'^skip\s*(?:ad|ads)?$', text_lower) and len(text_lower) <= 10:
             return (True, text, 0)
 
+        # "Skip I" / "Skip I(" = skippable: YouTube's ready button is "Skip"
+        # plus a skip-next icon, which OCR reads as a capital I. Measured on
+        # minus over 3 days (Dec 2026): 4360 "Skip I" reads against 250 plain
+        # "Skip", and "Skip I" followed "Skip in" on the same ad 160 times
+        # and went back only 3 (a new ad). Not recognised, 61 of 225 blocks
+        # sat through a ready Skip button. Capital I only: a lowercase
+        # "Skipi" can be a clipped "Skip in".
+        if re.fullmatch(r'[Ss]kip ?I\(?', text.strip()):
+            return (True, text, 0)
+
         # "Skip Ad >" or "Skip >" with arrow = skippable (arrow means ready)
         if re.match(r'^skip\s*(?:ad\s*)?[>\u2192\u25ba→►]+\s*$', text_lower):
             return (True, text, 0)
