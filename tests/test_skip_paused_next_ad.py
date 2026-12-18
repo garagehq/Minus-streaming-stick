@@ -23,12 +23,15 @@ minus = pytest.importorskip('minus')
 M = minus.Minus
 
 
-def box(quiet, device='fire_tv'):
+def box(quiet, device='fire_tv', blocking=True, read_age=0.5):
     ctrl = MagicMock()
     ctrl.is_connected.return_value = True
     ctrl.send_command.return_value = True
     b = SimpleNamespace(
         SKIP_PAUSED_QUIET_S=M.SKIP_PAUSED_QUIET_S,
+        SKIP_PAUSED_FRESH_READ_S=M.SKIP_PAUSED_FRESH_READ_S,
+        ad_detected=blocking,
+        last_ocr_texts_time=time.time() - read_age,
         _skip_resume_sent=False,
         _input_quiet_seconds=lambda: quiet,
         _get_configured_device_type=lambda: device,
@@ -52,6 +55,16 @@ def test_sound_still_on_or_silent_before_the_press_does_nothing(quiet):
     b, ctrl = box(quiet=quiet)
     assert not M._resume_if_skip_paused(b, time.time() - 6.0)
     ctrl.send_command.assert_not_called()
+
+
+def test_a_skip_that_worked_into_a_dark_gap_does_nothing():
+    """minus 2026-12-18 07:39: the press skipped the ad, the screen went dark
+    and silent before the next ad, and the last OCR texts were still the old
+    ad's. The block had ended and the read was 4 s old."""
+    for kw in ({'blocking': False}, {'read_age': 4.0}):
+        b, ctrl = box(quiet=4.0, **kw)
+        assert not M._resume_if_skip_paused(b, time.time() - 6.0), kw
+        ctrl.send_command.assert_not_called()
 
 
 def test_roku_uses_its_own_remote():
