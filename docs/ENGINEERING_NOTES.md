@@ -89,6 +89,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Ready Skip button read as "Skip I" (Dec 2026).** YouTube's ready button is "Skip" plus a skip-next icon, and OCR reads the icon as a capital I: 4360 "Skip I" reads in 3 days against 250 plain "Skip". Only the plain form counted as ready, so 61 of 225 blocks sat through a ready button without pressing it. `check_skip_opportunity` now takes "Skip I" / "Skip I(" (capital I only; a lowercase "Skipi" can be a clipped "Skip in"). `tests/test_skip_icon_read.py`.
 
+**Grace only after a verified skip (Dec 2026).** The 3 s grace started at the press, so a press that missed and paused the ad had its frozen frames counted as no-ad; the block ended over the paused ad ~3 s later, before the 6 s check could keep it (minus 06:31, 09:08: up to 22 s on screen). `last_skip_success_time` is now set by `_unblock_after_skip` once a read shows the ad gone, dated from the press, so a real skip's grace is unchanged. `tests/test_skip_release.py`.
+
 ## OCR, d1 and ASR workers
 
 **ThreadPoolExecutor per iteration (Jan 2026).** The OCR loop created an executor every cycle: ~12 GB and "Too many open files" after 12 h. One executor is reused.

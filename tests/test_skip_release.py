@@ -114,3 +114,37 @@ class TestSkipVerified(unittest.TestCase):
         m._skip_release = True
         m._update_blocking_state()
         self.assertFalse(m._skip_retry_used)
+
+
+class TestSkipGraceOnlyAfterVerifiedSkip(unittest.TestCase):
+    """minus, 2026-12-20 06:31 and 09:08: a skip press missed and paused the
+    ad. The 3 s post-skip grace had started at the press, so OCR counted the
+    frozen ad's frames as no-ad and the block ended over it ~3 s later; the
+    6 s check then logged "Ad still on screen ... keeping the block" for a
+    block that was already gone. The grace now starts only once
+    _unblock_after_skip has seen the ad go, dated from the press."""
+
+    def _src(self):
+        return (ROOT / 'minus.py').read_text()
+
+    def test_press_does_not_start_the_grace(self):
+        src = self._src()
+        press = src[src.index('if self.try_skip_ad():'):src.index('def _unblock_after_skip')]
+        self.assertNotIn('self.last_skip_success_time =', press)
+
+    def test_grace_starts_after_the_ad_is_seen_gone(self):
+        src = self._src()
+        body = src[src.index('def _unblock_after_skip'):src.index('threading.Thread(target=_unblock_after_skip')]
+        sets = body.index('self.last_skip_success_time = pressed_at')
+        # After the miss verdict has returned, and only on a confirmed skip.
+        self.assertGreater(sets, body.index('"[SKIP] Ad still on screen 6 s after the skip press "'))
+        self.assertGreater(sets, body.rindex('if gone:', 0, sets))
+        # Set even when the block already ended on its own, before the release.
+        self.assertLess(sets, body.index('if not self.ad_detected'))
+        self.assertLess(sets, body.index('self._skip_release = True'))
+
+    def test_grace_is_the_only_writer_outside_init(self):
+        src = self._src()
+        writes = [i for i in range(len(src))
+                  if src.startswith('self.last_skip_success_time =', i)]
+        self.assertEqual(len(writes), 2, 'one in __init__, one after a verified skip')
