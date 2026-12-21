@@ -2643,6 +2643,19 @@ class Minus:
         'ocr+asr': 'OCR+ASR', 'd1+asr': 'd1+ASR', 'both+asr': 'OCR+d1+ASR',
     }
 
+    def _note_autonomous(self, what: str):
+        """Count an ad ('detected' / 'skipped') in the autonomous session's stats.
+
+        Only while a session is active; never lets a stats error reach the
+        detection loop.
+        """
+        mode = getattr(self, 'autonomous_mode', None)
+        try:
+            if mode is not None and mode.session_active:
+                getattr(mode, f'record_ad_{what}')()
+        except Exception as e:
+            logger.debug(f"[AutonomousMode] stats update failed: {e}")
+
     def _display_source_label(self) -> str:
         """Human-readable label for logs / UI, e.g. 'OCR+d1+ASR'."""
         src = self._display_source() or ''
@@ -4636,6 +4649,7 @@ class Minus:
                     self.skip_attempted_this_ad = False
                     self.last_skip_countdown = None
                     logger.warning(f"AD BLOCKING STARTED ({self._display_source_label()})")
+                    self._note_autonomous('detected')
                     self._skip_release = False   # never carry a stale skip release into a new block
 
                     # NOTE: Ad skipping is handled separately based on skip button detection
@@ -5461,6 +5475,7 @@ class Minus:
                             # ad, and the grace counted that frozen ad's frames
                             # as no-ad and ended the block over it (minus
                             # 2026-12-20 06:31 and 09:08).
+                            self._note_autonomous('skipped')
                             if self.ad_blocker:
                                 self.ad_blocker.add_time_saved(30.0)
 
