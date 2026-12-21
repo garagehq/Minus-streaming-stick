@@ -196,6 +196,24 @@ class TestAdDrought(unittest.TestCase):
         a = self._mode()
         self.assertGreater(a._AD_DROUGHT_S, 13.6 * 60)
 
+    def test_a_new_session_restarts_the_drought_clock(self):
+        """minus 2026-12-18 05:01: the last ad of the previous session was 11 h
+        old, so the first check of the new one said "no ads for 664 min" and
+        replaced the opening seed 35 s in."""
+        import threading
+        a = self._mode(last_ad=time.time() - 11 * 3600)
+        a._drought_since = time.time() - 11 * 3600   # armed in the last session
+        a._lock = threading.RLock()
+        a._active = False
+        a.stats = MagicMock()
+        a._device_connected = MagicMock(return_value=True)
+        a._launch_youtube = MagicMock()
+        a._on_status_change = None
+        a._activate()
+        self.assertFalse(a._check_ad_drought(time.time() + 60))
+        a._launch_music_seed.assert_not_called()
+        self.assertTrue(a._check_ad_drought(time.time() + 901))
+
     def test_works_with_no_ocr_text_at_all(self):
         """The whole point: it must not depend on anything being written."""
         a = self._mode()
