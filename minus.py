@@ -5400,7 +5400,12 @@ class Minus:
 
                         if self.try_skip_ad():
                             logger.info(f"[SKIP] Skip command sent! Unblocking after brief delay...")
-                            self.last_skip_success_time = time.time()
+                            # last_skip_success_time (the post-skip grace) is
+                            # set by _unblock_after_skip once the ad is gone,
+                            # not here: a press that misses often pauses the
+                            # ad, and the grace counted that frozen ad's frames
+                            # as no-ad and ended the block over it (minus
+                            # 2026-12-20 06:31 and 09:08).
                             if self.ad_blocker:
                                 self.ad_blocker.add_time_saved(30.0)
 
@@ -5444,6 +5449,12 @@ class Minus:
                                     if self.ad_blocker:
                                         self.ad_blocker.set_skip_status(False, "Skip missed")
                                     return
+                                if gone:
+                                    # The skip worked: start the end-card
+                                    # grace, dated from the press as before,
+                                    # so the next ad in a pod is not held off
+                                    # any longer.
+                                    self.last_skip_success_time = pressed_at
                                 if not self.ad_detected:
                                     return   # the block already ended on its own
                                 logger.info("[SKIP] Forcing unblock after skip")
