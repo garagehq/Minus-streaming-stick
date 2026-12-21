@@ -980,6 +980,17 @@ class HealthMonitor:
             if not self.minus or not self.minus.audio or not self.minus.audio.is_running:
                 return
 
+            # With the TV off there is no sink, so the jack reads 'off' and
+            # the ELD is empty: that is not a desync. Logging it as one told
+            # the user to power-cycle a projector that was simply off (4x,
+            # minus 2026-12-19..21). Forget the last state so the first
+            # reading after the TV is back starts fresh.
+            if self._check_hdmi_output_connected() is False:
+                self._hdmi_tx_audio_link_ok = True
+                self._hdmi_tx_audio_link_details = {'tv': 'off'}
+                self._hdmi_tx_audio_link_last_logged = None
+                return
+
             ok, details = self._check_hdmi_tx_audio_link()
             self._hdmi_tx_audio_link_ok = ok
             self._hdmi_tx_audio_link_details = details

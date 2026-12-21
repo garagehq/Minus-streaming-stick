@@ -337,6 +337,9 @@ class Minus:
     # without audio, and ends after the longer one. See _audio_quiet_seconds().
     AUDIO_GATE_START_QUIET_S = float(os.environ.get('MINUS_AUDIO_GATE_START_S', '3'))
     AUDIO_GATE_STOP_QUIET_S = float(os.environ.get('MINUS_AUDIO_GATE_STOP_S', '10'))
+    # The ad player's controls read this recently count as still on screen
+    # (exempts a block from 'No Blocking Without Sound').
+    AD_PLAYER_UI_HOLD_S = 5.0
     # An ASR veto (show dialog, no ad language) holds back a d1-alone block
     # only while d1 agreement is below this. See _update_blocking_state.
     ASR_VETO_MAX_D1_RATIO = float(os.environ.get('MINUS_ASR_VETO_MAX_D1', '0.95'))
@@ -780,6 +783,17 @@ class Minus:
         self.scene_skip_count = 0
         self.scene_change_threshold = self.config.scene_change_threshold
         self.max_scene_skip = 30  # Force OCR after this many consecutive skips
+        # A frame with ad text normally forces the next OCR read even if the
+        # picture is unchanged (so a block can start). But an ad left paused
+        # with no block on (silent, so nothing may block it) was re-read
+        # twice a second for 27 min, with d1 too: 6,000 log lines and the
+        # SoC at 77 C, an hour before the box's first thermal cut (minus
+        # 2026-12-21 00:55-01:22). After this many unchanged silent ad
+        # frames, skip like any other unchanged frame; the force-run caps
+        # still re-read it every so often, and any change or sound resumes.
+        self.UNCHANGED_AD_FRAMES_BEFORE_SKIP = 6
+        self.unchanged_ad_frames = 0
+        self.d1_unchanged_ad_frames = 0
 
         # ── Idle capture backoff (frozen/paused screen) ───────────────────
         # The scene-change skip avoids OCR/d1 *inference* but NOT the
@@ -860,6 +874,8 @@ class Minus:
         })
         self.STRONG_AD_HOLD_SECONDS = 5.0
         self.last_strong_ad_time = 0.0
+        # Last OCR read of the ad player's own controls (AD_PLAYER_UI_KEYWORD_NAMES).
+        self.last_ad_player_ui_time = 0.0
         # WEAK keywords legitimately appear on static home / promo /
         # masthead screens (YouTube "Sponsored · Learn more / Shop now"
         # tiles), NOT exclusively in active video-ad UIs. If the matched
@@ -2784,6 +2800,43 @@ class Minus:
             f"[Minus] HDMI reconnect recorded; ad blocking suppressed for "
             f"{self.HDMI_RECONNECT_GRACE_SECONDS:.0f}s"
         )
+        if hasattr(self, '_wake_source_after_tv_on'):
+            threading.Thread(target=self._wake_source_after_tv_on,
+                             name='tv-on-wake', daemon=True).start()
+
+    # The TV may wake the source itself over CEC; give it this long first.
+    TV_ON_WAKE_DELAY_S = 6.0
+
+    def _wake_source_after_tv_on(self, delay_s=None):
+        """The TV just came on: wake a sleeping Fire TV / Google TV.
+
+        Turning the TV on doesn't wake a Fire TV that has gone to sleep, so
+        the viewer got NO SIGNAL until they found its remote (2 min 16 s on
+        2026-12-19 and 12-20). Autonomous mode already wakes it with Home
+        (_wake_sleeping_source); do the same here. Only with no HDMI signal
+        after a short wait, and not if the device says it is awake (a Google
+        TV switching modes drops the signal while awake). Returns True if
+        Home was sent.
+        """
+        time.sleep(self.TV_ON_WAKE_DELAY_S if delay_s is None else delay_s)
+        if not getattr(self, '_hdmi_signal_lost', False):
+            return False
+        try:
+            if self._get_configured_device_type() not in ('fire_tv', 'google_tv'):
+                return False
+            ctrl = getattr(self, 'fire_tv_controller', None)
+            if not ctrl or not ctrl.is_connected():
+                return False
+            is_awake = getattr(ctrl, 'is_awake', None)
+            if callable(is_awake) and is_awake() is True:
+                logger.info("[Minus] TV on with no signal, but the source says it is awake "
+                            "- not sending Home")
+                return False
+            logger.info("[Minus] TV on and the source is asleep - sending Home to wake it")
+            return bool(ctrl.send_command('home'))
+        except Exception as e:
+            logger.warning(f"[Minus] Could not wake the source: {e}")
+            return False
 
     def is_in_hdmi_reconnect_grace(self) -> bool:
         """True if we're within the post-reconnect grace window."""
@@ -3064,6 +3117,28 @@ class Minus:
         # overflows float conversion well before that matters.
         over = min(skip_count - self.IDLE_BACKOFF_AFTER, 20)
         return min(base_sleep * (2 ** over), self.IDLE_BACKOFF_MAX_S)
+
+    def _static_resume_into_live_ad(self, now=None) -> bool:
+        """After a still stretch, is the block on and the ad's own UI (a
+        strong keyword: Hulu's "Ad" + timer, "Skip in", ...) just read? Then
+        the screen resumed into the next ad, and the block is not stale."""
+        now = time.time() if now is None else now
+        return bool(self.ad_detected and
+                    now - self.last_strong_ad_time < self.STRONG_AD_HOLD_SECONDS)
+
+    def _unchanged_silent_ad(self, counter, changed, prev_had_ad) -> bool:
+        """Count unchanged frames of an ad that nothing is blocking while
+        the input is silent (a paused ad); True once there have been more
+        than UNCHANGED_AD_FRAMES_BEFORE_SKIP of them in a row, meaning the
+        caller may skip this frame like any unchanged one."""
+        quiet = self._input_quiet_seconds()
+        if (changed or self.ad_detected or not prev_had_ad
+                or quiet is None or quiet < self.AUDIO_GATE_START_QUIET_S):
+            setattr(self, counter, 0)
+            return False
+        n = getattr(self, counter, 0) + 1
+        setattr(self, counter, n)
+        return n > self.UNCHANGED_AD_FRAMES_BEFORE_SKIP
 
     def is_scene_changed(self, frame):
         """Check if scene changed (should run OCR)."""
@@ -4365,7 +4440,11 @@ class Minus:
 
         return (now - self.last_ocr_ad_time) >= self._effective_ocr_stop_seconds()
 
-    BARE_AD_KEYWORD_NAMES = frozenset({'ad', 'ads'})
+    # Reads that are only an ad when something else agrees: a lone "Ad", an
+    # ad word inside ordinary text or noise, an unspaced "AD7" (see
+    # PaddleOCR.check_ad_keywords).
+    BARE_AD_KEYWORD_NAMES = frozenset({'ad', 'ads', 'ad word in text',
+                                       'ad countdown (unspaced)'})
 
     def _bare_ad_uncorroborated(self, keywords_found, strong_ad_recent):
         """A lone 'ad'/'ads' token that nothing else agrees with.
@@ -4376,17 +4455,29 @@ class Minus:
         keyword in their whole life (3-18 s false blocks). Real ads that
         show only "Ad" have d1 (or ASR, or a recent strong keyword like
         'skip in') agreeing, so require that.
+
+        ASR has to sound clearly like an ad (ASR.confirms_strongly), not just
+        hit one marker: a sung "don't wait" / "brand new" or a spoken "iPad"
+        confirmed misread "ad"s into four false blocks on 2026-12-21.
         """
         if not keywords_found or not set(keywords_found) <= self.BARE_AD_KEYWORD_NAMES:
             return False
         if strong_ad_recent or self.d1_ad_detected or self.d1_last_state == 'ad':
             return False
-        try:
-            if self._asr_verdict() == 'confirm':
-                return False
-        except Exception:
-            pass
+        if self._asr_confirms_strongly():
+            return False
         return True
+
+    def _asr_confirms_strongly(self) -> bool:
+        """ASR heard clear ad speech in its window (False when unknown)."""
+        asr = getattr(self, 'asr', None)
+        if asr is None or not hasattr(asr, 'confirms_strongly'):
+            return False
+        try:
+            return bool(asr.confirms_strongly())
+        except Exception as e:
+            logger.debug(f"ASR strong-confirm error: {e}")
+            return False
 
     @staticmethod
     def _ad_still_showing_after_skip(texts) -> bool:
@@ -4546,7 +4637,16 @@ class Minus:
                 # 'No Blocking Without Sound' (block_only_with_sound): the same
                 # gate for every source, OCR included -- browsing web pages on
                 # the stick, whose ads OCR reads, must not black out the screen.
-                if should_start:
+                # Except when OCR is reading the video-ad player's own controls
+                # ("Skip in", "Send to phone", "Visit advertiser"): no web page
+                # draws those, and a silent ad is still an ad -- a paused one
+                # after a skip press, or a muted Philips spot that stayed on
+                # screen for 11 s (minus 2026-12-20 12:58, 12-21 13:57).
+                player_ui_on_screen = (
+                    source in ('ocr', 'both')
+                    and now - getattr(self, 'last_ad_player_ui_time', 0.0)
+                    < self.AD_PLAYER_UI_HOLD_S)
+                if should_start and not player_ui_on_screen:
                     quiet = self._sound_gate_quiet_seconds()
                     if quiet is not None and quiet >= self.AUDIO_GATE_START_QUIET_S:
                         if now - getattr(self, '_sound_gate_logged_at', 0.0) >= 10.0:
@@ -4714,7 +4814,12 @@ class Minus:
                     if self.blocking_source == 'd1' and not self.ocr_ad_detected:
                         quiet = self._audio_quiet_seconds()
                     sound_gate = self._sound_gate_quiet_seconds()
-                    if sound_gate is not None:
+                    # Not while the ad player's controls are on screen (see
+                    # the start gate): a paused or muted ad is still an ad.
+                    player_ui_on_screen = (
+                        now - getattr(self, 'last_ad_player_ui_time', 0.0)
+                        < self.AD_PLAYER_UI_HOLD_S)
+                    if sound_gate is not None and not player_ui_on_screen:
                         quiet = sound_gate        # any source, OCR included
                     if quiet is not None and quiet >= self.AUDIO_GATE_STOP_QUIET_S:
                         logger.info(f"[Audio] Ending {self.blocking_source} block: "
@@ -5164,6 +5269,16 @@ class Minus:
                             self.ocr_ad_detected or self.d1_ad_detected or
                             self.ocr_ad_detection_count > 0 or self.ad_detected
                         )
+                        # Not stale if the ad's own UI was read in the last
+                        # few seconds: the screen resumed into the next ad of
+                        # the pod (Hulu's still card between ads, then "0:15
+                        # | Ad"). Ending the block there showed the next ad
+                        # for 1-2 s before it re-blocked (minus 2026-12-21,
+                        # 4x in one evening).
+                        if had_state and self._static_resume_into_live_ad():
+                            logger.info("[Static] Screen resumed into a live ad "
+                                        "(strong ad keyword just read) - keeping the block")
+                            had_state = False
                         if had_state:
                             logger.info(
                                 f"[Static] Clearing stale detection state "
@@ -5187,7 +5302,10 @@ class Minus:
                     pass
 
                 # Skip OCR processing if scene unchanged (unless forced or was blocking)
-                if not self.ad_detected and not scene_changed and not self.prev_frame_had_ad:
+                settled_ad = self._unchanged_silent_ad('unchanged_ad_frames',
+                                                       scene_changed, self.prev_frame_had_ad)
+                if not self.ad_detected and not scene_changed and (
+                        not self.prev_frame_had_ad or settled_ad):
                     self.scene_skip_count += 1
                     # Cap consecutive skips to catch ads that appear without scene change
                     if self.scene_skip_count < self.max_scene_skip:
@@ -5374,6 +5492,8 @@ class Minus:
                     # STRONG_AD_KEYWORD_NAMES in __init__.
                     if any(kw in self.STRONG_AD_KEYWORD_NAMES for kw, _ in matched_keywords):
                         self.last_strong_ad_time = time.time()
+                    if any(kw in self.AD_PLAYER_UI_KEYWORD_NAMES for kw, _ in matched_keywords):
+                        self.last_ad_player_ui_time = time.time()
                 if all_texts:
                     combined_text = ' '.join(all_texts).lower()
 
@@ -5789,7 +5909,11 @@ class Minus:
                 self.d1_frame_count += 1
 
                 # Scene change detection (with max skip cap)
-                if not self.ad_detected and not self.is_d1_scene_changed(frame) and not self.d1_prev_frame_had_ad:
+                d1_changed = self.is_d1_scene_changed(frame)
+                d1_settled_ad = self._unchanged_silent_ad('d1_unchanged_ad_frames',
+                                                          d1_changed, self.d1_prev_frame_had_ad)
+                if not self.ad_detected and not d1_changed and (
+                        not self.d1_prev_frame_had_ad or d1_settled_ad):
                     self.d1_scene_skip_count += 1
                     # Cap consecutive skips to catch ads
                     if self.d1_scene_skip_count < self.d1_max_scene_skip:

@@ -256,7 +256,7 @@ class TestASRManager(unittest.TestCase):
         m._record_result('ok', 'now that you know ask your doctor about it', 0.3)
         # age that hit out of the 8 s window, keep it inside ad context
         m._history = type(m._history)(
-            [(t - 15.0, h, w) for (t, h, w) in m._history], maxlen=m._history.maxlen)
+            [(t - 15.0, *rest) for (t, *rest) in m._history], maxlen=m._history.maxlen)
         m._last_hit_time -= 15.0
         for _ in range(3):
             m._record_result('ok', 'she walked into the room and sat down with her brother there', 0.3)
@@ -273,7 +273,7 @@ class TestASRManager(unittest.TestCase):
         for _ in range(4):
             m._record_result('ok', 'im waking up to ash and dust i wipe my brow and i sweat my rust', 0.3)
         m._history = type(m._history)(
-            [(t - 4.0, h, w) for (t, h, w) in m._history], maxlen=m._history.maxlen)
+            [(t - 4.0, *rest) for (t, *rest) in m._history], maxlen=m._history.maxlen)
         m._record_result('ok', 'mm', 0.3)          # ad just started: music bed
         self.assertEqual(m.verdict(), 'veto')       # 8 s window: the lyrics
         self.assertEqual(m.verdict(window_s=2.5), 'unknown')
@@ -298,8 +298,8 @@ class TestASRManager(unittest.TestCase):
         old_ts = time.time() - (m.HISTORY_WINDOW_S + 1)
         # Replace the lone entry's timestamp
         with m._lock:
-            ts, hits, words = m._history[0]
-            m._history[0] = (old_ts, hits, words)
+            ts, *rest = m._history[0]
+            m._history[0] = (old_ts, *rest)
         self.assertEqual(m.verdict(), 'unknown')
 
     def test_get_status_keys(self):
@@ -856,6 +856,7 @@ class TestDecisionEngineASRGate(unittest.TestCase):
         # ASR mock
         asr_mock = MagicMock()
         asr_mock.verdict.return_value = asr_verdict
+        asr_mock.confirms_strongly.return_value = (asr_verdict == 'confirm')
         asr_mock.last_marker_hits = 0 if asr_verdict != 'confirm' else 3
         asr_mock.last_transcript = ''
         m.asr = asr_mock
@@ -1330,6 +1331,7 @@ class TestOCRTriangulationVeto(unittest.TestCase):
         # ASR mock
         asr_mock = MagicMock()
         asr_mock.verdict.return_value = asr_verdict
+        asr_mock.confirms_strongly.return_value = (asr_verdict == 'confirm')
         asr_mock.last_marker_hits = 0
         asr_mock.last_transcript = "She walked into the room and said hi."
         m.asr = asr_mock
@@ -1492,6 +1494,7 @@ class TestOCRTransienceGuard(unittest.TestCase):
 
         asr_mock = MagicMock()
         asr_mock.verdict.return_value = asr_verdict
+        asr_mock.confirms_strongly.return_value = (asr_verdict == 'confirm')
         m.asr = asr_mock
         return m
 
@@ -1600,3 +1603,196 @@ class TestOCRTransienceGuard(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestConfirmsStrongly(unittest.TestCase):
+    """confirms_strongly(): enough ad language to vouch for a lone OCR "ad".
+
+    The false blocks of 2026-12-21 each had one sung or chatty marker in the
+    window ("don't wait" 06:26, "brand new" twice at 12:19, "brand:ipad"),
+    which made verdict() 'confirm' and let a stray "ad" in noise block.
+    """
+
+    def setUp(self):
+        TestASRManager.setUp(self)
+
+    def _make(self, **kw):
+        return TestASRManager._make(self, **kw)
+
+    def _fed(self, *transcripts):
+        m = self._make()
+        m.is_running = True
+        for t in transcripts:
+            m._record_result('ok', t, 0.5)
+        return m
+
+    def test_one_loose_marker_is_not_enough(self):
+        for heard in ("yeah you came me places i don't wait",
+                      'in the block that ass in the brand new',
+                      'who keeps bringing more ipad to'):
+            m = self._fed(heard)
+            self.assertEqual(m.verdict(), 'confirm', heard)
+            self.assertFalse(m.confirms_strongly(), heard)
+
+    def test_a_repeated_chorus_is_not_two_markers(self):
+        m = self._fed('in the brand new', 'as in the brand new drop')
+        self.assertFalse(m.confirms_strongly())
+
+    def test_a_specific_marker_is_enough(self):
+        for heard in ('serious side effects may include pancreatitis',
+                      'free shipping on every order', 'percent off this weekend'):
+            self.assertTrue(self._fed(heard).confirms_strongly(), heard)
+
+    def test_two_loose_markers_in_one_transcript_are_enough(self):
+        self.assertTrue(self._fed('introducing the all new model, coming soon').confirms_strongly())
+
+    def test_the_test_corpus_ads_still_confirm_strongly(self):
+        import json
+        corpus = json.loads((REPO / 'tests' / 'asr_corpus' / 'CORPUS.json').read_text())
+        for clip in corpus:
+            m = self._fed(clip['text_input'])
+            want = clip['expected_min_hits'] > 0
+            self.assertEqual(m.confirms_strongly(), want, clip['file'])
+
+    def test_unknown_when_off(self):
+        m = self._make()
+        m._record_result('ok', 'free shipping', 0.5)
+        self.assertFalse(m.confirms_strongly())        # not running
+
+
+class TestBareAdNeedsStrongSound(unittest.TestCase):
+    """The weak on-screen ad words take strong ASR, d1 or a strong keyword."""
+
+    def _m(self, strong):
+        m = TestBareAdNeedsCorroboration._m(self)
+        m.asr.confirms_strongly.return_value = strong
+        m.asr.verdict.return_value = 'confirm'          # one sung marker
+        return m
+
+    def test_one_sung_marker_does_not_corroborate(self):
+        for kws in (['ad'], ['ad word in text'], ['ad countdown (unspaced)'],
+                    ['ad', 'ad word in text']):
+            self.assertTrue(self._m(False)._bare_ad_uncorroborated(kws, False), kws)
+
+    def test_strong_sound_corroborates(self):
+        self.assertFalse(self._m(True)._bare_ad_uncorroborated(['ad countdown (unspaced)'], False))
+
+    def test_unspaced_countdown_with_d1_blocks(self):
+        """Hulu "AD10" (2026-12-21 04:22): d1 said ad at 100%."""
+        m = TestBareAdNeedsCorroboration._m(self, d1=True)
+        self.assertFalse(m._bare_ad_uncorroborated(['ad countdown (unspaced)'], False))
+
+    def test_asr_failure_means_no_corroboration(self):
+        m = self._m(False)
+        m.asr.confirms_strongly.side_effect = RuntimeError('worker gone')
+        self.assertTrue(m._bare_ad_uncorroborated(['ad'], False))
+
+
+class TestSilentAdPlayerUI(unittest.TestCase):
+    """'No Blocking Without Sound' gives way to the ad player's own controls.
+
+    minus 2026-12-20 12:58 and 12-21 13:57: a muted ad with "Skip in" and
+    "Send to phone" on screen stayed unblocked for 11 s.
+    """
+
+    def _start(self, ui_age):
+        m = TestDecisionEngineASRGate._make_minus(self, asr_verdict='unknown')
+        m.audio.seconds_since_audible = MagicMock(return_value=60.0)
+        m._system_settings = {}
+        m.ocr_ad_detected = True
+        if ui_age is not None:
+            m.last_ad_player_ui_time = time.time() - ui_age
+        m._update_blocking_state()
+        return m
+
+    def test_silent_ad_with_player_controls_blocks(self):
+        self.assertTrue(self._start(ui_age=1.0).ad_detected)
+
+    def test_old_player_read_does_not_count(self):
+        self.assertFalse(self._start(ui_age=30.0).ad_detected)
+
+    def test_silent_page_without_player_controls_still_does_not_block(self):
+        self.assertFalse(self._start(ui_age=None).ad_detected)
+
+    def test_player_controls_hold_a_silent_block(self):
+        m = TestOCRTriangulationVeto._make_minus(
+            self, blocking_elapsed=20.0, d1_no_ad_ratio=0.0,
+            asr_verdict='unknown', source='both')
+        m.ocr_ad_detected = True
+        m.audio.seconds_since_audible = MagicMock(return_value=30.0)
+        m._system_settings = {}
+        m._ad_clock_says_playing = lambda now: False
+        m.last_ad_player_ui_time = time.time() - 1.0
+        m._update_blocking_state()
+        self.assertTrue(m.ad_detected)
+
+
+class TestStaticResumeIntoLiveAd(unittest.TestCase):
+    """A still stretch that ends on the next ad keeps the block.
+
+    minus 2026-12-21 03:23-03:40, 4 times: between two Hulu ads the screen
+    held still; when it moved into the next ad the static path cleared the
+    block as stale, and the ad showed for about 1 s until it re-blocked.
+    """
+
+    def _m(self, active, strong_age):
+        import minus as minus_mod
+        m = minus_mod.Minus.__new__(minus_mod.Minus)
+        m.ad_detected = active
+        m.last_strong_ad_time = time.time() - strong_age
+        m.STRONG_AD_HOLD_SECONDS = 5.0
+        return m
+
+    def test_keeps_the_block_when_the_ad_ui_was_just_read(self):
+        self.assertTrue(self._m(True, 1.0)._static_resume_into_live_ad())
+
+    def test_stale_block_is_still_released(self):
+        self.assertFalse(self._m(True, 60.0)._static_resume_into_live_ad())
+
+    def test_nothing_to_keep_without_a_block(self):
+        self.assertFalse(self._m(False, 1.0)._static_resume_into_live_ad())
+
+
+class TestPausedAdFrameSkip(unittest.TestCase):
+    """A paused, silent, unblocked ad stops costing a detector pass per frame.
+
+    Every unchanged frame of an ad was re-read (prev_frame_had_ad), so a
+    paused ad kept OCR and d1 at full rate for its whole pause.
+    """
+
+    def _m(self, quiet=60.0, blocking=False):
+        import minus as minus_mod
+        m = minus_mod.Minus.__new__(minus_mod.Minus)
+        m.ad_detected = blocking
+        m.unchanged_ad_frames = 0
+        m.UNCHANGED_AD_FRAMES_BEFORE_SKIP = 6
+        m.AUDIO_GATE_START_QUIET_S = minus_mod.Minus.AUDIO_GATE_START_QUIET_S
+        m._input_quiet_seconds = lambda: quiet
+        return m
+
+    def _run(self, m, n, changed=False, prev=True):
+        return [m._unchanged_silent_ad('unchanged_ad_frames', changed, prev) for _ in range(n)]
+
+    def test_skips_after_the_threshold(self):
+        m = self._m()
+        out = self._run(m, m.UNCHANGED_AD_FRAMES_BEFORE_SKIP + 2)
+        k = m.UNCHANGED_AD_FRAMES_BEFORE_SKIP
+        self.assertEqual(out, [False] * k + [True, True])
+
+    def test_a_changed_frame_starts_over(self):
+        m = self._m()
+        self._run(m, 10)
+        self.assertFalse(m._unchanged_silent_ad('unchanged_ad_frames', True, True))
+        self.assertEqual(m.unchanged_ad_frames, 0)
+
+    def test_never_while_sound_is_playing_or_unknown(self):
+        for quiet in (0.5, None):
+            m = self._m(quiet=quiet)
+            self.assertFalse(any(self._run(m, 20)), quiet)
+
+    def test_never_during_a_block(self):
+        """A block needs every frame read so it can end on time."""
+        self.assertFalse(any(self._run(self._m(blocking=True), 20)))
+
+    def test_only_for_frames_that_had_an_ad(self):
+        self.assertFalse(any(self._run(self._m(), 20, prev=False)))

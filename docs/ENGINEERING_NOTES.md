@@ -81,6 +81,16 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Streaming-service ads taken for a home screen (Dec 2026).** Home-screen detection needs two home-screen words in a frame. Ads for streaming services name the service and its site ("Hulu on Disney+", "disneyplus.com", "Year in Search ... youtube.com"), so 234 ad frames in 14 days were dropped as "home screen detected" with "Skip in" and "Send to phone" on screen. A frame with the ad player's own controls (`AD_PLAYER_UI_KEYWORD_NAMES`) is now never a home screen and clears the flag. `tests/test_home_screen_vs_ad_player.py`.
 
+**The word "ad" in running text (Dec 2026).** Nine short false blocks in two nights came from "ad" inside other text: subtitles ("a newspaper advertisement", "Los anuncios de esta mañana"), a web page ("No More Waiting, Counters or Ads"), and OCR noise on stage lights (" ad  1", "aD"). The ad-label words (`ad`, `ads`, `advertisement`, `anuncio`, `publicidad`) are the label only in an element of 4 words or fewer, cased `Ad` or `AD`; anything else is reported as `ad word in text`. The countdown rule now needs `Ad`/`AD` and 1-2 digits, and the unspaced form ("AD10", "AD7") is `ad countdown (unspaced)`: Hulu uses it, but so did a music video's graphics. Both are in `BARE_AD_KEYWORD_NAMES`, so they block only when d1, strong ASR or a strong keyword agrees. "One ASR marker" was not enough agreement: the false blocks had a sung "don't wait" or "brand new" in the window. `ASRManager.confirms_strongly()` needs a marker that is rare in songs and talk, or two in one transcript. A replay of 1,205 logged frames moved only the false-block frames. `tests/test_ocr_ad_word_label.py`, `tests/test_ocr_countdown_casing.py`, `tests/test_asr.py::TestConfirmsStrongly`.
+
+**Hulu's timer in its own element (Dec 2026).** Hulu draws "Ad" and the remaining time ("0:27") as two OCR elements, so only a bare `ad` matched, and the strong-keyword rules (the static-screen override, the static resume below) never applied. On a screen of 10 elements or fewer, an element that is exactly "Ad"/"AD" plus one that is a timer is `ad with timestamp (cross-element)`, a strong keyword. 242 frames inside real Hulu blocks gained it in the replay.
+
+**Static resume cleared a live ad (Dec 2026).** When a still stretch ended, the static path treated any block on as stale and cleared it, even when the screen had resumed into the next ad of the pod: the ad showed for about 1 s before it re-blocked (4 times in one Hulu evening, 12-21 03:23-03:40). It now keeps the block when a strong keyword was read in the last 5 s (`Minus._static_resume_into_live_ad`). `tests/test_asr.py::TestStaticResumeIntoLiveAd`.
+
+**Silent ads with the player's controls on screen (Dec 2026).** "No Blocking Without Sound" let a muted ad play unblocked for 11 s with "Skip in" and "Send to phone" on screen (12-20 12:58, 12-21 13:57). No web page draws the ad player's controls (`AD_PLAYER_UI_KEYWORD_NAMES`), so a read of them in the last 5 s exempts an OCR block from the sound gate, at start and mid-block. `tests/test_asr.py::TestSilentAdPlayerUI`.
+
+**A paused ad read at full rate (Dec 2026).** Unchanged frames are skipped, except frames that had an ad, so an unblocked paused ad (silent, so the sound gate keeps it unblocked) was re-read twice a second by OCR and d1 for 27 minutes (12-21 00:55-01:22, SoC at 77 °C). After 6 unchanged silent frames of an ad with no block on, those frames are skipped like any other; a change or any sound resumes reading. `Minus._unchanged_silent_ad`, `tests/test_asr.py::TestPausedAdFrameSkip`.
+
 ## Skipping ads
 
 **Unblock after a skip (Apr–May 2026).** Blocking is removed ~1.5 s after a successful skip instead of waiting for OCR. A 3 s grace (`SKIP_UNBLOCK_GRACE_SECONDS`) stops the skipped ad's end card from re-arming the block; it was 8 s, which delayed the next ad in a pod, and a d1-confirmed detection bypasses it.
@@ -92,6 +102,8 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 **Grace only after a verified skip (Dec 2026).** The 3 s grace started at the press, so a press that missed and paused the ad had its frozen frames counted as no-ad; the block ended over the paused ad ~3 s later, before the 6 s check could keep it (minus 06:31, 09:08: up to 22 s on screen). `last_skip_success_time` is now set by `_unblock_after_skip` once a read shows the ad gone, dated from the press, so a real skip's grace is unchanged. `tests/test_skip_release.py`.
 
 **A skip press paused the next ad (Dec 2026).** The press (select) landed as one ad handed over to the next; the new ad had only "Skip in N", so select paused it. It went silent, "No Blocking Without Sound" ended the block, and the frozen ad stayed on screen (3x in one night). When the ad is still on screen 6 s after a press and the sound stopped after the press, Minus sends one play/pause (`Minus._resume_if_skip_paused`). Only while the block is still on and OCR read the ad in the last 2 s: a press that worked can look like a miss in the silent dark gap before the next ad, when the last OCR texts are still the old ad's. `tests/test_skip_paused_next_ad.py`.
+
+**"Skip I" counted as a countdown (Dec 2026).** `ad_countdown` read "Skip I" as "Skip in" with the digit missing, while `skip_detection` reads it as the ready button. The countdown helpers now leave the ready button out. `tests/test_ad_countdown.py`.
 
 ## OCR, d1 and ASR workers
 
@@ -148,6 +160,10 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 **Session stats never counted ads (Dec 2026).** `/api/autonomous` showed `ads_detected: 0` after three blocks: `record_ad_detected` / `record_ad_skipped` were never called. The detection loop now calls them through `Minus._note_autonomous` while a session is active. `tests/test_autonomous_ad_counters.py`.
 
+**Playback ran on after the session (Dec 2026).** YouTube autoplay kept the session's music going for 78 minutes after the 14:00 end until the Fire TV slept, and the detectors with it. When a session ends on schedule, Minus presses Home, unless the session ended because the TV came on (then the remote is the viewer's) or the source is already asleep. `tests/test_autonomous_session_end.py`.
+
+**Short video ages (Dec 2026).** YouTube now writes a tile's age as "7mo ago" or "4h ago" (215 reads in 14 days, against 11 of "3 years ago"), so a page of tiles wasn't seen as a browse screen. Two or more short ages on screen count as one; a single one can be a playing video's info line. `tests/test_autonomous_session_end.py`.
+
 ## Audio
 
 **Watchdog restart loop (Apr 2026).** HDMI restore built a new pipeline while the old one held the ALSA device; restarts every 3 s. The watchdog now checks whether the device is actually running and cleans up first. A limit on restarts was tried and only hid the problem.
@@ -181,6 +197,10 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 **TV restart, no picture (Apr 2026).** The link reports connected but nothing is sent. A DPMS off/on cycle on every TV reconnect reinitialises the HDMI PHY.
 
 **Display parked while the TV is off (Oct 2026).** Decoding 4K for nobody held the SoC at ~80 °C. After 60 s off the pipeline is torn down, and the retry loop rebuilds it when a TV appears. `tests/test_display_park.py`.
+
+**TV on, Fire TV asleep (Dec 2026).** Turning the TV on doesn't wake a sleeping Fire TV, so the viewer got NO SIGNAL until they found its remote (2 min 16 s, twice). 6 s after the TV comes on, if there is still no input signal and the Fire TV / Google TV doesn't report itself awake, Minus sends Home, as autonomous mode does. `Minus._wake_source_after_tv_on`, `tests/test_tv_on_wake.py`.
+
+**"Audio link DESYNC" when the TV was off (Dec 2026).** With no TV the HDMI jack reads off and the ELD is empty, which the sink-side audio check logged as a desync needing a TV power cycle (4 times). The check is skipped while no HDMI output is connected. `tests/test_hdmi_audio_link_tv_off.py`.
 
 **Source wake in ~2 s (Dec 2026).** NO SIGNAL lingered ~20 s and the console showed between screens. The receiver is polled directly every 0.5 s, kmssinks pass `driver-name=rockchip` (saves 2.3 s each), fbcon is unbound so gaps are black, and restore does one rebuild. Video at 6.6 s. `tests/test_source_wake_fast.py`.
 

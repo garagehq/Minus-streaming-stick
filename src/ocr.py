@@ -245,6 +245,39 @@ class PaddleOCR:
         'patrocinado', 'patroci', 'contenido patrocinado', 'visita al anunciante',
     })
 
+    # Ad words that are only an ad's label when they look like one. In a
+    # sentence or in OCR noise they are just words: a subtitle "...a newspaper
+    # advertisement.", "Los anuncios de esta mañana,", lyrics misread as
+    # "y lovre ad", stage noise " ad  pm d", "aD" (minus, 2026-12-20/21: six
+    # false blocks of 4-8 s). Such a match is reported as AD_WORD_IN_TEXT,
+    # which Minus treats like a bare "Ad": it blocks only if d1, clear ad
+    # speech, or a strong ad keyword agrees.
+    AD_WORDS_NEEDING_A_LABEL = frozenset({'ad', 'ads', 'advertisement',
+                                          'anuncio', 'publicidad'})
+    AD_WORD_IN_TEXT = 'ad word in text'
+    # An "Ad" label is short: Netflix's "Ad 28", YouTube's "Ad · 0:15",
+    # "Ad 1 of 2". Four words is enough for every label form seen.
+    AD_LABEL_MAX_WORDS = 4
+    # A Hulu-style ad timer element: "0:27", "1:44", OCR's "O:09", "o:05".
+    AD_TIMER_ELEMENT_RE = re.compile(r'^[0-9oOlI]{1,2}[:;.][0-9oOlI]{2}$')
+
+    @classmethod
+    def _ad_word_is_a_label(cls, text, keyword):
+        """Does `keyword` in this OCR element read like an ad label?
+
+        A label is capitalised ("Ad", "AD", "Ads", "Advertisement",
+        "Anuncio") and stands in a short element. Lowercase, odd casing
+        ("aD") or a longer run of words is ordinary text.
+        """
+        words = re.findall(r'\w+', text)
+        if len(words) > cls.AD_LABEL_MAX_WORDS:
+            return False
+        for m in re.finditer(r'(?i)(?<![a-z0-9])' + re.escape(keyword) + r'[a-z]*', text):
+            token = m.group(0)
+            if token.isupper() or (token[0].isupper() and token[1:].islower()):
+                return True
+        return False
+
     # Phrases that should NOT trigger ad detection (false positives)
     # These override keyword matches when the full phrase is detected
     AD_EXCLUSIONS = [
@@ -628,6 +661,9 @@ class PaddleOCR:
             for keyword in cls.AD_KEYWORDS_EXACT:
                 keyword_clean = ''.join(c for c in keyword if c.isalnum())
                 if keyword in text_lower or keyword_clean in text_clean:
+                    if (keyword in cls.AD_WORDS_NEEDING_A_LABEL
+                            and not cls._ad_word_is_a_label(text, keyword)):
+                        keyword = cls.AD_WORD_IN_TEXT
                     matched.append((keyword, text))
                     break
 
@@ -636,6 +672,9 @@ class PaddleOCR:
                 # Use word boundary regex
                 pattern = r'\b' + re.escape(keyword) + r'\b'
                 if re.search(pattern, text_lower):
+                    if (keyword in cls.AD_WORDS_NEEDING_A_LABEL
+                            and not cls._ad_word_is_a_label(text, keyword)):
+                        keyword = cls.AD_WORD_IN_TEXT
                     matched.append((keyword, text))
                     break
 
@@ -671,13 +710,20 @@ class PaddleOCR:
                 matched.append(('ad X of Y', text))
 
             # "Ad 10", "Ad 5", "Ad 30" - Netflix/streaming ad countdown timer
-            # Matches "Ad" followed by a number (seconds remaining). Not "aD":
-            # no ad label is cased that way, but OCR misreads are (a gas
-            # station's LED price sign in a music video read "aD88" and
-            # blocked for 5 s on minus, 2026-10-29).
-            if (re.search(r'^ad\s*\d+$', text_lower.strip())
-                    and not text.strip().startswith('aD')):
-                matched.append(('ad countdown', text))
+            # "Ad" followed by the seconds left: a capital A and one or two
+            # digits. No ad label is cased "aD"/"ad" (a gas station's LED
+            # price sign read "aD88", minus 2026-10-29; stage noise read
+            # " ad  1", 2026-12-21) and no ad runs 1957 s ("AD1957" in a
+            # documentary title, 2026-12-19).
+            countdown = re.match(r'^\W*A[dD](\s*)\d{1,2}$', text.strip())
+            if countdown:
+                # Netflix and Hulu space it ("Ad 28"). Unspaced "AD2"/"AD7"
+                # also came out of a music video's flickering graphics with
+                # d1 sure there was no ad (2026-12-21 10:27, two 5-8 s
+                # blocks), while unspaced "AD10" was a real Hulu ad that d1
+                # agreed with. So unspaced needs something to agree.
+                matched.append(('ad countdown' if countdown.group(1)
+                                else 'ad countdown (unspaced)', text))
 
             # "0:30 | Ad", "Ad | 0:30", "Ad 0:30", "Ad0:30", "Ad1:20", "Ado:30" - ad with timestamp
             # OCR common misreads:
@@ -691,6 +737,20 @@ class PaddleOCR:
             has_timestamp = re.search(r'[0-9oOlIi][:;.][0-9oOlIi][0-9oOlIi]', text_lower)
             if has_ad and has_timestamp:
                 matched.append(('ad with timestamp', text))
+
+        # Hulu draws its ad label as two boxes, "Ad" and the time left
+        # ("0:27"), and OCR returns them as separate elements among the
+        # creative's own text. Read that pair as the ad's timer. Before this
+        # it counted only as a bare "Ad", which the static-screen rule does
+        # not trust, so the overlay dropped on every still card between ads
+        # (4x in one evening, 1-6 s each, minus 2026-12-21).
+        if len(all_texts) <= 10 and not any(
+                kw.startswith('ad with timestamp') for kw, _ in matched):
+            elements = [str(t).strip() for t in all_texts]
+            if (any(el in ('Ad', 'AD') for el in elements)
+                    and any(cls.AD_TIMER_ELEMENT_RE.match(el) for el in elements)):
+                matched.append(('ad with timestamp (cross-element)',
+                                ' | '.join(elements)[:50]))
 
         # Cross-element check: "Ad" in one element + timestamp in another (Hulu-style)
         # Only if we haven't already matched and there are few text elements (not noisy OCR)

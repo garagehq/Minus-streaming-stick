@@ -42,12 +42,15 @@ The playback branch is identical with or without the tap, and the tap's queue is
 
 `unknown` always falls back to plain OCR/d1 behaviour. The start veto judges only the last 2.5 s (`MINUS_ASR_VETO_WINDOW_S`), so dialog from before an ad began can't veto the ad.
 
+`ASRManager.confirms_strongly()` is a stricter `confirm`, used only to vouch for a weak on-screen ad word (a lone "ad", an ad word in running text, an unspaced "AD10"). It needs one marker that is rare in songs and talk, or two markers in one transcript. Loose markers ("don't wait", "brand new", "check out", ...: `asr_keywords.LOOSE_ASR_MARKERS`) and brand names count only in pairs, and the same phrase heard in back-to-back windows (a chorus) is still one. `asr_keywords.strong_marker_hits()` does the counting.
+
 ## How the decision engine uses it
 
 | Situation | ASR | Result |
 |---|---|---|
 | OCR sees an ad | confirm | block, label `OCR+ASR` (or `OCR+d1+ASR`) |
 | OCR sees an ad | veto / unknown | block; ASR ignored |
+| OCR sees only a weak ad word (`BARE_AD_KEYWORD_NAMES`), d1 doesn't agree | `confirms_strongly()` | block only if true |
 | d1 alone | confirm | block, label `d1+ASR` |
 | d1 alone, agreement ≥95% and mean confidence ≥0.85 | veto | block; d1 overrules |
 | d1 alone, less sure than that | veto | **no block** |
@@ -64,7 +67,7 @@ The playback branch is identical with or without the tap, and the tap's queue is
 Two settings under Settings → Blocking Optimizations use the input level (measured before the mute, so a block doesn't read as silence):
 
 - **Only Block When There's Sound (picture-only detections)** (`block_requires_audio`, default on). A d1-alone block doesn't start after 3 s below −55 dBFS and ends after 10 s of it, unless the ad's own countdown says it is still running.
-- **No Blocking Without Sound (all ads)** (`block_only_with_sound`, default on). The same rule for every source. While it is on, silent ad cards are not blocked.
+- **No Blocking Without Sound (all ads)** (`block_only_with_sound`, default on). The same rule for every source. While it is on, silent ad cards are not blocked, except while OCR reads the ad player's own controls ("Skip in", "Send to phone", "Visit advertiser"): no web page draws those, so a muted or paused video ad is still blocked.
 
 Unknown audio (no pipeline, no samples) never holds a block back. `MINUS_AUDIO_GATE_START_S`, `MINUS_AUDIO_GATE_STOP_S`, `MINUS_AUDIBLE_DBFS`.
 
