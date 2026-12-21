@@ -2649,7 +2649,7 @@ class Minus:
         Only while a session is active; never lets a stats error reach the
         detection loop.
         """
-        mode = self.autonomous_mode
+        mode = getattr(self, 'autonomous_mode', None)
         try:
             if mode is not None and mode.session_active:
                 getattr(mode, f'record_ad_{what}')()

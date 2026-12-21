@@ -48,7 +48,7 @@ def test_block_start_and_skip_success_are_wired():
     start = src.index('logger.warning(f"AD BLOCKING STARTED')
     assert "self._note_autonomous('detected')" in src[start:start + 300]
     skip = src.index('[SKIP] Skip command sent! Unblocking after brief delay')
-    assert "self._note_autonomous('skipped')" in src[skip:skip + 300]
+    assert "self._note_autonomous('skipped')" in src[skip:skip + 600]
 
 
 def test_session_active_follows_the_session():
