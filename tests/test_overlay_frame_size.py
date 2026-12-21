@@ -46,6 +46,8 @@ def _blocker(w=3840, h=2160):
     b._frame_width, b._frame_height = w, h
     b._preview_w, b._preview_h = int(w * 0.2), int(h * 0.2)
     b._preview_padding = int(h * 0.02)
+    # /state is a second urlopen call; these tests feed /snapshot only.
+    b._ustreamer_online = lambda: None
     return b
 
 

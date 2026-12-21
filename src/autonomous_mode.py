@@ -902,6 +902,8 @@ class AutonomousMode:
                         not self._manual_override or display_busy):
                     # Deactivate (manual override yields only to the display)
                     self._deactivate()
+                    if not display_busy:
+                        self._go_home_after_session()
 
                 if self._active and self._launch_if_pending():
                     # Just launched: let it load before the keepalive looks at it
@@ -994,6 +996,29 @@ class AutonomousMode:
         logger.info(f"[AutonomousMode] Session ENDED after {duration} minutes")
         self._log_event(f"Session ENDED - Duration: {duration}min, Videos: {self.stats.videos_played}, Ads: {self.stats.ads_detected}")
         return True
+
+    def _go_home_after_session(self) -> bool:
+        """The session's window closed with nobody watching: press Home.
+
+        Left alone, the Fire TV kept playing the session's music for an
+        hour or more after it ended (YouTube's autoplay), and kept the
+        detectors and the SoC busy until the device slept (14:00 -> 15:18
+        on 2026-12-21). Home stops playback so the device can go to sleep.
+        Not when the session ended because the TV came on: then someone is
+        watching and the remote is theirs.
+        """
+        ctrl = self._device_controller
+        try:
+            if not ctrl or not ctrl.is_connected():
+                return False
+            if not self._signal_present():
+                return False         # already asleep
+            logger.info("[AutonomousMode] Session over - pressing Home so playback stops")
+            self._log_event("Session ended - Home")
+            return bool(ctrl.send_command('home'))
+        except Exception as e:
+            logger.warning(f"[AutonomousMode] Home after session failed: {e}")
+            return False
 
     def _is_youtube_app(self, app_name: str) -> bool:
         """Check if the app name matches any known YouTube package."""
@@ -1711,6 +1736,13 @@ class AutonomousMode:
         'search',
     ]
 
+    # YouTube now prints a tile's age short: "233K · 7mo ago", "4h ago",
+    # "6y ago" (215 reads in 14 days against 11 of the long "3 years ago").
+    # Two or more on screen is a grid of tiles; one alone can be a playing
+    # video's info line ("875K views · 3d ago"), so it takes two. Without
+    # this a "Watch later" page stalled a session for 2.5 min (2026-12-18).
+    COMPACT_AGE_RE = re.compile(r'\b\d{1,2}\s?(?:y|yr|mo|w|wk|d|h|hr|min)\s?ago\b')
+
     # Keywords that strongly indicate a playing AD (not home screen).
     # When these are present, skip home-screen detection — "Sponsored" tiles
     # on YouTube home will coexist with the keywords above, but during an ad
@@ -1833,6 +1865,12 @@ class AutonomousMode:
                         if keyword in combined:
                             logger.info(f"[AutonomousMode] YouTube home screen detected: '{keyword}'")
                             return True
+
+                    ages = self.COMPACT_AGE_RE.findall(combined)
+                    if len(ages) >= 2:
+                        logger.info(f"[AutonomousMode] YouTube home screen detected: "
+                                    f"video ages {ages[:3]}")
+                        return True
 
             return False
 

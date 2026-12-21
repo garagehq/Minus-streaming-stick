@@ -58,7 +58,7 @@ import time
 from collections import deque
 from typing import Optional
 
-from asr_keywords import count_marker_hits, explain_hits
+from asr_keywords import count_marker_hits, explain_hits, strong_marker_hits
 from asr_worker import ASRProcess, resolve_engine
 
 logger = logging.getLogger(__name__)
@@ -329,7 +329,8 @@ class ASRManager:
                 self.last_transcript = transcript
                 self.last_marker_hits = hits
                 alpha_word_count = len(re.findall(r'[a-z]{2,}', transcript.lower()))
-                self._history.append((now, hits, alpha_word_count))
+                strong = strong_marker_hits(transcript) if hits else 0
+                self._history.append((now, hits, alpha_word_count, strong))
                 if hits > 0:
                     self._last_hit_time = now
                 cutoff = now - self.HISTORY_WINDOW_S
@@ -347,6 +348,27 @@ class ASRManager:
             logger.debug(f"[ASR] inference {status} ({latency:.2f}s)")
 
     # ----- decision API -----
+
+    def confirms_strongly(self, window_s: float = None) -> bool:
+        """Did the last `window_s` (default the 8 s window) sound clearly
+        like an ad? Two or more markers in one transcript, or one that is
+        not common in songs and ordinary speech (asr_keywords.
+        LOOSE_ASR_MARKERS, brand names).
+
+        verdict() says 'confirm' on any single marker; that is right for
+        labelling and holding blocks, but a weak on-screen read (a lone "ad"
+        in noise) needs more than one sung "don't wait" to vouch for it.
+        """
+        if not self.is_running or not self.enabled:
+            return False
+        cutoff = time.time() - (window_s if window_s else self.HISTORY_WINDOW_S)
+        with self._lock:
+            recent = [h for h in self._history if h[0] >= cutoff]
+        # Two markers in one transcript, not one marker heard twice: a
+        # chorus repeats ("brand new" in back-to-back windows, 12:19).
+        most = max((h[1] for h in recent), default=0)
+        strong = sum(h[3] for h in recent if len(h) > 3)
+        return strong >= 1 or most >= 2
 
     def verdict(self, window_s: float = None) -> str:
         """Three-state output: 'confirm' / 'veto' / 'unknown'.

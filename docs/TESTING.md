@@ -121,6 +121,8 @@ production values.
 - All 300+ tests should pass on a clean system
 - Playwright tests require chromium: `python3 -m playwright install chromium`
 
+**Replaying OCR keyword rules against real logs.** Before changing a keyword rule in `PaddleOCR.check_ad_keywords`, run `tools/keyword_replay.py <journal>` on a saved journal (`sudo journalctl -u minus --since -2d -o short-iso`). It runs every logged "All texts" frame through `main`'s rules and the working tree's, and lists the frames whose matches changed, marked inside a long block (≥15 s, nearly always a real ad) or outside one. `--summary` gives counts only; `--base <ref>` compares with another ref. It needs no NPU.
+
 ## Debugging method
 
 **Finding the Root Cause is ESSENTIAL:**

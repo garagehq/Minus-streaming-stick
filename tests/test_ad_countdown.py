@@ -138,8 +138,6 @@ class TestUnreadableSkipDigit(unittest.TestCase):
     """
 
     REAL_FRAMES = [
-        ['Sponsored • Now streaming', 'Send to phone', '90+', 'Skip I',
-         'disneyplus.com', 'The Devil Wears'],
         ['Sponsored · Now streaming', 'Send to phone', 'Skip in',
          'disneyplus.com', 'TheDevilWarsPrada'],
     ]
@@ -147,6 +145,14 @@ class TestUnreadableSkipDigit(unittest.TestCase):
     def test_detects_the_label_on_real_frames(self):
         for f in self.REAL_FRAMES:
             self.assertTrue(has_skip_countdown_label(f), f)
+
+    def test_ready_button_read_as_skip_i_is_not_the_label(self):
+        """"Skip I" / "Skip I(" is the READY button (its skip-next icon read
+        as I), the same rule as skip_detection: not a countdown label."""
+        for f in (['Sponsored • Now streaming', 'Send to phone', '90+', 'Skip I',
+                   'disneyplus.com', 'The Devil Wears'],
+                  ['Sponsored', 'Skip I(', 'doordash.com']):
+            self.assertFalse(has_skip_countdown_label(f), f)
 
     def test_a_readable_digit_takes_precedence(self):
         """When the number IS readable, use it rather than the assumption."""
@@ -564,10 +570,15 @@ class TestCrossElementSkipCountdown(unittest.TestCase):
         self.assertEqual(parse_skip_in(['Skip in', '30']), 30)
 
     def test_candidates_are_ordered_nearest_label_first(self):
-        els = ['Sponsored', 'Send to phone', '49', 'Skip I(', 'doordash.com',
+        els = ['Sponsored', 'Send to phone', '49', 'Skip in', 'doordash.com',
                '5', '29']
         self.assertEqual(parse_skip_in_candidates(els)[0], 49)
         self.assertIn(5, parse_skip_in_candidates(els))
+
+    def test_ready_button_gives_no_candidates(self):
+        """With the ready button ("Skip I(") up there is no skip countdown."""
+        els = ['Sponsored', 'Send to phone', '49', 'Skip I(', 'doordash.com', '5']
+        self.assertEqual(parse_skip_in_candidates(els), [])
 
     def test_label_without_digit_still_reports_no_number(self):
         self.assertIsNone(parse_skip_in(['Sponsored', 'Skip in', 'uber.com']))

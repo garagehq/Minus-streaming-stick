@@ -355,3 +355,37 @@ def explain_hits(transcript: str) -> list:
         if m:
             hits.append(f"{label}:{m.group(0)}")
     return hits
+
+
+# Markers that also turn up in songs and ordinary speech. One of them alone is
+# weak evidence: "don't wait" and "brand new" were sung in two NPR Tiny Desk
+# performances and "iPad" said in a video, and each confirmed a misread "ad" on
+# screen into a false block (minus, 2026-12-21). Brand names (the 'brand'
+# regex) count as loose too. They still count toward 'confirm'; they just
+# can't be the only thing vouching for a weak on-screen read.
+LOOSE_ASR_MARKERS = frozenset({
+    "don't wait", 'dont wait', 'brand new', 'all new', 'all-new', 'new from',
+    'introducing', 'introducing the', 'introducing our', 'check out',
+    'hurry', 'hurry in', 'act now', 'act fast', 'last chance', 'no risk',
+    'guaranteed', 'designed to', 'engineered to', 'proven to',
+    'coming soon', 'this summer', 'this fall', 'this weekend',
+    'near you', 'nationwide', 'on sale', 'in stores', 'switch to',
+    'lower your', 'more info', 'call us', 'text us', 'presented by',
+    'limited edition', 'now available', 'compared to', 'unlike other',
+    'in select', 'once daily', 'once weekly', 'may cause',
+})
+LOOSE_ASR_LABELS = frozenset({'brand'})
+
+
+def strong_marker_hits(transcript: str) -> int:
+    """Distinct markers in `transcript` that are not in LOOSE_ASR_MARKERS
+    (and not a bare brand name). Same gating as count_marker_hits."""
+    hits = 0
+    for hit in explain_hits(transcript):
+        label = hit.split(':', 1)[0] if ':' in hit else None
+        if label in LOOSE_ASR_LABELS:
+            continue
+        if label is None and hit in LOOSE_ASR_MARKERS:
+            continue
+        hits += 1
+    return hits

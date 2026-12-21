@@ -153,7 +153,7 @@ def parse_ad_remaining(texts) -> Optional[int]:
 
 # "Skip in" with the digit missing. OCR drops the countdown number constantly
 # -- measured live on a Disney+ pre-roll, 0 of 36 in-block frames yielded a
-# number while "Skip in" / "Skip I" was plainly on screen. The label alone
+# number while "Skip in" was plainly on screen. The label alone
 # still carries a fact: the skip button is NOT yet available, so the ad is in
 # its unskippable opening phase and is definitely still running. "Skip intro"
 # is a show control and must never match.
@@ -177,11 +177,23 @@ _SKIP_INTRO_RE = re.compile(r's[k]?[i1lI]p[\s|:·,.\-]{0,4}[i1lI]ntro')
 SKIP_LABEL_ASSUMED_S = 5
 
 
+# YouTube's READY button: "Skip" plus a skip-next icon OCR reads as a capital
+# I ("Skip I", "Skip I("). The same rule as skip_detection.check_skip_opportunity
+# (Dec 2026): it means the button is up, so it is not the "Skip in" countdown.
+_READY_SKIP_BUTTON_RE = re.compile(r'[Ss]kip ?I\(?')
+
+
+def _countdown_label_elements(texts):
+    """OCR elements with the ready "Skip I" button left out."""
+    return [str(t) for t in texts
+            if t and not _READY_SKIP_BUTTON_RE.fullmatch(str(t).strip())]
+
+
 def has_skip_countdown_label(texts) -> bool:
     """True when "Skip in" is on screen but its digit was not readable."""
     if not texts:
         return False
-    low = ' '.join(str(t) for t in texts if t).lower()
+    low = ' '.join(_countdown_label_elements(texts)).lower()
     if _SKIP_INTRO_RE.search(low):
         return False
     if parse_skip_in(texts) is not None:
@@ -220,7 +232,7 @@ def _skip_in_cross_element_candidates(texts) -> List[int]:
     """
     if not texts:
         return []
-    elements = [str(t).strip() for t in texts if t and str(t).strip()]
+    elements = [t.strip() for t in _countdown_label_elements(texts) if t.strip()]
     label_at = None
     for i, el in enumerate(elements):
         if _SKIP_LABEL_RE.search(el.lower()):

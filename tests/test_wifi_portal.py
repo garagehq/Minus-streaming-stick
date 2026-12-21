@@ -8,6 +8,7 @@ Usage:
     python3 tests/test_wifi_portal.py
 """
 
+import re
 import json
 import os
 import sys
@@ -624,13 +625,31 @@ class TestWiFiPortalAccessibility(unittest.TestCase):
         self.assertIsNotNone(focused)
 
     def test_sufficient_color_contrast(self):
-        """Text should have sufficient contrast against background."""
-        # Check that primary text color (#e0e0e0) contrasts with bg (#000000)
-        # This is a basic check - actual WCAG testing would need more
-        text_color = self.page.evaluate(
-            'getComputedStyle(document.querySelector(".network-name")).color'
-        )
-        self.assertIn('224', text_color, "Text should have light color for contrast")
+        """Network names meet WCAG AA contrast (4.5:1) against what is behind
+        them. Measured, not tied to a theme: the old check looked for the dark
+        theme's light grey text and failed on the light theme (Dec 2026)."""
+        text, bg = self.page.evaluate("""() => {
+            const el = document.querySelector('.network-name');
+            let b = el, bg = 'rgba(0, 0, 0, 0)';
+            while (b) {
+                const c = getComputedStyle(b).backgroundColor;
+                if (c && c !== 'transparent' && !/rgba\\(.*, 0\\)$/.test(c)) { bg = c; break; }
+                b = b.parentElement;
+            }
+            if (bg === 'rgba(0, 0, 0, 0)') bg = 'rgb(255, 255, 255)';
+            return [getComputedStyle(el).color, bg];
+        }""")
+
+        def luminance(css):
+            r, g, b = [int(float(v)) for v in re.findall(r'[\d.]+', css)[:3]]
+            def ch(v):
+                v /= 255
+                return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+            return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+        hi, lo = sorted((luminance(text), luminance(bg)), reverse=True)
+        ratio = (hi + 0.05) / (lo + 0.05)
+        self.assertGreaterEqual(ratio, 4.5, f"text {text} on {bg}: {ratio:.2f}:1")
 
     def test_touch_targets_minimum_size(self):
         """Touch targets (buttons, network items) should be at least 44x44px."""

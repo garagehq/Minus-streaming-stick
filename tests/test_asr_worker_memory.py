@@ -23,6 +23,7 @@ class _FakeProcess:
 
     def __init__(self, *a, **k):
         self.pid = 0
+        self.exitcode = None   # start() reads it when the worker never comes up
 
     def start(self):
         _FakeProcess.seen = {k: os.environ.get(k) for k in asr_worker.ASRProcess.WORKER_MALLOC_ENV}

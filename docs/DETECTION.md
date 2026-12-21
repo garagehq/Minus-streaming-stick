@@ -99,7 +99,11 @@ Combined misreads are also handled (e.g., "Adl;lo" for "Ad1:10"). The timestamp 
 The pattern lives in one place: `PaddleOCR.check_ad_keywords` in `src/ocr.py`. `OCRProcess` (what production calls) delegates to it. There used to be a second copy in `src/ocr_worker.py` that drifted stale twice; see *OCR worker keyword-pattern drift* in [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md).
 
 **Ad-keyword policy:**
-- Bare `Ad` / `Ads` at a word boundary triggers blocking. Past false positives from words like `Loading`, `reading`, `Adobe` are handled via the word-boundary regex (`\bad\b` / `\bads\b`) and the `AD_EXCLUSIONS` list — bare `Ad` inside a longer word will not match.
+- Bare `Ad` / `Ads` at a word boundary is a match. Past false positives from words like `Loading`, `reading`, `Adobe` are handled via the word-boundary regex (`\bad\b` / `\bads\b`) and the `AD_EXCLUSIONS` list — bare `Ad` inside a longer word will not match.
+- The ad-label words (`ad`, `ads`, `advertisement`, `anuncio`, `publicidad`) count as the label only in an element of 4 words or fewer, cased `Ad` or `AD`. Anywhere else (a subtitle, a lyric, a page, OCR noise) the match is `ad word in text`.
+- The countdown is `Ad`/`AD` + 1-2 digits. Spaced ("Ad 28") it is `ad countdown`, a strong keyword; unspaced ("AD10") it is `ad countdown (unspaced)`.
+- `ad`, `ads`, `ad word in text` and `ad countdown (unspaced)` are `BARE_AD_KEYWORD_NAMES`: a frame with only these blocks when d1 agrees, ASR `confirms_strongly()` (see [ASR.md](ASR.md)), or a strong keyword was read in the last 5 s.
+- Hulu draws "Ad" and its timer ("0:27") as separate elements. On a screen of 10 elements or fewer, an element that is exactly `Ad`/`AD` plus a timer element is `ad with timestamp (cross-element)`, a strong keyword.
 - `Visit advertiser` (YouTube pre-roll CTA) is treated as an exact ad keyword.
 
 **Fuzzy "Skip Intro" exclusion:**
