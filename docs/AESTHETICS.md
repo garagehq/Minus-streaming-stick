@@ -2,54 +2,57 @@
 
 ## Design Philosophy
 
-**Theme:** Hacker/Terminal aesthetic inspired by Mr. Robot
-**Mood:** Dark, technical, purposeful, slightly retro-futuristic
+**Theme:** a paper terminal. Warm off-white paper, ink text, monospace type, a faint graph-paper grid. It should feel like a well-made instrument, not a hacker movie: welcoming first, technical on closer look.
+
+**What carries the "terminal" feel:** the typefaces (VT323 for display, IBM Plex Mono for everything else), uppercase tracked headings, the blinking cursor after the logo, and the grid. Not neon, not glow.
+
+**The TV stays dark.** The boot splash, INITIALIZING, NO SIGNAL and the blocking overlay keep their black background: a full white screen in a dark room is unpleasant, and NO SIGNAL has to be kind to OLEDs.
 
 ## Color Palette
 
-### Dark Mode (Default)
+### Light (default)
 
 | Color | Hex | Usage |
 |-------|-----|-------|
-| **Background** | `#000000` | Primary background (pure black) |
-| **Card Background** | `#0d0d0d` | Section/card backgrounds |
-| **Secondary Background** | `#0a0a0a` | Nested elements, inputs |
-| **Matrix Green** | `#00ff41` | Primary accent, success states, active elements |
-| **Danger Red** | `#ff0040` | Blocking state, errors, destructive actions |
-| **Purple** | `#a855f7` | d1 indicators, vocabulary highlights |
-| **Warning Yellow** | `#ffcc00` | Paused state, warnings |
-| **Text Primary** | `#e0e0e0` | Main text |
-| **Text Secondary** | `#707070` | Labels, secondary info |
-| **Text Muted** | `#505050` | Disabled, timestamps |
-| **Border** | `#1a1a1a` | Default borders |
-| **Border Highlight** | `#333333` | Hover/focus borders |
+| **Paper** | `#f6f4ef` | Page background |
+| **Card** | `#ffffff` | Sections |
+| **Inset** | `#fbfaf7`, `#ebe8e1` | Nested elements, inputs, slider tracks |
+| **Ink** | `#1d1d1f` | Text, headings, the active tab |
+| **Text Secondary** | `#6b6a66` | Labels |
+| **Text Muted** | `#9c9a94` | Help text, timestamps |
+| **Border** | `#e7e3da` / `#d3cec3` | Hairlines / hover |
 
-### Light Mode
+Cards have 12 px corners and a soft shadow; buttons and inputs 8 px. No glows or text shadows.
 
-| Color | Hex | Usage |
-|-------|-----|-------|
-| **Background** | `#f5f5f5` | Primary background (off-white) |
-| **Card Background** | `#ffffff` | Section/card backgrounds |
-| **Secondary Background** | `#ffffff` | Nested elements, inputs |
-| **Accent Green** | `#00aa2e` | Primary accent (darker for readability) |
-| **Danger Red** | `#cc0033` | Blocking state, errors |
-| **Purple** | `#9333ea` | d1 indicators, vocabulary highlights |
-| **Warning Yellow** | `#cc9900` | Paused state, warnings |
-| **Text Primary** | `#1a1a1a` | Main text (dark) |
-| **Text Secondary** | `#666666` | Labels, secondary info |
-| **Text Muted** | `#999999` | Disabled, timestamps |
-| **Border** | `#e0e0e0` | Default borders |
-| **Border Highlight** | `#cccccc` | Hover/focus borders |
+### State colours (shared with the LED strip)
 
-### Theme Toggle
+One set of colours means the same thing on the box's LED strip, in the header strip of the web UI, and on the status card, footer and live-picture frame. They are CSS variables (`--st-*`) in `src/static/style.css`.
 
-The web UI includes a theme toggle button in the header (moon/sun icon):
-- **Default**: Dark mode
-- **Persistence**: User preference saved to localStorage
-- **Toggle**: Click the moon (dark) or sun (light) icon to switch
-- **Transition**: Smooth 0.3s transitions between themes
+| State | Light | Dark | LED strip | Motion |
+|-------|-------|------|-----------|--------|
+| Watching (`idle`) | `#1f9d57` | `#00ff41` | green | solid |
+| Blocking | `#e5484d` | `#ff0040` | red | an eye gliding end to end |
+| Paused | `#d99a00` | `#ffcc00` | yellow | two bars, a pause sign |
+| No signal | `#e8850c` | `#f5a623` | amber | slow breathing |
+| Autonomous | `#2f6fed` | `#4c8dff` | blue | slow breathing |
+| Wi-Fi setup | `#0e9fb5` | `#22d3ee` | cyan | ripple from the centre |
+| Updating | `#8457e8` | `#a855f7` | purple | bar filling left to right |
+| Starting | `#8e8c86` | `#e0e0e0` | white | comet |
+| Error | `#e5484d` | `#ff0040` | red | fast blink |
 
-**Note**: The log viewer and terminal-style outputs remain dark even in light mode for readability.
+Green is also the general accent (toggles, primary buttons). Red is otherwise reserved for the logo's cursor and destructive actions. The Wi-Fi setup page uses cyan as its accent for the same reason.
+
+**The header strip.** Eight dots in the header mirror the strip on the box: same state, same colour, same animation (`.led-strip` in `style.css`; the renderers it copies are in `src/status_led_controller.py`). It shows the box's state even when the real LEDs are dark because the TV is off.
+
+### Dark (optional)
+
+The original black terminal theme is kept behind the sun/moon button in the header: black background, matrix green `#00ff41`, red `#ff0040`, square corners, scanlines. The choice is saved in the browser (`localStorage.theme`).
+
+The log viewer stays dark in both themes.
+
+### Names shown to people
+
+The three detectors are shown as **Text** (OCR), **Sound** (ASR) and **Vision** (d1), for example `Blocking (Text + Vision + Sound)`. Code, API keys and logs keep `ocr` / `asr` / `d1`.
 
 ## Typography
 
@@ -246,30 +249,6 @@ red glow; a blinking Matrix Green (`#00ff41`) block cursor. Art is rendered by
 | **INITIALIZING** | MINUS logo (150 px); INITIALIZING (VT323 170 px, soft white glow) + cursor; status lines `[ OK ] name  detail` (Plex Mono 30 px; OK green, `..` yellow, OFF dim, FAIL red) | cursor blink 1 Hz |
 | **NO SIGNAL** | MINUS wordmark top left; NO SIGNAL (VT323 250 px, red glow), `> waiting for HDMI input` + cursor, a dim hint line | the block bounces DVD-style (120/80 px/s); CRT roll bar every 8 s; 1 s glitch on a corner hit |
 
-## State Colors Summary
-
-### Dark Mode
-| State | Primary Color | Background Tint |
-|-------|--------------|-----------------|
-| Normal/Monitoring | Green `#00ff41` | None |
-| Blocking | Red `#ff0040` | `rgba(255, 0, 64, 0.1)` |
-| Paused | Yellow `#ffcc00` | `rgba(255, 204, 0, 0.05)` |
-| d1 Active | Purple `#a855f7` | `rgba(168, 85, 247, 0.1)` |
-| Error | Red `#ff0040` | None |
-| Loading | Green (pulsing) | None |
-
-### Light Mode
-| State | Primary Color | Background Tint |
-|-------|--------------|-----------------|
-| Normal/Monitoring | Green `#00aa2e` | None |
-| Blocking | Red `#cc0033` | `rgba(204, 0, 51, 0.1)` |
-| Paused | Yellow `#cc9900` | `rgba(204, 153, 0, 0.05)` |
-| d1 Active | Purple `#9333ea` | `rgba(147, 51, 234, 0.1)` |
-| Error | Red `#cc0033` | None |
-| Loading | Green (pulsing) | None |
-
-*Note: Light mode uses darker accent colors for better contrast on light backgrounds.*
-
 ## Responsive Considerations
 
 - Mobile: Stack elements vertically, larger touch targets
@@ -280,5 +259,5 @@ red glow; a blinking Matrix Green (`#00ff41`) block cursor. Art is rendered by
 
 - High contrast between text and backgrounds
 - Status not conveyed by color alone (also text/icons)
-- Animations can be reduced if needed
+- The header strip stops animating under `prefers-reduced-motion`
 - Minimum text size: 14px for body, larger for TV overlays

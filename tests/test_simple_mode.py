@@ -29,7 +29,7 @@ def test_blocking_header_plain_without_debug(source):
 
 
 def test_blocking_header_names_detectors_with_debug():
-    assert _blocker(True)._get_blocking_text('both+asr').startswith('[ BLOCKING // OCR+D1+ASR ]')
+    assert _blocker(True)._get_blocking_text('both+asr').startswith('[ BLOCKING // TEXT+VISION+SOUND ]')
 
 
 def _minus(debug):

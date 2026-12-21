@@ -1,69 +1,112 @@
-/* Minus Web UI - Hacker Theme (Mr. Robot Aesthetic) */
+/* Minus Web UI
+   Light "paper terminal" theme by default: warm paper, ink text, monospace
+   type. The dark terminal theme is kept as an option ([data-theme="dark"]).
+   State colours match the status LED strip (docs/STATUS_LEDS.md). */
 
 /* Google Fonts */
 @import url('https://fonts.googleapis.com/css2?family=VT323&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
 :root {
-    /* Dark theme (default) */
+    /* Paper */
+    --bg-primary: #f6f4ef;
+    --bg-secondary: #fbfaf7;
+    --bg-tertiary: #ebe8e1;
+    --bg-card: #ffffff;
+    --bg-card-hover: #faf9f6;
+    --text-primary: #1d1d1f;
+    --text-secondary: #6b6a66;
+    --text-muted: #9c9a94;
+    --heading: #1d1d1f;
+    --border: #e7e3da;
+    --border-highlight: #d3cec3;
+
+    /* State colours: the same meanings as the LED strip on the box */
+    --st-idle: #1f9d57;          /* green: watching */
+    --st-blocking: #e5484d;      /* red: blocking an ad */
+    --st-paused: #d99a00;        /* yellow: paused */
+    --st-no-signal: #e8850c;     /* amber: no HDMI input */
+    --st-autonomous: #2f6fed;    /* blue: autonomous mode */
+    --st-wifi: #0e9fb5;          /* cyan: Wi-Fi setup */
+    --st-updating: #8457e8;      /* purple: updating */
+    --st-initializing: #8e8c86;  /* white on the strip; grey on paper */
+    --st-off: #cfcbc2;
+
+    --accent: var(--st-idle);
+    --accent-dim: #17824a;
+    --accent-rgb: 31, 157, 87;
+    --success: var(--st-idle);
+    --warning: #b98300;
+    --warning-rgb: 217, 154, 0;
+    --danger: var(--st-blocking);
+    --danger-rgb: 229, 72, 77;
+    --purple: var(--st-updating);
+    --purple-rgb: 132, 87, 232;
+    --red: var(--st-blocking);
+    --green: var(--st-idle);
+    --orange: var(--st-no-signal);
+    --on-accent: #ffffff;
+    --state: var(--st-initializing);
+
+    /* Fonts */
+    --font-display: 'VT323', monospace;
+    --font-body: 'IBM Plex Mono', monospace;
+    --font-mono: 'IBM Plex Mono', monospace;
+
+    /* Shape */
+    --radius: 12px;
+    --radius-sm: 8px;
+    --shadow: 0 1px 2px rgba(60, 50, 30, 0.04), 0 4px 16px rgba(60, 50, 30, 0.05);
+
+    /* Theme-specific */
+    --grid-color: rgba(60, 50, 30, 0.045);
+    --scanline-opacity: 0;
+    --logo-gradient: linear-gradient(90deg, #1d1d1f 0%, #1d1d1f 100%);
+    --cursor-color: var(--st-blocking);
+    --modal-bg: rgba(246, 244, 239, 0.92);
+    --scrollbar-track: var(--bg-tertiary);
+    --scrollbar-thumb: var(--border-highlight);
+}
+
+/* Dark terminal theme (optional) */
+[data-theme="dark"] {
     --bg-primary: #000000;
     --bg-secondary: #0a0a0a;
+    --bg-tertiary: #1a1a1a;
     --bg-card: #0d0d0d;
     --bg-card-hover: #141414;
     --text-primary: #e0e0e0;
     --text-secondary: #707070;
     --text-muted: #505050;
-    --accent: #00ff41;          /* Matrix green */
-    --accent-dim: #00cc33;
-    --success: #00ff41;
-    --warning: #ffcc00;
-    --danger: #ff0040;
+    --heading: #ffffff;
     --border: #1a1a1a;
     --border-highlight: #333333;
-    --purple: #a855f7;
-    --red: #ff0040;
-    --green: #00ff41;
-    --orange: #f5a623;
 
-    /* Fonts */
-    --font-display: 'VT323', monospace;
-    --font-body: 'IBM Plex Mono', monospace;
+    --st-idle: #00ff41;
+    --st-blocking: #ff0040;
+    --st-paused: #ffcc00;
+    --st-no-signal: #f5a623;
+    --st-autonomous: #4c8dff;
+    --st-wifi: #22d3ee;
+    --st-updating: #a855f7;
+    --st-initializing: #e0e0e0;
+    --st-off: #2a2a2a;
 
-    /* Theme-specific */
-    --grid-color: rgba(0, 255, 65, 0.03);
+    --accent-dim: #00cc33;
+    --accent-rgb: 0, 255, 65;
+    --warning: #ffcc00;
+    --warning-rgb: 255, 204, 0;
+    --danger-rgb: 255, 0, 64;
+    --purple-rgb: 168, 85, 247;
+    --on-accent: #000000;
+
+    --shadow: none;
+    --grid-color: rgba(var(--accent-rgb), 0.03);
     --scanline-opacity: 0.3;
     --logo-gradient: linear-gradient(90deg, #ff0040 0%, #ff6666 50%, #ffffff 100%);
+    --cursor-color: #ffffff;
     --modal-bg: rgba(0, 0, 0, 0.9);
     --scrollbar-track: var(--bg-secondary);
     --scrollbar-thumb: var(--border-highlight);
-}
-
-/* Light theme */
-[data-theme="light"] {
-    --bg-primary: #f5f5f5;
-    --bg-secondary: #ffffff;
-    --bg-card: #ffffff;
-    --bg-card-hover: #fafafa;
-    --text-primary: #1a1a1a;
-    --text-secondary: #666666;
-    --text-muted: #999999;
-    --accent: #00aa2e;          /* Darker green for light bg */
-    --accent-dim: #008822;
-    --success: #00aa2e;
-    --warning: #cc9900;
-    --danger: #cc0033;
-    --border: #e0e0e0;
-    --border-highlight: #cccccc;
-    --purple: #9333ea;
-    --red: #cc0033;
-    --green: #00aa2e;
-
-    /* Theme-specific */
-    --grid-color: rgba(0, 170, 46, 0.05);
-    --scanline-opacity: 0;
-    --logo-gradient: linear-gradient(90deg, #cc0033 0%, #ff4466 50%, #1a1a1a 100%);
-    --modal-bg: rgba(255, 255, 255, 0.95);
-    --scrollbar-track: #e0e0e0;
-    --scrollbar-thumb: #cccccc;
 }
 
 * {
@@ -139,7 +182,7 @@ header h1 {
 
 header h1 .cursor {
     background: none;
-    -webkit-text-fill-color: #ffffff;
+    -webkit-text-fill-color: var(--cursor-color);
     animation: cursor-blink 1s step-end infinite;
 }
 
@@ -224,12 +267,12 @@ header h1 .cursor {
 
 .tab-nav-btn:hover {
     color: var(--text-primary);
-    background: rgba(0, 255, 65, 0.05);
+    background: rgba(var(--accent-rgb), 0.05);
 }
 
 .tab-nav-btn.active {
     background: var(--accent);
-    color: #000000;
+    color: var(--on-accent);
     text-shadow: none;
 }
 
@@ -249,7 +292,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
     font-family: var(--font-display);
     font-size: 1.5rem;
     font-weight: 400;
-    color: #ffffff;
+    color: var(--heading);
     text-transform: uppercase;
     letter-spacing: 0.1em;
     margin-bottom: 0.75rem;
@@ -274,12 +317,12 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .video-container.blocking {
     border-color: var(--danger);
-    box-shadow: 0 0 20px rgba(255, 0, 64, 0.4), inset 0 0 30px rgba(255, 0, 64, 0.1);
+    box-shadow: 0 0 20px rgba(var(--danger-rgb), 0.4), inset 0 0 30px rgba(var(--danger-rgb), 0.1);
 }
 
 .video-container.paused {
     border-color: var(--warning);
-    box-shadow: 0 0 15px rgba(255, 204, 0, 0.3);
+    box-shadow: 0 0 15px rgba(var(--warning-rgb), 0.3);
 }
 
 .video-container img {
@@ -338,7 +381,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
     position: absolute;
     top: 10px;
     left: 10px;
-    background: rgba(255, 0, 64, 0.9);
+    background: rgba(var(--danger-rgb), 0.9);
     color: white;
     padding: 0.25rem 0.5rem;
     font-family: var(--font-display);
@@ -355,7 +398,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
     position: absolute;
     top: 10px;
     right: 60px;
-    background: rgba(255, 204, 0, 0.9);
+    background: rgba(var(--warning-rgb), 0.9);
     color: #000;
     padding: 0.25rem 0.5rem;
     font-family: var(--font-display);
@@ -391,7 +434,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .fullscreen-btn:hover {
     background: var(--accent);
-    color: #000;
+    color: var(--on-accent);
     border-color: var(--accent);
 }
 
@@ -409,7 +452,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 .network-section:hover, .adb-section:hover, .service-section:hover,
 .logs-section:hover, .debug-snapshots-section:hover {
     border-color: var(--border-highlight);
-    box-shadow: 0 0 15px rgba(0, 255, 65, 0.05);
+    box-shadow: 0 0 15px rgba(var(--accent-rgb), 0.05);
 }
 
 /* ==================== STATUS SECTION ==================== */
@@ -436,17 +479,17 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .blocking-status.blocking {
     border-left: 3px solid var(--danger);
-    background: rgba(255, 0, 64, 0.1);
+    background: rgba(var(--danger-rgb), 0.1);
     animation: blocking-pulse 1s infinite;
 }
 
 @keyframes blocking-pulse {
     0%, 100% {
-        background: rgba(255, 0, 64, 0.1);
+        background: rgba(var(--danger-rgb), 0.1);
         border-left-color: var(--danger);
     }
     50% {
-        background: rgba(255, 0, 64, 0.2);
+        background: rgba(var(--danger-rgb), 0.2);
         border-left-color: #ff4d6d;
     }
 }
@@ -464,7 +507,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .blocking-status.paused {
     border-left: 3px solid var(--warning);
-    background: rgba(255, 204, 0, 0.05);
+    background: rgba(var(--warning-rgb), 0.05);
 }
 
 .status-label {
@@ -514,17 +557,17 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
     font-family: var(--font-display);
     font-size: 1.4rem;
     color: var(--accent);
-    text-shadow: 0 0 8px rgba(0, 255, 65, 0.4);
+    text-shadow: 0 0 8px rgba(var(--accent-rgb), 0.4);
 }
 
 .stat:nth-child(2) .stat-value {
     color: var(--danger);
-    text-shadow: 0 0 8px rgba(255, 0, 64, 0.4);
+    text-shadow: 0 0 8px rgba(var(--danger-rgb), 0.4);
 }
 
 .stat:nth-child(3) .stat-value {
     color: var(--purple);
-    text-shadow: 0 0 8px rgba(168, 85, 247, 0.4);
+    text-shadow: 0 0 8px rgba(var(--purple-rgb), 0.4);
 }
 
 /* Dual FPS display (capture | display) */
@@ -565,7 +608,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 .fps-display .fps-num,
 .fps-display .fps-label {
     color: var(--accent);
-    text-shadow: 0 0 6px rgba(0, 255, 65, 0.4);
+    text-shadow: 0 0 6px rgba(var(--accent-rgb), 0.4);
 }
 
 .fps-divider {
@@ -599,7 +642,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
     font-size: 2rem;
     color: var(--purple);
     margin-bottom: 0.25rem;
-    text-shadow: 0 0 10px rgba(168, 85, 247, 0.5);
+    text-shadow: 0 0 10px rgba(var(--purple-rgb), 0.5);
 }
 
 .vocab-pronunciation {
@@ -661,8 +704,8 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .pause-btn:hover, .test-btn:hover {
     background: var(--accent);
-    color: #000;
-    box-shadow: 0 0 15px rgba(0, 255, 65, 0.3);
+    color: var(--on-accent);
+    box-shadow: 0 0 15px rgba(var(--accent-rgb), 0.3);
 }
 
 .pause-btn:active, .test-btn:active {
@@ -677,7 +720,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 .test-btn.stop:hover {
     background: var(--danger);
     color: #fff;
-    box-shadow: 0 0 15px rgba(255, 0, 64, 0.3);
+    box-shadow: 0 0 15px rgba(var(--danger-rgb), 0.3);
 }
 
 .custom-pause-input {
@@ -694,7 +737,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 .custom-pause-input:focus {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 10px rgba(0, 255, 65, 0.2);
+    box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.2);
 }
 
 .pause-btn.custom {
@@ -768,8 +811,8 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .resume-btn:hover {
     background: var(--success);
-    color: #000;
-    box-shadow: 0 0 20px rgba(0, 255, 65, 0.4);
+    color: var(--on-accent);
+    box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.4);
 }
 
 .resume-btn:active {
@@ -887,7 +930,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .remote-btn.nav:hover {
     background: var(--accent);
-    color: #000;
+    color: var(--on-accent);
 }
 
 .remote-btn.select {
@@ -899,7 +942,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 }
 
 .remote-btn.select:hover {
-    box-shadow: 0 0 15px rgba(0, 255, 65, 0.4);
+    box-shadow: 0 0 15px rgba(var(--accent-rgb), 0.4);
 }
 
 /* ==================== INLINE REMOTE (under video feed) ==================== */
@@ -935,12 +978,12 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 }
 
 .connection-badge-sm.connected {
-    background: rgba(0, 255, 65, 0.15);
+    background: rgba(var(--accent-rgb), 0.15);
     color: var(--accent);
 }
 
 .connection-badge-sm.disconnected {
-    background: rgba(255, 0, 64, 0.15);
+    background: rgba(var(--danger-rgb), 0.15);
     color: var(--danger);
 }
 
@@ -1032,7 +1075,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 /* Active state highlight for status-LED state buttons. */
 .remote-btn.active {
     outline: 1px solid var(--matrix-green);
-    background: rgba(0, 255, 0, 0.08);
+    background: rgba(var(--accent-rgb), 0.08);
 }
 
 .inline-remote .remote-grid.compact .remote-btn {
@@ -1142,23 +1185,23 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 .detection-source.ocr {
     border: 1px solid var(--accent);
     color: var(--accent);
-    background: rgba(0, 255, 65, 0.1);
-    text-shadow: 0 0 5px rgba(0, 255, 65, 0.5);
+    background: rgba(var(--accent-rgb), 0.1);
+    text-shadow: 0 0 5px rgba(var(--accent-rgb), 0.5);
 }
 
 .detection-source.d1,
 .detection-source.d1 {
     border: 1px solid var(--purple);
     color: var(--purple);
-    background: rgba(168, 85, 247, 0.1);
-    text-shadow: 0 0 5px rgba(168, 85, 247, 0.5);
+    background: rgba(var(--purple-rgb), 0.1);
+    text-shadow: 0 0 5px rgba(var(--purple-rgb), 0.5);
 }
 
 .detection-source.both {
     border: 1px solid var(--danger);
     color: var(--danger);
-    background: rgba(255, 0, 64, 0.1);
-    text-shadow: 0 0 5px rgba(255, 0, 64, 0.5);
+    background: rgba(var(--danger-rgb), 0.1);
+    text-shadow: 0 0 5px rgba(var(--danger-rgb), 0.5);
 }
 
 .detection-text {
@@ -1309,7 +1352,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .debug-btn:hover:not(:disabled) {
     background: var(--purple);
-    color: #000;
+    color: var(--on-accent);
 }
 
 .debug-btn:disabled {
@@ -1465,7 +1508,7 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 
 .small-btn.danger:hover {
     background: var(--danger);
-    color: #000;
+    color: var(--on-accent);
 }
 
 /* Log Viewer Modal */
@@ -1646,8 +1689,8 @@ section h2, .firetv-header h2, .apps-section h2, .network-section h2,
 .file-picker-btn:hover,
 .photo-upload-btn:hover {
     background: var(--accent);
-    color: #000;
-    box-shadow: 0 0 15px rgba(0, 255, 65, 0.3);
+    color: var(--on-accent);
+    box-shadow: 0 0 15px rgba(var(--accent-rgb), 0.3);
 }
 
 .file-picker-btn:active,
@@ -2096,7 +2139,7 @@ input:checked + .toggle-slider:before {
     border: 1px solid var(--accent);
     padding: 1rem;
     z-index: 100;
-    box-shadow: 0 0 20px rgba(0, 255, 65, 0.2);
+    box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.2);
 }
 
 .shortcuts-help h3 {
@@ -2172,7 +2215,7 @@ input:checked + .toggle-slider:before {
 .modal-input:focus {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 10px rgba(0, 255, 65, 0.2);
+    box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.2);
 }
 
 .modal-buttons {
@@ -2208,7 +2251,7 @@ input:checked + .toggle-slider:before {
 
 .modal-btn.confirm:hover {
     background: var(--accent);
-    color: #000;
+    color: var(--on-accent);
 }
 
 /* ==================== PAGINATION ==================== */
@@ -2518,7 +2561,7 @@ input:checked + .toggle-slider:before {
 /* Selection styling */
 ::selection {
     background: var(--accent);
-    color: #000;
+    color: var(--on-accent);
 }
 
 /* ==================== SYSTEM FOOTER ==================== */
@@ -2593,55 +2636,51 @@ input:checked + .toggle-slider:before {
 }
 
 /* Light theme specific adjustments */
-[data-theme="light"] .video-container {
+html:not([data-theme="dark"]) .video-container {
     border-color: var(--border);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
-[data-theme="light"] .logs-content {
+html:not([data-theme="dark"]) .logs-content {
     background: #1a1a1a;
     color: #00ff41;
 }
 
-[data-theme="light"] .log-viewer {
+html:not([data-theme="dark"]) .log-viewer {
     background: #1a1a1a;
     color: #00ff41;
 }
 
-[data-theme="light"] .remote-grid {
+html:not([data-theme="dark"]) .remote-grid {
     background: linear-gradient(145deg, #f0f0f0 0%, #e5e5e5 100%);
 }
 
-[data-theme="light"] .stat-value {
+html:not([data-theme="dark"]) .stat-value {
     text-shadow: none;
 }
 
-[data-theme="light"] .detection-source.ocr {
+html:not([data-theme="dark"]) .detection-source.ocr {
     text-shadow: none;
 }
 
-[data-theme="light"] .detection-source.d1,
-[data-theme="light"] .detection-source.d1 {
+html:not([data-theme="dark"]) .detection-source.d1,
+html:not([data-theme="dark"]) .detection-source.d1 {
     text-shadow: none;
 }
 
-[data-theme="light"] .detection-source.both {
+html:not([data-theme="dark"]) .detection-source.both {
     text-shadow: none;
 }
 
-[data-theme="light"] .vocab-word {
+html:not([data-theme="dark"]) .vocab-word {
     text-shadow: none;
 }
 
-[data-theme="light"] header h1 .cursor {
-    -webkit-text-fill-color: #1a1a1a;
-}
-
-[data-theme="light"] .shortcuts-help {
+html:not([data-theme="dark"]) .shortcuts-help {
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
 }
 
-[data-theme="light"] .modal-content {
+html:not([data-theme="dark"]) .modal-content {
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
 }
 
@@ -2948,12 +2987,12 @@ input:checked + .toggle-slider:before {
 
 /* Glow effects */
 .review-card.glow-right {
-    box-shadow: 0 0 25px rgba(0, 255, 65, 0.3), 0 4px 20px rgba(0, 0, 0, 0.5);
-    border-color: rgba(0, 255, 65, 0.4);
+    box-shadow: 0 0 25px rgba(var(--accent-rgb), 0.3), 0 4px 20px rgba(0, 0, 0, 0.5);
+    border-color: rgba(var(--accent-rgb), 0.4);
 }
 .review-card.glow-left {
-    box-shadow: 0 0 25px rgba(255, 0, 64, 0.3), 0 4px 20px rgba(0, 0, 0, 0.5);
-    border-color: rgba(255, 0, 64, 0.4);
+    box-shadow: 0 0 25px rgba(var(--danger-rgb), 0.3), 0 4px 20px rgba(0, 0, 0, 0.5);
+    border-color: rgba(var(--danger-rgb), 0.4);
 }
 
 /* Fly-out animations - fast for rapid swiping */
@@ -3044,13 +3083,13 @@ input:checked + .toggle-slider:before {
 
 .device-btn:hover {
     border-color: var(--primary);
-    background: rgba(187, 134, 252, 0.1);
+    background: rgba(var(--purple-rgb), 0.1);
 }
 
 .device-btn.selected {
     border-color: var(--green);
-    background: rgba(0, 255, 65, 0.1);
-    box-shadow: 0 0 10px rgba(0, 255, 65, 0.2);
+    background: rgba(var(--accent-rgb), 0.1);
+    box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.2);
 }
 
 .device-icon {
@@ -3107,8 +3146,8 @@ input:checked + .toggle-slider:before {
     justify-content: center;
     min-width: 1.5rem;
     height: 1.5rem;
-    background: var(--primary);
-    color: var(--bg-primary);
+    background: var(--text-primary);
+    color: var(--bg-card);
     border-radius: 50%;
     font-size: 0.75rem;
     font-weight: bold;
@@ -3137,7 +3176,7 @@ input:checked + .toggle-slider:before {
 
 .scan-result:hover {
     border-color: var(--green);
-    background: rgba(0, 255, 65, 0.1);
+    background: rgba(var(--accent-rgb), 0.1);
 }
 
 .device-found-name {
@@ -3233,7 +3272,7 @@ input:checked + .toggle-slider:before {
 
 /* Minus Updates (Settings) */
 .updates-list { display: flex; flex-direction: column; gap: 0.5rem; }
-.update-row { border: 1px solid rgba(0, 255, 65, 0.2); padding: 0.5rem 0.75rem; }
+.update-row { border: 1px solid rgba(var(--accent-rgb), 0.2); padding: 0.5rem 0.75rem; }
 .update-name { font-weight: bold; margin-bottom: 0.25rem; }
 .update-detail { font-size: 0.85rem; opacity: 0.85; line-height: 1.4; word-break: break-word; }
 .update-note { opacity: 0.75; font-style: italic; }
@@ -3246,7 +3285,7 @@ input:checked + .toggle-slider:before {
 .consent-text { color: #d8d8d8; font-size: 0.9rem; line-height: 1.5; text-align: left; margin: 0 0 0.75rem 0; }
 ul.consent-text { margin-left: 1.2rem; }
 #contribute-modal .modal-buttons { margin-top: 1.25rem; }
-[data-theme="light"] .consent-text { color: #222; }
+html:not([data-theme="dark"]) .consent-text { color: #222; }
 
 .av-trim { display: inline-flex; align-items: center; gap: 8px; }
 .av-trim .action-btn { min-width: 36px; padding: 4px 10px; }
@@ -3257,3 +3296,156 @@ ul.consent-text { margin-left: 1.2rem; }
    the plain replacement where there is one. */
 html:not(.debug-mode) .debug-only { display: none !important; }
 html.debug-mode .simple-only { display: none !important; }
+
+/* ==================== STATUS STRIP ====================
+   Eight dots in the header that mirror the LED strip on the box: same
+   colours, same motion (src/status_led_controller.py). --pos is the moving
+   point of an animation, in LED units; each dot's brightness comes from its
+   distance to it. */
+@property --pos { syntax: '<number>'; inherits: true; initial-value: -9; }
+@property --lvl { syntax: '<number>'; inherits: true; initial-value: 1; }
+
+.led-strip {
+    display: flex;
+    gap: 5px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-card);
+    box-shadow: var(--shadow);
+    --state: var(--st-off);
+    --floor: 0.16;
+}
+.led-strip i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--st-off);
+    position: relative;
+}
+.led-strip i::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--state);
+    box-shadow: 0 0 6px var(--state);
+    --d: max(calc(var(--i) - var(--pos)), calc(var(--pos) - var(--i)));
+    opacity: calc(var(--lvl) * max(var(--floor), 1 - var(--d) / 2.6));
+}
+
+/* off / not reachable */
+.led-strip[data-state="off"] i::after, .led-strip[data-state="offline"] i::after { opacity: 0; }
+/* idle: solid green */
+.led-strip[data-state="idle"] { --state: var(--st-idle); }
+.led-strip[data-state="idle"] i::after { opacity: 1; }
+/* initializing: a comet circling left to right */
+.led-strip[data-state="initializing"] { --state: var(--st-initializing); --floor: 0.1; animation: led-comet 1.2s linear infinite; }
+/* blocking: a red eye gliding end to end */
+.led-strip[data-state="blocking"] { --state: var(--st-blocking); --floor: 0; animation: led-eye 1.05s linear infinite alternate; }
+/* paused: two bars, a pause sign */
+.led-strip[data-state="paused"] { --state: var(--st-paused); }
+.led-strip[data-state="paused"] i::after { opacity: 0; }
+.led-strip[data-state="paused"] i:nth-child(2)::after, .led-strip[data-state="paused"] i:nth-child(3)::after,
+.led-strip[data-state="paused"] i:nth-child(6)::after, .led-strip[data-state="paused"] i:nth-child(7)::after { opacity: 1; }
+/* no signal / autonomous: slow breathing that never goes dark */
+.led-strip[data-state="no_signal"] { --state: var(--st-no-signal); }
+.led-strip[data-state="autonomous"] { --state: var(--st-autonomous); }
+.led-strip[data-state="no_signal"] i::after, .led-strip[data-state="autonomous"] i::after { opacity: var(--lvl); }
+.led-strip[data-state="no_signal"], .led-strip[data-state="autonomous"] { animation: led-breathe 4s ease-in-out infinite; }
+/* wifi setup: a ripple from the centre outwards */
+.led-strip[data-state="wifi_setup"] { --state: var(--st-wifi); --floor: 0.12; animation: led-ripple 1.6s linear infinite; }
+.led-strip[data-state="wifi_setup"] i::after {
+    --c: max(calc(var(--i) - 3.5), calc(3.5 - var(--i)));
+    --d: max(calc(var(--c) - var(--pos)), calc(var(--pos) - var(--c)));
+    opacity: max(var(--floor), 1 - var(--d) / 1.5);
+}
+/* updating: a bar filling left to right */
+.led-strip[data-state="updating"] { --state: var(--st-updating); animation: led-fill 2.4s linear infinite; }
+.led-strip[data-state="updating"] i::after { opacity: calc(var(--lvl) * clamp(0.1, var(--pos) - var(--i), 1)); }
+/* error: fast blink */
+.led-strip[data-state="error"] { --state: var(--st-blocking); animation: led-blink 0.5s steps(1) infinite; }
+.led-strip[data-state="error"] i::after { opacity: var(--lvl); }
+
+@keyframes led-comet { from { --pos: -1; } to { --pos: 9; } }
+@keyframes led-eye { from { --pos: 0; } to { --pos: 7; } }
+@keyframes led-breathe { 0%, 100% { --lvl: 0.25; } 50% { --lvl: 1; } }
+@keyframes led-ripple { from { --pos: -0.5; } to { --pos: 5; } }
+@keyframes led-fill { 0% { --pos: 0; --lvl: 1; } 67% { --pos: 8; --lvl: 1; } 79% { --pos: 8; --lvl: 1; } 100% { --pos: 8; --lvl: 0.1; } }
+@keyframes led-blink { 0% { --lvl: 1; } 50% { --lvl: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .led-strip { animation: none !important; --pos: 3.5; --lvl: 1; }
+}
+
+/* The dot the strip replaces is still driven by the page script */
+#connection-status { display: none; }
+
+/* The page takes the colour of the box's state */
+body[data-state="idle"] { --state: var(--st-idle); }
+body[data-state="blocking"], body[data-state="error"] { --state: var(--st-blocking); }
+body[data-state="paused"] { --state: var(--st-paused); }
+body[data-state="no_signal"] { --state: var(--st-no-signal); }
+body[data-state="autonomous"] { --state: var(--st-autonomous); }
+body[data-state="wifi_setup"] { --state: var(--st-wifi); }
+body[data-state="updating"] { --state: var(--st-updating); }
+body[data-state="offline"], body[data-state="off"] { --state: var(--st-off); }
+
+.blocking-status, .blocking-status.normal, .blocking-status.blocking, .blocking-status.paused {
+    border-left-color: var(--state);
+}
+.system-footer .blink, #footer-status { color: var(--state) !important; }
+
+/* ==================== PAPER THEME SHAPE ====================
+   Softer corners and shadows instead of neon glows. Applies whenever the
+   theme is not dark; the dark terminal theme stays square. */
+html:not([data-theme="dark"]) * { text-shadow: none !important; }
+
+html:not([data-theme="dark"]) section:not(.video-section),
+html:not([data-theme="dark"]) .tab-nav,
+html:not([data-theme="dark"]) .modal-content,
+html:not([data-theme="dark"]) .shortcuts-help {
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+html:not([data-theme="dark"]) .video-container {
+    border-radius: var(--radius);
+    border-color: var(--border-highlight);
+}
+html:not([data-theme="dark"]) .tab-nav { padding: 5px; }
+html:not([data-theme="dark"]) .tab-nav-btn { border-radius: var(--radius-sm); }
+html:not([data-theme="dark"]) .tab-nav-btn.active {
+    background: var(--text-primary);
+    color: var(--bg-card);
+}
+html:not([data-theme="dark"]) button,
+html:not([data-theme="dark"]) input[type="text"],
+html:not([data-theme="dark"]) input[type="number"],
+html:not([data-theme="dark"]) input[type="password"],
+html:not([data-theme="dark"]) select,
+html:not([data-theme="dark"]) .blocking-status,
+html:not([data-theme="dark"]) .stat,
+html:not([data-theme="dark"]) .d1-status,
+html:not([data-theme="dark"]) .system-badge,
+html:not([data-theme="dark"]) .inline-remote-btn {
+    border-radius: var(--radius-sm);
+}
+html:not([data-theme="dark"]) .blocking-status {
+    border-left-width: 4px;
+    background: color-mix(in srgb, var(--state) 7%, var(--bg-card));
+    animation: none;
+}
+html:not([data-theme="dark"]) .toggle-slider { border-radius: 999px; background: var(--bg-tertiary); }
+html:not([data-theme="dark"]) .toggle-slider:before { border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+html:not([data-theme="dark"]) input:checked + .toggle-slider { background: var(--success); border-color: var(--success); }
+html:not([data-theme="dark"]) input:checked + .toggle-slider:before { background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+html:not([data-theme="dark"]) .video-container.blocking { box-shadow: 0 0 0 3px rgba(var(--danger-rgb), 0.25); }
+html:not([data-theme="dark"]) .video-container.paused { box-shadow: 0 0 0 3px rgba(var(--warning-rgb), 0.3); }
+html:not([data-theme="dark"]) .system-footer { background: color-mix(in srgb, var(--bg-card) 85%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+html:not([data-theme="dark"]) .theme-toggle { border-radius: 50%; background: var(--bg-card); }
+
+/* The live picture's overlay (NO SIGNAL, display off) takes the state colour */
+.video-overlay { color: var(--state); animation: none; }
+html:not([data-theme="dark"]) .video-overlay .overlay-message { color: #b8b5ad; }
+html:not([data-theme="dark"]) .stat-value { font-size: 2rem; }
+html:not([data-theme="dark"]) ::file-selector-button { border-radius: var(--radius-sm); }

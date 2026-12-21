@@ -9,6 +9,8 @@
         // Debug mode (Settings -> Debug) shows the technical panels; the
         // last known state is applied before the page draws.
         try { if (localStorage.getItem('minusDebug') === '1') document.documentElement.classList.add('debug-mode'); } catch (e) {}
+        // Light is the default look; the dark terminal theme is a saved choice.
+        try { document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') === 'dark' ? 'dark' : 'light'); } catch (e) {}
     </script>
 </head>
 <body>
@@ -20,6 +22,7 @@
                 <button id="theme-toggle" class="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode">
                     <span id="theme-icon">&#9790;</span>
                 </button>
+                <div id="led-strip" class="led-strip" data-state="initializing" title="Starting" role="img" aria-label="Box status: starting"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i></div>
                 <div id="connection-status" class="status-dot" title="Connection status"></div>
             </div>
         </header>
@@ -193,8 +196,8 @@
                 <div class="test-controls">
                     <span class="test-label">Test blocking:</span>
                     <div class="test-buttons">
-                        <button onclick="testBlock(10, 'ocr')" class="test-btn">OCR 10s</button>
-                        <button onclick="testBlock(10, 'd1')" class="test-btn">d1 10s</button>
+                        <button onclick="testBlock(10, 'ocr')" class="test-btn">Text 10s</button>
+                        <button onclick="testBlock(10, 'd1')" class="test-btn">Vision 10s</button>
                         <button onclick="testBlock(20, 'both')" class="test-btn">Both 20s</button>
                         <button onclick="stopTestBlock()" class="test-btn stop">Stop</button>
                     </div>
@@ -225,7 +228,7 @@
                 <!-- ASR live transcript (collapsible, like the Remote panel) -->
                 <div class="inline-remote-toggle">
                     <button class="inline-remote-btn" onclick="toggleASRLive()">
-                        <span id="asr-live-icon">&#9654;</span> ASR Live
+                        <span id="asr-live-icon">&#9654;</span> Sound Live
                         <span id="asr-live-badge" class="connection-badge-sm disconnected">--</span>
                     </button>
                 </div>
@@ -244,7 +247,7 @@
                 <!-- OCR live text (collapsible, same interface as ASR Live) -->
                 <div class="inline-remote-toggle">
                     <button class="inline-remote-btn" onclick="toggleOCRLive()">
-                        <span id="ocr-live-icon">&#9654;</span> OCR Live
+                        <span id="ocr-live-icon">&#9654;</span> Text Live
                         <span id="ocr-live-badge" class="connection-badge-sm disconnected">--</span>
                     </button>
                 </div>
@@ -254,7 +257,7 @@
                         <span id="ocr-live-match" class="asr-live-verdict v-unknown">--</span>
                     </div>
                     <div id="ocr-live-meta" class="asr-live-meta">&mdash;</div>
-                    <div class="asr-live-transcript-label">Live OCR text</div>
+                    <div class="asr-live-transcript-label">Live on-screen text</div>
                     <div id="ocr-live-text" class="asr-live-transcript">(waiting for text&hellip;)</div>
                 </div>
             </section>
@@ -270,9 +273,9 @@
             <!-- System Info -->
             <section class="debug-only system-section">
                 <div class="system-info">
-                    <span id="ocr-status" class="system-badge">OCR: --</span>
-                    <span id="d1-status" class="system-badge">d1: --</span>
-                    <span id="asr-status" class="system-badge">ASR: --</span>
+                    <span id="ocr-status" class="system-badge">Text: --</span>
+                    <span id="d1-status" class="system-badge">Vision: --</span>
+                    <span id="asr-status" class="system-badge">Sound: --</span>
                     <span id="cpu-status" class="system-badge" title="CPU usage, all cores">CPU: --</span>
                     <span id="memory-status" class="system-badge">Mem: --</span>
                     <span id="temp-status" class="system-badge">Temp: --</span>
@@ -482,8 +485,8 @@
                     <button class="review-btn" onclick="openReviewModal('ads')" title="Review Ads">👀</button>
                     <button class="tab-btn" onclick="showScreenshotTab('non_ads')">Non-Ads</button>
                     <button class="review-btn" onclick="openReviewModal('non_ads')" title="Review Non-Ads">👀</button>
-                    <button class="tab-btn" onclick="showScreenshotTab('d1_spastic')">d1 Spastic</button>
-                    <button class="review-btn" onclick="openReviewModal('d1_spastic')" title="Review d1 Spastic">👀</button>
+                    <button class="tab-btn" onclick="showScreenshotTab('d1_spastic')">Vision Unsure</button>
+                    <button class="review-btn" onclick="openReviewModal('d1_spastic')" title="Review Vision Unsure">👀</button>
                     <button class="tab-btn" onclick="showScreenshotTab('static')">Static</button>
                     <button class="review-btn" onclick="openReviewModal('static')" title="Review Static">👀</button>
                     <button class="tab-btn debug-tab" onclick="showScreenshotTab('debug')">📷 Debug</button>
@@ -687,7 +690,7 @@
             <section class="debug-only settings-section">
                 <h2>Detection Settings</h2>
                 <div class="setting-item">
-                    <span class="setting-label">d1 (decision model)</span>
+                    <span class="setting-label">Vision (the d1 picture model)</span>
                     <label class="toggle-switch">
                         <input type="checkbox" id="d1-toggle" onchange="toggleD1(this.checked)">
                         <span class="toggle-slider"></span>
@@ -696,17 +699,17 @@
                 <div class="d1-status" id="d1-status-info">
                     <span class="status-text">Status: <span id="d1-status-text">Loading...</span></span>
                 </div>
-                <p class="help-text">Disabling d1 unloads the decision model from the NPU (core 2) to free memory. Re-enabling takes ~20 seconds to load.</p>
+                <p class="help-text">Vision looks at the picture to decide whether an ad is playing. Turning it off unloads its model (d1, NPU core 2) to free memory. Re-enabling takes ~20 seconds to load.</p>
                 <div class="setting-item" style="margin-top: 1rem;">
-                    <span class="setting-label">Preload d1 at Startup</span>
+                    <span class="setting-label">Load Vision at Startup</span>
                     <label class="toggle-switch">
                         <input type="checkbox" id="d1-preload-toggle" checked onchange="toggleD1Preload(this.checked)">
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text">When enabled, d1 loads immediately at startup (even without HDMI signal). When disabled, d1 waits for HDMI signal before loading. Takes effect on next restart.</p>
+                <p class="help-text">When enabled, Vision loads immediately at startup (even without HDMI signal). When disabled, it waits for HDMI signal before loading. Takes effect on next restart.</p>
                 <div class="setting-item" style="margin-top: 1rem;">
-                    <span class="setting-label">ASR (faster-whisper audio)</span>
+                    <span class="setting-label">Sound (speech recognition)</span>
                     <label class="toggle-switch">
                         <input type="checkbox" id="asr-toggle" checked onchange="toggleASR(this.checked)">
                         <span class="toggle-slider"></span>
@@ -715,7 +718,7 @@
                 <div class="d1-status" id="asr-status-info">
                     <span class="status-text">Status: <span id="asr-status-text">Loading...</span></span>
                 </div>
-                <p class="help-text">Listens to the audio for marketing language to confirm or veto d1-only ad blocks (e.g. a product placement in a show). Never blocks on its own and never affects OCR detection. Disabling stops the whisper worker and frees its memory.</p>
+                <p class="help-text">Listens to the audio for marketing language to confirm or veto Vision-only ad blocks (e.g. a product placement in a show). Never blocks on its own and never affects Text detection. Turning it off stops the speech recognizer and frees its memory.</p>
             </section>
 
             <!-- Anonymous ad-snapshot contribution (opt-in, default off) -->
@@ -744,7 +747,7 @@
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
-                <p class="help-text debug-only">Minimum blocking time shrinks 3.0s &rarr; 1.0s as consecutive ads fire (floor 1.5s when OCR+d1 both agree). Lets the block end right as the ad does instead of holding for a full 3s every time.</p>
+                <p class="help-text debug-only">Minimum blocking time shrinks 3.0s &rarr; 1.0s as consecutive ads fire (floor 1.5s when Text and Vision both agree). Lets the block end right as the ad does instead of holding for a full 3s every time.</p>
 
                 <div class="debug-only setting-item" style="margin-top: 1rem;">
                     <span class="setting-label">HDMI Reconnect Grace (90s)</span>
@@ -837,7 +840,7 @@
                             <span class="toggle-slider"></span>
                         </label>
                     </div>
-                    <div class="setting-item" title="Steer playback toward music videos using OCR/d1 — music videos carry far more ads, so more training data per hour">
+                    <div class="setting-item" title="Steer playback toward music videos using Text and Vision — music videos carry far more ads, so more training data per hour">
                         <span class="setting-label">Music Videos</span>
                         <label class="toggle-switch">
                             <input type="checkbox" id="auto-music-mode" onchange="toggleAutonomousMusicMode(this.checked)">
@@ -1258,6 +1261,52 @@
             }
         }
 
+        // The box's state, shown the way its LED strip shows it (same names as
+        // src/status_led_controller.py). Blocking and paused come straight
+        // from /api/status so they are never late; the rest follow the strip.
+        const BOX_STATE_TEXT = {
+            idle: 'Watching for ads', blocking: 'Blocking ads', paused: 'Paused',
+            no_signal: 'No signal from your streaming device', autonomous: 'Watching for ads (autonomous)',
+            wifi_setup: 'Wi-Fi setup', updating: 'Updating', initializing: 'Starting up',
+            error: 'Something is wrong', off: 'Watching for ads', offline: 'Can\'t reach Minus',
+        };
+        let boxLedState = null;
+
+        function boxStateFrom(status) {
+            if (status.paused) return 'paused';
+            if (status.blocking) return 'blocking';
+            if (boxLedState && !['off', 'blocking', 'paused'].includes(boxLedState)) return boxLedState;
+            return status.hdmi_signal === false ? 'no_signal' : 'idle';
+        }
+
+        function setBoxState(state) {
+            if (document.body.dataset.state === state) return;
+            document.body.dataset.state = state;
+            const strip = document.getElementById('led-strip');
+            if (strip) {
+                strip.dataset.state = state;
+                strip.title = BOX_STATE_TEXT[state] || state;
+                strip.setAttribute('aria-label', 'Box status: ' + strip.title);
+            }
+        }
+
+        async function pollBoxLedState() {
+            try {
+                const r = await fetch('/api/leds/status');
+                const d = r.ok ? await r.json() : null;
+                boxLedState = (d && d.running && d.state) ? d.state : null;
+            } catch (e) { boxLedState = null; }
+        }
+        pollBoxLedState();
+        setInterval(pollBoxLedState, 3000);
+
+        // Plain names for the three detectors. The API, logs and code keep
+        // ocr / d1 / asr; only what is shown changes.
+        function detectorName(source) {
+            const names = { ocr: 'Text', d1: 'Vision', vlm: 'Vision', asr: 'Sound', both: 'Text + Vision' };
+            return String(source || '').split('+').map(s => names[s.trim().toLowerCase()] || s).join(' + ');
+        }
+
         function toggleASRLive() {
             const panel = document.getElementById('asr-live-panel');
             const icon = document.getElementById('asr-live-icon');
@@ -1343,6 +1392,8 @@
                 document.getElementById('connection-status').classList.remove('disconnected');
                 document.getElementById('connection-status').classList.add('connected');
 
+                setBoxState(boxStateFrom(status));
+
                 // Blocking status
                 const statusEl = document.getElementById('blocking-status');
                 const statusText = document.getElementById('status-text');
@@ -1360,9 +1411,9 @@
                     vocabSection.classList.add('hidden');
                 } else if (status.blocking) {
                     statusEl.className = 'blocking-status blocking';
-                    const source = status.blocking_source ? status.blocking_source.toUpperCase() : '';
+                    const source = detectorName(status.blocking_source_display || status.blocking_source);
                     statusText.textContent = isDebugMode()
-                        ? `BLOCKING${source ? ' (' + source + ')' : ''}`
+                        ? `Blocking${source ? ' (' + source + ')' : ''}`
                         : 'Blocking ads';
                     isPaused = false;
                     blockingTimer.classList.remove('hidden');
@@ -1374,7 +1425,7 @@
                     }
                 } else {
                     statusEl.className = 'blocking-status normal';
-                    statusText.textContent = isDebugMode() ? 'Normal' : 'Watching for ads';
+                    statusText.textContent = BOX_STATE_TEXT[boxStateFrom(status)] || 'Watching for ads';
                     isPaused = false;
                     blockingTimer.classList.add('hidden');
                     vocabSection.classList.add('hidden');
@@ -1441,55 +1492,55 @@
                 // System info
                 const ocrStatus = document.getElementById('ocr-status');
                 if (status.ocr_disabled) {
-                    ocrStatus.textContent = 'OCR: Disabled';
+                    ocrStatus.textContent = 'Text: Disabled';
                     ocrStatus.className = 'system-badge warning';
                 } else if (status.ocr_ready) {
-                    ocrStatus.textContent = 'OCR: Ready';
+                    ocrStatus.textContent = 'Text: Ready';
                     ocrStatus.className = 'system-badge ok';
                 } else {
-                    ocrStatus.textContent = 'OCR: Failed';
+                    ocrStatus.textContent = 'Text: Failed';
                     ocrStatus.className = 'system-badge error';
                 }
 
                 const d1Status = document.getElementById('d1-status');
                 if (status.d1_available === false) {
-                    d1Status.textContent = 'd1: Off';
+                    d1Status.textContent = 'Vision: Off';
                     d1Status.className = 'system-badge warning';
                 } else if (status.d1_disabled) {
-                    d1Status.textContent = 'd1: Disabled';
+                    d1Status.textContent = 'Vision: Disabled';
                     d1Status.className = 'system-badge warning';
                 } else if (status.d1_ready) {
-                    d1Status.textContent = 'd1: Ready';
+                    d1Status.textContent = 'Vision: Ready';
                     d1Status.className = 'system-badge ok';
                 } else {
-                    d1Status.textContent = 'd1: Loading';
+                    d1Status.textContent = 'Vision: Loading';
                     d1Status.className = 'system-badge loading';
                 }
 
                 const asrStatus = document.getElementById('asr-status');
                 const asr = status.asr || {};
                 if (!asr.available) {
-                    asrStatus.textContent = 'ASR: N/A';
+                    asrStatus.textContent = 'Sound: N/A';
                     asrStatus.className = 'system-badge warning';
                 } else if (!asr.enabled) {
-                    asrStatus.textContent = 'ASR: Off';
+                    asrStatus.textContent = 'Sound: Off';
                     asrStatus.className = 'system-badge warning';
                 } else if (asr.running) {
                     // Surface the live verdict so the badge is informative
                     // when audio is flowing (confirm/veto), plain Ready otherwise.
                     const v = status.asr_verdict;
                     if (v === 'confirm') {
-                        asrStatus.textContent = 'ASR: Ad audio';
+                        asrStatus.textContent = 'Sound: Ad talk';
                         asrStatus.className = 'system-badge error';
                     } else if (v === 'veto') {
-                        asrStatus.textContent = 'ASR: Show audio';
+                        asrStatus.textContent = 'Sound: Show talk';
                         asrStatus.className = 'system-badge ok';
                     } else {
-                        asrStatus.textContent = 'ASR: Ready';
+                        asrStatus.textContent = 'Sound: Ready';
                         asrStatus.className = 'system-badge ok';
                     }
                 } else {
-                    asrStatus.textContent = 'ASR: Loading';
+                    asrStatus.textContent = 'Sound: Loading';
                     asrStatus.className = 'system-badge loading';
                 }
 
@@ -1502,7 +1553,7 @@
                         (v === 'confirm' ? 'v-confirm' : v === 'veto' ? 'v-veto' : 'v-unknown');
                     const tx = (asr.last_transcript || '').trim();
                     document.getElementById('asr-live-transcript').textContent =
-                        tx || (asr.running ? '(no speech transcribed yet)' : '(ASR not running)');
+                        tx || (asr.running ? '(no speech transcribed yet)' : '(Sound not running)');
                     const lat = (typeof asr.last_latency_s === 'number') ? asr.last_latency_s.toFixed(2) : '—';
                     const p95 = (typeof asr.p95_latency_s === 'number') ? asr.p95_latency_s.toFixed(2) : '—';
                     document.getElementById('asr-live-meta').textContent =
@@ -1534,7 +1585,7 @@
                     }
                     const txt = (o.last_text || '').trim();
                     document.getElementById('ocr-live-text').textContent =
-                        txt || (o.ready ? '(no text on screen)' : '(OCR not ready)');
+                        txt || (o.ready ? '(no text on screen)' : '(Text not ready)');
                     document.getElementById('ocr-live-meta').textContent =
                         `frames ${o.frame_count || 0} · ad_detected ${o.detected ? 'yes' : 'no'}`;
                     const ocrBadge = document.getElementById('ocr-live-badge');
@@ -1616,12 +1667,12 @@
                     // Show what triggered the block, including ASR confirmation
                     // (e.g. 'ocr+asr' = OCR block ASR also confirmed).
                     const srcLabels = {
-                        'ocr': 'OCR',
-                        'd1': 'd1',
-                        'both': 'OCR+d1',
-                        'ocr+asr': 'OCR+ASR',
-                        'd1+asr': 'd1+ASR',
-                        'both+asr': 'OCR+d1+ASR',
+                        'ocr': 'Text',
+                        'd1': 'Vision',
+                        'both': 'Text + Vision',
+                        'ocr+asr': 'Text + Sound',
+                        'd1+asr': 'Vision + Sound',
+                        'both+asr': 'Text + Vision + Sound',
                     };
                     const src = srcLabels[status.blocking_source_display || status.blocking_source] || '';
                     footerStatus.textContent = (src && isDebugMode()) ? `BLOCKING · ${src}` : 'BLOCKING ADS';
@@ -1630,7 +1681,9 @@
                     footerStatus.textContent = 'PAUSED';
                     footerStatus.className = 'status-paused';
                 } else {
-                    footerStatus.textContent = 'MONITORING';
+                    const footerText = { no_signal: 'NO SIGNAL', updating: 'UPDATING', wifi_setup: 'WI-FI SETUP',
+                                         initializing: 'STARTING', error: 'ERROR', autonomous: 'AUTONOMOUS' };
+                    footerStatus.textContent = footerText[boxStateFrom(status)] || 'WATCHING';
                     footerStatus.className = 'status-ok';
                 }
 
@@ -1638,6 +1691,7 @@
                 console.error('Status update failed:', error);
                 document.getElementById('connection-status').classList.remove('connected');
                 document.getElementById('connection-status').classList.add('disconnected');
+                setBoxState('offline');
             }
         }
 
@@ -1757,7 +1811,7 @@
                             : (d.texts && d.texts[0] ? d.texts[0].substring(0, 40) : 'detected');
                         return `<div class="detection-item">
                             <span class="detection-time">${d.time}</span>
-                            <span class="detection-source ${d.source.toLowerCase()}">${d.source}</span>
+                            <span class="detection-source ${d.source.toLowerCase()}">${detectorName(d.source)}</span>
                             <span class="detection-text">${keywords}</span>
                         </div>`;
                     }).join('');
@@ -3305,7 +3359,7 @@
             const tabToText = {
                 'ads': 'ads',
                 'non_ads': 'non-ads',
-                'd1_spastic': 'd1 spastic',
+                'd1_spastic': 'vision unsure',
                 'static': 'static',
                 'debug': '📷 debug'
             };
@@ -3919,9 +3973,8 @@
         // =========================================================================
 
         function getPreferredTheme() {
-            // Check localStorage for saved preference, default to dark
-            const saved = localStorage.getItem('theme');
-            return saved || 'dark';
+            // Light unless the dark terminal theme was chosen
+            return localStorage.getItem('theme') === 'dark' ? 'dark' : 'light';
         }
 
         function setTheme(theme) {
@@ -3940,7 +3993,7 @@
         }
 
         function toggleTheme() {
-            const current = document.documentElement.getAttribute('data-theme') || 'dark';
+            const current = document.documentElement.getAttribute('data-theme') || 'light';
             const newTheme = current === 'dark' ? 'light' : 'dark';
             setTheme(newTheme);
         }
@@ -4120,7 +4173,7 @@
             counter.textContent = `${reviewIndex + 1} of ${reviewItems.length}`;
         }
         document.getElementById('review-category-label').textContent =
-            reviewCategory.replace('_', ' ').replace('d1 spastic', 'd1 Spastic');
+            reviewCategory.replace('_', ' ').replace('d1 spastic', 'Vision Unsure');
     }
 
     // Preload images ahead of current position for instant display

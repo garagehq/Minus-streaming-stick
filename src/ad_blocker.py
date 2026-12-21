@@ -1914,17 +1914,17 @@ class DRMAdBlocker:
             # Debug off: say what is happening, not why
             header = "[ BLOCKING ADS ]"
         elif source == 'ocr':
-            header = "[ BLOCKING // OCR ]"
+            header = "[ BLOCKING // TEXT ]"
         elif source == 'ocr+asr':
-            header = "[ BLOCKING // OCR+ASR ]"
+            header = "[ BLOCKING // TEXT+SOUND ]"
         elif source == 'd1':
-            header = "[ BLOCKING // D1 ]"
+            header = "[ BLOCKING // VISION ]"
         elif source == 'd1+asr':
-            header = "[ BLOCKING // D1+ASR ]"
+            header = "[ BLOCKING // VISION+SOUND ]"
         elif source == 'both':
-            header = "[ BLOCKING // OCR+D1 ]"
+            header = "[ BLOCKING // TEXT+VISION ]"
         elif source == 'both+asr':
-            header = "[ BLOCKING // OCR+D1+ASR ]"
+            header = "[ BLOCKING // TEXT+VISION+SOUND ]"
         else:
             header = "[ BLOCKING ]"
 

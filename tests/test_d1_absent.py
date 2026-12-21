@@ -47,7 +47,7 @@ class TestD1OffInWebui(unittest.TestCase):
 
     def test_badge_and_settings_say_off(self):
         html = (ROOT / 'src' / 'templates' / 'index.html').read_text(encoding='utf-8')
-        self.assertIn("d1Status.textContent = 'd1: Off'", html)
+        self.assertIn("d1Status.textContent = 'Vision: Off'", html)
         self.assertNotIn("'Not initialized'", html)
         self.assertIn('toggle.disabled = !data.initialized', html)
 
