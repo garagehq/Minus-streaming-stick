@@ -123,6 +123,8 @@ production values.
 
 **Replaying OCR keyword rules against real logs.** Before changing a keyword rule in `PaddleOCR.check_ad_keywords`, run `tools/keyword_replay.py <journal>` on a saved journal (`sudo journalctl -u minus --since -2d -o short-iso`). It runs every logged "All texts" frame through `main`'s rules and the working tree's, and lists the frames whose matches changed, marked inside a long block (≥15 s, nearly always a real ad) or outside one. `--summary` gives counts only; `--base <ref>` compares with another ref. It needs no NPU.
 
+**Measuring frame rate and detail on a source.** `tools/encoding_probe.py` runs beside Minus and logs the frame cadence and sharpness of whatever is playing; `tools/encoding_analyze.py <probe.jsonl> <minus.log>` labels those samples ad or content from the log. Run Minus with `--no-blocking` meanwhile, because the probe reads `/stream`, overlay included.
+
 ## Debugging method
 
 **Finding the Root Cause is ESSENTIAL:**

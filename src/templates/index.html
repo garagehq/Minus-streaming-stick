@@ -1303,7 +1303,7 @@
         // Plain names for the three detectors. The API, logs and code keep
         // ocr / d1 / asr; only what is shown changes.
         function detectorName(source) {
-            const names = { ocr: 'Text', d1: 'Vision', vlm: 'Vision', asr: 'Sound', both: 'Text + Vision' };
+            const names = { ocr: 'Text', d1: 'Vision', vlm: 'Vision', asr: 'Sound', both: 'Text + Vision', cadence: 'Cadence' };
             return String(source || '').split('+').map(s => names[s.trim().toLowerCase()] || s).join(' + ');
         }
 
@@ -1673,6 +1673,8 @@
                         'ocr+asr': 'Text + Sound',
                         'd1+asr': 'Vision + Sound',
                         'both+asr': 'Text + Vision + Sound',
+                        'cadence': 'Cadence',
+                        'cadence+asr': 'Cadence + Sound',
                     };
                     const src = srcLabels[status.blocking_source_display || status.blocking_source] || '';
                     footerStatus.textContent = (src && isDebugMode()) ? `BLOCKING · ${src}` : 'BLOCKING ADS';

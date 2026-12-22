@@ -77,7 +77,7 @@ Each of these has a story in [docs/ENGINEERING_NOTES.md](docs/ENGINEERING_NOTES.
 - **Blocking overlays are drawn by ustreamer (`/blocking/*`), never by GStreamer `textoverlay`.** One-way migration.
 - **OCR must read `/snapshot/raw`** (before the blocking composite), or the overlay's own text triggers detection. Text on the *notification* overlay is visible to OCR and must be in `AD_EXCLUSIONS`.
 - **Keyword matching lives only in `PaddleOCR.check_ad_keywords`** (`src/ocr.py`). Don't add a copy.
-- **`blocking_source` is `ocr` / `d1` / `both`** and drives the stop logic. ASR confirmation is a separate flag (`blocking_asr_confirmed`).
+- **`blocking_source` is `ocr` / `d1` / `both` / `cadence`** and drives the stop logic. ASR confirmation is a separate flag (`blocking_asr_confirmed`).
 - **Autonomous mode: any action that interrupts playback must check audio first**, then player-overlay markers. A d1 screen verdict alone is not enough. Use `_blocking_active()` to ask whether a block is on.
 - **Don't hold the GIL in the main process** (tracemalloc, `gc.get_objects()`, long loops): TV audio garbles.
 - **After `bus.add_signal_watch()` call `gst_bus.drop_unconsumed_messages(bus)`**, and remove the watch before dropping a failed pipeline.
@@ -117,6 +117,7 @@ Each of these has a story in [docs/ENGINEERING_NOTES.md](docs/ENGINEERING_NOTES.
 | `src/wifi_manager.py` | WiFi captive portal and AP mode management |
 | `src/overlay.py` | Notification overlay via ustreamer API |
 | `src/vocabulary.py` | Spanish vocabulary: `SPANISH_VOCABULARY`, 1491 entries of `(spanish, pronunciation, english, (examples...))`, examples ≤48 chars and Latin-1 (the overlay draws one byte per glyph). `vocab_picker` shows every entry once before repeating. |
+| `src/cadence.py` | Frame cadence: film rate inside live content is an ad break. Polls ustreamer's `/cadence`; starts (`blocking_source` = `cadence`) and holds blocks |
 | `src/console.py` | Console blanking/restore functions |
 | `src/drm.py` | DRM output probing, adaptive bandwidth fallback |
 | `src/v4l2.py` | V4L2 device probing (format, resolution) |

@@ -1925,6 +1925,10 @@ class DRMAdBlocker:
             header = "[ BLOCKING // TEXT+VISION ]"
         elif source == 'both+asr':
             header = "[ BLOCKING // TEXT+VISION+SOUND ]"
+        elif source == 'cadence':
+            header = "[ BLOCKING // CADENCE ]"
+        elif source == 'cadence+asr':
+            header = "[ BLOCKING // CADENCE+SOUND ]"
         else:
             header = "[ BLOCKING ]"
 

@@ -142,6 +142,8 @@ Unlike the old GStreamer approach (limited to ~4fps), the ustreamer blocking mod
 
 **Web UI Toggles:** *Ad Preview Window* (default on) and *Debug* (default **off**) in Settings. *Debug* is the box-wide technical-detail switch (persisted as `debug_overlay` in `~/.minus_system_settings.json`); see *Debug off: plain wording for testers* in [ENGINEERING_NOTES.md](ENGINEERING_NOTES.md).
 
+**Frame cadence:** `GET /cadence?frames=N` returns `{"frames": [[capture_time, difference], ...], "cost_ms": ...}` for the last captures (up to 160), in capture order. `difference` is the mean change in grey levels from the capture before, measured before the blocking composite or any overlay. See [DETECTION.md](DETECTION.md).
+
 **Recursion safety for the OCR snippet:** OCR consumes `/snapshot/raw` (`src/capture.py:134`), which the patched ustreamer serves from `us_blocking_store_raw_frame()` *before* the blocking composite is applied. The new top-right text — and every other element on the blocking overlay — is therefore invisible to OCR, so the displayed `(Ad) 0:30 left` cannot loop back into detection. Don't break this: if you ever route OCR through `/snapshot` (the composited path), all of these debug texts will become self-triggering.
 
 ## Blocking mode architecture

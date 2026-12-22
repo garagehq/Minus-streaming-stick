@@ -37,6 +37,17 @@ Motivating case: OCR matches an ad keyword that's actually a TV-show artifact â€
 | `d1_min_state_duration` | 8s | Cooldown after d1 state change |
 | `D1_STOP_THRESHOLD` | 2 | Consecutive no-ad votes for fast-stop path |
 
+**Frame cadence (experimental, off by default; live content only, `src/cadence.py`):** live TV is made at 30 or 60 fps, and most ads dropped into it are film-rate (24 fps). The streaming device sends one fixed output mode, so the difference shows up only as repeated pictures. ustreamer compares every capture with the one before it, ahead of any overlay (`GET /cadence`), and Minus classifies the last 2 s once a second.
+- A break is film-rate (or ~18 fps) windows spanning 4 s (`FILM_CONFIRM_S`) after at least 90 s of live-rate video (`LIVE_BASELINE_S`). Film rate alone is a movie and means nothing.
+- It ends after 3 s of live-rate video, 10 s of still screen (a menu or a pause, which also clears the baseline), or 360 s (then it is a film-rate programme).
+- A break alone doesn't start a block: news airs film-rate footage too. The channel's steady on-screen words (score bug, logo, lower third: in at least half of OCR's reads over the 30 s before) must have left the screen as well (`ChannelGraphics`). With no steady words known, the cadence can't start one.
+- It then starts a block nothing else saw (source `cadence`), behind the same sound, home-screen, static and grace gates as a d1-alone start.
+- It holds a block that OCR or d1 would end while the break is still on, until the channel's graphics are back. `MAX_BLOCKING_DURATION` still applies.
+- No signal from on-demand video, whose ads run at the show's own rate, nor from 30 fps ads. At the default 30 fps capture, 60 and 30 fps look the same.
+- Needs an ustreamer with `/cadence`; without it the signal stays off. NV12 and NV24 sources only. With no TV attached nothing reads the stream, so there are too few captures to measure.
+- **Known false block:** changing channel straight from live TV to a film looks exactly like a break (film rate starts, the score bug goes), and the film is blocked. Going through a menu for 10 s, or another app, is safe.
+- Setting `cadence_detection` (default off, read at start). Live state: `cadence` in `/api/status`.
+
 **Transition Frame Detection:**
 When blocking is active, black/solid-color frames are detected as transitions between ads and held in blocking state to prevent premature unblocking and re-blocking flicker. The `_is_transition_frame()` method analyzes:
 - Mean brightness < 30 with low std deviation â†’ black screen

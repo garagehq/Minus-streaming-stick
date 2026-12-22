@@ -35,6 +35,17 @@ The bugs and tuning decisions that shaped Minus, condensed: what was seen, why i
 
 ## Detection and blocking
 
+**Do ads look different in their encoding? (Dec 2026).** Asked because ads are often made at another resolution or frame rate. Resolution is useless here: the Fire TV scales everything to 4K59.94, and sharpness overlaps too much between ads and shows. Frame rate survives as repeated captures. On demand (Pluto, Netflix, Hulu, YouTube) ads ran at the show's 24 fps, apart from the odd 30 fps one. On a live Prime Video basketball game the game ran at 30 fps and the ads at 24: all 71 moving ad samples in three breaks showed it, while d1 scored two of the breaks no-ad and Minus blocked 18 of the 71. Hence `src/cadence.py`. Things learned building it:
+- `/stream` carries the blocking overlay during a block, so cadence has to be measured inside ustreamer, before the composite.
+- Most frames take the encoder's zero-copy path, from uncached memory: sample sparsely (~37k reads, 2-5 ms a frame at 4K).
+- The source dithers with an ordered pattern. Sampling every 4th pixel always hit the same phase, and repeats looked different by a full grey level; odd steps average it out (repeats read 0.00-0.09, slow live video 0.2-0.8, threshold 0.15).
+- Frame rate alone would block news. A live newscast ran 35 s of ~20 fps footage in a court story, which reads just like a break. Its lower third and logo stayed up, while in all three game breaks the score bug was gone at once; hence the `ChannelGraphics` gate. ASR didn't separate them (it heard "show dialog" in real ads).
+- A direct channel change from the live game to a film on Pluto was blocked: first the channel's own ad break (correct, 12 s after the switch), then, 15 s after that block ended, the film itself. To frame rate and graphics it is the same event as a break. Unsolved, so the setting is off by default; knowing that the user pressed a key on the remote would separate the two.
+- The same station's ads read as an uneven ~27 fps, so breaks there are recognised late or not at all.
+- A 60 fps capture separated this 30 fps game no better than 30 fps and ran the SoC about 5 C hotter.
+
+Tests: `tests/test_cadence.py` (replays the recorded game in `tests/cadence_corpus/`). Tools: `tools/encoding_probe.py`, `tools/encoding_analyze.py`.
+
 **OCR timestamp misreads (Apr 2026).** Blocking flickered because OCR reads "Ad 0:42" as `Ad0:42`, `Ado:55`, `Adl:l0`, `Ad0;30`. The pattern accepts `0↔o/O`, `1↔l/I/i`, `:↔;/.`, with or without the space. Netflix's bare countdown ("Ad 10") is matched by `^ad\s*\d+$`.
 
 **`ad in` matched inside words (Apr 2026).** Normalised to `adin`, it matched "loading" and "reading". Removed; the countdown and timestamp patterns cover real cases. Bare `Ad`/`Ads` match only at word boundaries.

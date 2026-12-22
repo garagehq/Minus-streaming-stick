@@ -260,6 +260,10 @@ except ImportError as e:
     def is_asr_available():
         return False
 
+# Frame cadence (src/cadence.py): a film-rate stretch inside live content
+# is a commercial break. Reads ustreamer's /cadence; stdlib only.
+from cadence import CadenceMonitor
+
 # Import Health Monitor
 try:
     from health import HealthMonitor, hdmi_output_connected as _hdmi_output_connected
@@ -1156,6 +1160,15 @@ class Minus:
         elif HAS_ASR:
             logger.info("ASR module loaded but faster-whisper not "
                         "available — running without ASR")
+
+        # Frame cadence: film rate after live-rate video is a commercial
+        # break (src/cadence.py). Polls ustreamer's /cadence once a second;
+        # only with the setting `cadence_detection` (default off, see there).
+        self.cadence = None
+        if self._system_settings.get('cadence_detection', False):
+            self.cadence = CadenceMonitor(port=config.ustreamer_port,
+                                          on_change=self._on_cadence_change)
+            self.cadence.start()
 
         # Initialize Audio passthrough
         if HAS_AUDIO:
@@ -2650,14 +2663,45 @@ class Minus:
         itself stays the base (ocr/d1/both) so all stop-logic equality
         checks are unaffected."""
         src = self.blocking_source
-        if src and self.blocking_asr_confirmed and src in ('ocr', 'd1', 'both'):
+        if src and self.blocking_asr_confirmed and src in ('ocr', 'd1', 'both', 'cadence'):
             return src + '+asr'
         return src
 
     _SOURCE_LABELS = {
         'ocr': 'OCR', 'd1': 'd1', 'both': 'OCR+d1',
         'ocr+asr': 'OCR+ASR', 'd1+asr': 'd1+ASR', 'both+asr': 'OCR+d1+ASR',
+        'cadence': 'Cadence', 'cadence+asr': 'Cadence+ASR',
     }
+
+    def _cadence_break(self) -> bool:
+        """A film-rate break in live content is on (src/cadence.py)."""
+        cad = getattr(self, 'cadence', None)
+        try:
+            return bool(cad is not None and cad.break_active)
+        except Exception:
+            return False
+
+    def _cadence_graphics_gone(self):
+        """True / False / None (unknown): the channel's own graphics left the
+        screen with the shift to film rate (cadence.ChannelGraphics)."""
+        try:
+            return self.cadence.graphics_gone
+        except Exception:
+            return None
+
+    def _cadence_holds(self) -> bool:
+        """A break is on and the channel's graphics are not back on screen."""
+        return self._cadence_break() and self._cadence_graphics_gone() is not False
+
+    def _on_cadence_change(self, change: str, snap: dict):
+        """Log the cadence monitor's transitions (called from its thread)."""
+        if change == 'start':
+            logger.info(f"[Cadence] Film-rate break in live content: "
+                        f"{snap.get('src_fps')} new pictures/s after "
+                        f"{snap.get('live_s')}s of live-rate video")
+        else:
+            logger.info(f"[Cadence] Break over ({snap.get('class')}, "
+                        f"{snap.get('src_fps')} new pictures/s)")
 
     def _note_autonomous(self, what: str):
         """Count an ad ('detected' / 'skipped') in the autonomous session's stats.
@@ -2688,6 +2732,7 @@ class Minus:
             return " [AD DETECTED - STATIC SUPPRESSED]"
         parts = [name for name, on in (("OCR", self.ocr_ad_detected),
                                        ("d1", self.d1_ad_detected),
+                                       ("Cadence", self._cadence_break()),
                                        ("ASR", self.blocking_asr_confirmed)) if on]
         return f" [BLOCKING {'+'.join(parts)}]" if parts else ""
 
@@ -2951,6 +2996,8 @@ class Minus:
                               else round(self._audio_quiet_seconds(), 1)),
             'asr': (self.asr.get_status() if self.asr is not None else
                     {'available': False, 'enabled': False, 'running': False}),
+            'cadence': (self.cadence.snapshot() if getattr(self, 'cadence', None) is not None
+                        else {'available': False}),
             'hdmi_reconnect_grace': self.is_in_hdmi_reconnect_grace(),
             'hdmi_reconnect_grace_remaining': self.get_hdmi_reconnect_grace_remaining(),
             'thermal_degraded': self.thermal_degraded,
@@ -3480,6 +3527,9 @@ class Minus:
             'hdmi_reconnect_grace': True, # Disable ad blocking for 90s after HDMI reconnect
             'block_requires_audio': True, # No block while the input is silent (menus, pauses)
             'block_only_with_sound': True, # ...for ANY detection, OCR too (browsing web pages)
+            'cadence_detection': False,   # EXPERIMENTAL: film rate inside live content starts/holds a block.
+                                          # Off: a channel change from live TV to a film looks the same
+                                          # as a break and blocks the film (src/cadence.py)
             'greyscale_preview': True,    # Desaturate the ad preview window in blocking mode
             'debug_overlay': False,       # Debug mode: technical detail on the TV screens and in the web UI
             'ir_enabled': False,          # Show REI HDMI-switch IR remote in autonomous mode
@@ -4610,6 +4660,33 @@ class Minus:
                                         f"{ad_ratio*100:.0f}% of {total} "
                                         f"decisions){asr_note}")
 
+                # Frame cadence: film rate after a stretch of live-rate video
+                # is a commercial break (src/cadence.py). Live ads carry no
+                # player UI for OCR and d1 often calls them content: on a
+                # live Prime Video game (minus 2026-12-21) d1 scored two
+                # whole breaks no-ad and Minus blocked 18 of 71 ad samples;
+                # the cadence caught all 71. News also airs film-rate footage,
+                # so the channel's graphics (score bug, logo, lower third) must
+                # have left the screen too. Starts only when nothing else
+                # did, and passes the same gates as a d1-alone start below
+                # (sound, reconnect grace, post-skip grace, static screen).
+                if (not should_start and not self.ocr_ad_detected
+                        and self._cadence_break()
+                        and self._cadence_graphics_gone() is True):
+                    if self.home_screen_detected or self.video_interface_detected:
+                        if now - getattr(self, '_cadence_supp_logged_at', 0.0) >= 10.0:
+                            self._cadence_supp_logged_at = now
+                            logger.info("Cadence suppressed - home screen / player "
+                                        "UI on screen (OCR cross-validation)")
+                    else:
+                        should_start = True
+                        source = 'cadence'
+                        asr_confirmed = (self._asr_verdict() == 'confirm')
+                        snap = self.cadence.snapshot()
+                        logger.info(f"Cadence triggered alone ({snap.get('src_fps')} "
+                                    f"new pictures/s after {snap.get('live_s')}s of "
+                                    f"live-rate video)")
+
                 # No sound means no ad playing: a menu, a home-screen banner, a
                 # "Sponsored" tile or a paused screen can look exactly like an
                 # ad, but ads always play audio. Seen on minus 2026-10-18: a
@@ -4623,7 +4700,7 @@ class Minus:
                 # ad cards (frozen end cards, stalled ads, static image ads)
                 # on screen: 1101 of the 1301 visible ad frames on minus
                 # 10-19 10:45-15:00 UTC, ~32% of all ad frames.
-                if should_start and source == 'd1':
+                if should_start and source in ('d1', 'cadence'):
                     quiet = self._audio_quiet_seconds()
                     if quiet is not None and quiet >= self.AUDIO_GATE_START_QUIET_S:
                         if now - getattr(self, '_audio_gate_logged_at', 0.0) >= 10.0:
@@ -4871,6 +4948,15 @@ class Minus:
                         if blocking_elapsed >= 90.0 and not should_stop:
                             logger.warning(f"[d1] Auto-stopping d1-only blocking after {blocking_elapsed:.0f}s (safeguard)")
                             should_stop = True
+                    elif self.blocking_source == 'cadence':
+                        # Started on the cadence alone: it ends when the break
+                        # does (live-rate video again, a still screen, the film
+                        # stretch outlasting any break) or when the channel's
+                        # graphics are back, unless OCR or d1
+                        # has meanwhile picked the ad up.
+                        should_stop = (not self._cadence_holds()
+                                       and not self.ocr_ad_detected
+                                       and not self.d1_ad_detected)
                     elif self.blocking_source == "both":
                         # BOTH OCR and d1 detected this ad. Either one
                         # clearing (2 consecutive no-ad) is a strong, correct
@@ -4909,6 +4995,21 @@ class Minus:
                                 f"consecutive no-result cycles) — deferring to "
                                 f"d1 to end this OCR-source block")
                             should_stop = True
+
+                    # A film-rate break in live content is still on: the
+                    # detectors that started this block lost the ad (d1 called
+                    # the next spot content, OCR's brand text left the
+                    # screen), the break didn't end. Seen on minus
+                    # 2026-12-21: OCR+d1 blocked 3 s of a 2-minute live break.
+                    # Bounded by the cadence's own MAX_BREAK_S and the
+                    # universal MAX_BLOCKING_DURATION cap below.
+                    if (should_stop and self.blocking_source != 'cadence'
+                            and self._cadence_holds()):
+                        should_stop = False
+                        if now - getattr(self, '_cadence_hold_logged_at', 0.0) >= 10.0:
+                            self._cadence_hold_logged_at = now
+                            logger.info(f"[Cadence] Holding {self.blocking_source} "
+                                        f"block: film-rate break still on")
 
                 # TRIANGULATION VETO: OCR-source block can be force-stopped
                 # when BOTH d1 and ASR firmly disagree. The motivating
@@ -5378,6 +5479,8 @@ class Minus:
                 # Store OCR texts and check for home screen / video interface keywords
                 self.last_ocr_texts = all_texts
                 self.last_ocr_texts_time = time.time()
+                if getattr(self, 'cadence', None) is not None:
+                    self.cadence.graphics.note(all_texts)
 
                 # Feed every frame's text to autonomous mode's music-drift
                 # detector. It watches for an H:MM:SS runtime, which is on
@@ -6448,6 +6551,9 @@ class Minus:
                 self.ustreamer_process.wait(timeout=5)
             except:
                 self.ustreamer_process.kill()
+
+        if getattr(self, 'cadence', None) is not None:
+            self.cadence.stop()
 
         # Stop ASR BEFORE tearing down audio so any in-flight whisper-cli
         # subprocess can finish/timeout cleanly while the audio pipeline
